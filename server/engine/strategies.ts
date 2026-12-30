@@ -28,7 +28,8 @@ export const STRATEGIES: StrategyInfo[] = [
     exit: {
       stopPct: 8,
       takeProfits: [
-        { atPct: 12, sellFraction: 0.5 },
+        { atPct: 12, sellFraction: 1 / 3 },
+        { atPct: 18, sellFraction: 1 / 3 },
         { atPct: 25, sellFraction: 1 },
       ],
       trail: { armPct: 10, trailPct: 5 },
@@ -38,11 +39,12 @@ export const STRATEGIES: StrategyInfo[] = [
   {
     id: 'runner',
     name: 'Runner',
-    summary: 'Hold momentum for the user rule: bank half at +50%, the rest by +100%.',
+    summary: 'Hold momentum for the user rule: clip at +50%, +75%, and +100%.',
     exit: {
       stopPct: 10,
       takeProfits: [
-        { atPct: 50, sellFraction: 0.5 },
+        { atPct: 50, sellFraction: 1 / 3 },
+        { atPct: 75, sellFraction: 1 / 3 },
         { atPct: 100, sellFraction: 1 },
       ],
       trail: { armPct: 50, trailPct: 20 },

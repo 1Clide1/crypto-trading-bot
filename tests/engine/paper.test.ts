@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { clipRoundTripCostPct } from '../../server/engine/fills.ts'
 import { buy, liquidationValue, sell } from '../../server/engine/paper.ts'
 import { candidate, settings } from './helpers.ts'
 
@@ -75,5 +76,81 @@ describe('paper fills and accounting', () => {
     const value = liquidationValue(position, settings)
     expect(value).toBeGreaterThan(0)
     expect(value).toBeLessThan(position.tokens * position.lastPrice)
+  })
+
+  it('adds partial sells up to the original token amount', () => {
+    const opened = buy({
+      strategy: 'runner',
+      candidate: candidate({ priceUsd: 1, liquidityUsd: 500_000 }),
+      sizeUsd: 10,
+      confidence: null,
+      decisionId: null,
+      settings,
+      now: 1,
+      id: 'clip',
+    })
+    const first = sell(
+      { ...opened.position, lastPrice: 1.5, lastPriceAt: 2, peakPrice: 1.5 },
+      { sellFraction: 1 / 3, reason: 'take-profit', detail: 'first' },
+      settings,
+      2,
+    )
+    const second = sell(
+      { ...first.position, lastPrice: 1.75, lastPriceAt: 3, peakPrice: 1.75 },
+      { sellFraction: 0.5, reason: 'take-profit', detail: 'second' },
+      settings,
+      3,
+    )
+    const third = sell(
+      { ...second.position, lastPrice: 2, lastPriceAt: 4, peakPrice: 2 },
+      { sellFraction: 1, reason: 'take-profit', detail: 'last' },
+      settings,
+      4,
+    )
+    expect(first.fill.tokens + second.fill.tokens + third.fill.tokens).toBeCloseTo(
+      opened.position.tokens,
+      10,
+    )
+    expect(third.position.tokensRemaining).toBe(0)
+    expect(third.trade).not.toBeNull()
+  })
+
+  it('cannot sell a slice after the position is already closed', () => {
+    const opened = buy({
+      strategy: 'scalp',
+      candidate: candidate({ priceUsd: 1, liquidityUsd: 500_000 }),
+      sizeUsd: 10,
+      confidence: null,
+      decisionId: null,
+      settings,
+      now: 1,
+      id: 'closed',
+    })
+    const closed = sell(
+      { ...opened.position, lastPrice: 1.1, lastPriceAt: 2 },
+      { sellFraction: 1, reason: 'time', detail: 'done' },
+      settings,
+      2,
+    )
+    const again = sell(
+      closed.position,
+      { sellFraction: 1, reason: 'take-profit', detail: 'again' },
+      settings,
+      3,
+    )
+    expect(again.fill.tokens).toBe(0)
+    expect(again.fill.feeUsd).toBe(0)
+    expect(again.trade).toBeNull()
+    expect(again.position.realizedUsd).toBe(closed.position.realizedUsd)
+  })
+
+  it('shows $10 round-trip cost rising from 1 slice to 3', () => {
+    const one = clipRoundTripCostPct(1, 10, 200_000, settings.feePct, settings.fixedFeeUsd)
+    const two = clipRoundTripCostPct(2, 10, 200_000, settings.feePct, settings.fixedFeeUsd)
+    const three = clipRoundTripCostPct(3, 10, 200_000, settings.feePct, settings.fixedFeeUsd)
+    expect(one).toBeGreaterThan(3.5)
+    expect(two).toBeGreaterThan(one)
+    expect(three).toBeGreaterThan(two)
+    expect(three - two).toBeGreaterThan(0.9)
   })
 })

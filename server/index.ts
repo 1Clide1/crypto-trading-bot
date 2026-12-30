@@ -11,7 +11,7 @@ import { Store } from './store.ts'
 import { UsageTracker } from './agents/usage.ts'
 import { Judges } from './agents/judges.ts'
 import { closeClaude } from './agents/claude.ts'
-import { grokSignIn } from './agents/grok.ts'
+import { SignIns } from './agents/signIn.ts'
 import { AxiomWindow, attachCommand } from './browser/axiom.ts'
 import { coinsFromPools, fetchCoins } from './axiomFeed.ts'
 import { detectBrowsers } from './browser/detect.ts'
@@ -46,12 +46,23 @@ const desk = new Desk({
   coins: { byMint: fetchCoins, byPool: coinsFromPools },
   onChange: changed,
 })
-const [browsers] = await Promise.all([detectBrowsers(), judges.refreshSignIns()])
+const signIns = new SignIns({
+  usage,
+  judges,
+  settings: () => desk.settings,
+  onChange: changed,
+  announce: (provider, good, text) => desk.say(provider, good ? 'good' : 'warn', text),
+})
+const browsers = await detectBrowsers()
+void signIns.watch()
+
+setInterval(() => desk.startIfReady(tester.result.finishedAt !== null), 1000)
 
 const num = (min: number, max: number) => z.number().min(min).max(max)
 const model = z.string().regex(/^[\w.-]{2,60}$/)
 const settingsSchema: z.ZodType<Settings> = z
   .object({
+    autoStart: z.boolean(),
     coinSource: z.enum(['pulse', 'trending', 'both']),
     browserId: z.string().nullable(),
     bankPerStrategyUsd: num(20, 1_000_000),
@@ -93,7 +104,9 @@ const snapshot = () => ({
   })),
   attachPort: ATTACH_PORT,
   connection: tester.result,
+  signIns: signIns.state,
 })
+const provider = z.enum(['claude', 'grok'])
 const at = z.number().min(0).max(1)
 const inputSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('click'), x: at, y: at }),
@@ -123,9 +136,11 @@ function choose(body: Body) {
 
 const actions: Record<string, (body: Body) => unknown> = {
   'axiom/open': (body) => {
+    desk.stoppedByUser = false
     void axiom.open(choose(body))
   },
   'axiom/attach': (body) => {
+    desk.stoppedByUser = false
     void axiom.attach(choose(body), ATTACH_PORT)
   },
   'axiom/confirm': () => axiom.confirmSignedIn(),
@@ -147,17 +162,21 @@ const actions: Record<string, (body: Body) => unknown> = {
             .parse(body['mint']),
     ),
   'desk/start': (body) => desk.start(body['practice'] === true),
-  'desk/stop': () => desk.stop(),
-  'desk/kill': () => desk.kill(),
+  'desk/stop': () => {
+    desk.stoppedByUser = true
+    desk.stop()
+  },
+  'desk/kill': () => {
+    desk.stoppedByUser = true
+    desk.kill()
+  },
   'desk/close': (body) => desk.closeOne(String(body['id'])),
   'desk/reset': () => desk.resetPaper(),
   settings: (body) =>
     desk.updateSettings(settingsSchema.parse({ ...DEFAULT_SETTINGS, ...desk.settings, ...body })),
-  'models/refresh': () => judges.refreshSignIns(),
-  'models/grok-sign-in': async () => {
-    await grokSignIn()
-    await judges.refreshSignIns()
-  },
+  'models/refresh': () => signIns.refresh(),
+  'models/sign-in': (body) => signIns.start(provider.parse(body['provider'])),
+  'models/test': (body) => signIns.test(provider.parse(body['provider'])),
 }
 
 const clients = new Set<ServerResponse>()
@@ -273,6 +292,7 @@ async function shutdown() {
   exit.started = true
   desk.shutdown()
   closeClaude()
+  signIns.stop()
   await axiom.close()
   await vite?.close()
   store.close()

@@ -227,6 +227,8 @@ export interface RiskVerdict {
 }
 
 export interface Settings {
+  /** Start the agents by themselves once a model and Axiom are both signed in. */
+  autoStart: boolean
   coinSource: CoinSource
   browserId: string | null
   bankPerStrategyUsd: number
@@ -256,6 +258,7 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
+  autoStart: true,
   coinSource: 'both',
   browserId: null,
   bankPerStrategyUsd: 100,
@@ -401,6 +404,15 @@ export interface AgentActivity {
   problem: string | null
 }
 
+/** Progress of signing in to one model. */
+export interface SignIn {
+  waiting: boolean
+  /** The provider's own sign-in page, in case the browser did not open it. */
+  url: string | null
+  error: string | null
+  check: 'testing' | { ok: boolean; detail: string } | null
+}
+
 export interface ConnectionCheck {
   key: string
   label: string
@@ -480,6 +492,7 @@ export interface DeskSnapshot {
   routing: Routing
   agents: AgentActivity[]
   connection: ConnectionTest
+  signIns: Record<ProviderId, SignIn>
   accounts: Account[]
   positions: Position[]
   candidates: ScoredCandidate[]

@@ -28,3 +28,25 @@ export function sellFillPrice(
   const impact = impactPct(sizeUsd, liquidityUsd)
   return { price: mid * (1 - impact / 100), impactPct: impact }
 }
+
+/** Round-trip cost of a $sizeUsd buy sold in equal slices, price unchanged. */
+export function clipRoundTripCostPct(
+  slices: number,
+  sizeUsd: number,
+  liquidityUsd: number,
+  feePct: number,
+  fixedFeeUsd: number,
+): number {
+  if (!(slices >= 1) || !(sizeUsd > 0)) return 0
+  const buyFee = feeUsd(sizeUsd, feePct, fixedFeeUsd)
+  const grossUsd = Math.max(0, sizeUsd - buyFee)
+  const bought = buyFillPrice(1, grossUsd, liquidityUsd)
+  const tokens = bought.price > 0 ? grossUsd / bought.price : 0
+  const each = tokens / slices
+  const proceeds = Array.from({ length: slices }, () => {
+    const sold = sellFillPrice(1, each, liquidityUsd)
+    const sellGross = each * sold.price
+    return sellGross - feeUsd(sellGross, feePct, fixedFeeUsd)
+  }).reduce((sum, part) => sum + part, 0)
+  return ((sizeUsd - proceeds) / sizeUsd) * 100
+}

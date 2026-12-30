@@ -19,10 +19,13 @@ npm start
 
 Open <http://localhost:4321>.
 
-1. Pick a browser and press **Open Axiom**. Sign in yourself in the window that opens. The app never
-   sees your password, and every launch starts signed out.
-2. Optional: connect Grok in **Settings, Agents and usage**. It uses your Cursor sign-in.
-3. Press **Start agents**.
+1. **Models.** If Claude Code is signed in on this computer, the app finds it by itself. For Grok, press
+   **Sign in to Grok** and approve it on Cursor's page. The app notices, asks a test question and shows
+   that it works.
+2. **Axiom.** Pick a browser, press **Open Axiom**, and sign in yourself in the window that opens. The
+   app never sees your password, and every launch starts signed out.
+3. **That's it.** A sign-in test checks that the agents can read Pulse and a coin's stats, then they start
+   by themselves. Turn automatic start off in **Settings, Agents and usage**.
 
 No Axiom account to hand? **Practice without Axiom** runs the same loop on public market data.
 
@@ -51,15 +54,21 @@ flowchart LR
 
 Three run side by side, each with its own pretend $100, so they can be compared fairly.
 
-| Strategy | Buys                          | Sells at a loss of | Takes profit at |
-| -------- | ----------------------------- | ------------------ | --------------- |
-| Scalp    | a fast 5-minute rise          | 6%                 | +8% and +15%    |
-| Pullback | a small dip inside an uptrend | 8%                 | +12% and +25%   |
-| Runner   | momentum that has held        | 10%                | +50% and +100%  |
+| Strategy | Buys                          | Sells at a loss of | Takes profit at      |
+| -------- | ----------------------------- | ------------------ | -------------------- |
+| Scalp    | a fast 5-minute rise          | 6%                 | +8% and +15%         |
+| Pullback | a small dip inside an uptrend | 8%                 | +12%, +18% and +25%  |
+| Runner   | momentum that has held        | 10%                | +50%, +75% and +100% |
+
+Profits are sold in slices, so part of a gain is kept if the price turns. A stop-loss sells everything at
+once. **Each coin is bought once and never again**, whether it won or lost.
 
 A sudden drop can fill below the stop. Paper trades copy that, along with fees and price impact.
 
-### How many agents run
+### Meet the agents
+
+Three Claude and three Grok characters hover beside the Axiom view and say what they concluded. One
+watches the buying, one looks for the catch, and one checks who holds the coin.
 
 Automatic mode asks one Claude and one Grok per coin, for up to three coins at once. Four more join a
 coin only when the two disagree or the call is close.
@@ -95,7 +104,10 @@ made money after fees. On the 26 coins this app would accept, the scalping rule 
 close to the 4% it pays in fees on a $10 trade. Buying at random lost 4.0%. The agents and the Axiom
 holder data were not part of that test, so whether they add an edge is what the paper trading is for.
 
-`npm run research` covers all 35 coins, including 9 the app would reject, so its losses look larger.
+Smaller coins did worse, not better. Getting in and out of a $10 trade cost about 19% under $1M market
+cap, 10% from $1M to $10M and 4% above $10M, so the minimum stays at $1M.
+
+`npm run research` covers every coin, including ones the app would reject, so its losses look larger.
 
 `npm run backtest` replays the strategies on recent prices, and `npm run research` compares rules with
 random entries. Past results do not predict future ones. Most people who trade these coins lose money.

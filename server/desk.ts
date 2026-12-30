@@ -61,6 +61,8 @@ export interface DeskDeps {
 export class Desk {
   settings: Settings
   running = false
+  /** Keeps automatic start from undoing a Stop. */
+  stoppedByUser = false
   practice = false
   pausedUntil: number | null = null
   study: { mint: string; symbol: string } | null = null
@@ -143,6 +145,7 @@ export class Desk {
     const route = this.#deps.usage.routing(this.settings)
     if (route.active.length === 0) throw new Error(route.detail)
     this.running = true
+    this.stoppedByUser = false
     this.#deps.judges.prepare(this.settings)
     this.practice = practice
     this.pausedUntil = null
@@ -156,6 +159,13 @@ export class Desk {
         : 'Started. The desk is driving the Axiom window. Paper money only.',
     )
     this.#schedule(0)
+  }
+  /** Starts by itself once Axiom and a model are signed in, unless the user pressed Stop. */
+  startIfReady(axiomTested: boolean) {
+    const { axiom, usage } = this.#deps
+    if (this.running || this.stoppedByUser || !this.settings.autoStart || !axiomTested) return
+    if (axiom.state !== 'signed-in' || axiom.control === 'user') return
+    if (usage.routing(this.settings).active.length > 0) this.start(false)
   }
   /** Stops looking for new coins. Open positions keep their stops. */
   stop() {
@@ -736,7 +746,7 @@ export class Desk {
     })
   }
 
-  snapshot(): Omit<DeskSnapshot, 'browsers' | 'attachPort' | 'connection'> {
+  snapshot(): Omit<DeskSnapshot, 'browsers' | 'attachPort' | 'connection' | 'signIns'> {
     const now = this.#now()
     const { axiom, usage, store, engine } = this.#deps
     return {

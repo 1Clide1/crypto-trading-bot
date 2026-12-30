@@ -3,47 +3,49 @@
 
 @custom-variant dark (&:where([data-theme='dark'] *));
 
+/* The four brand colours: gains, Grok, Claude, losses and alerts. */
+:root {
+  --mint: #96e4d1;
+  --sky: #8abde5;
+  --violet: #a980fa;
+  --pink: #ff7ae3;
+  --on-fill: #171022;
+}
 :root {
   color-scheme: light;
-  --c-ground: #dfe8ea;
+  --c-ground: #f4f1fb;
   --c-panel: #ffffff;
-  --c-well: rgb(20 40 48 / 0.07);
-  --c-line: rgb(20 40 48 / 0.16);
-  --c-ink: #10191d;
-  --c-soft: #46555c;
-  --c-claude: #ad4218;
-  --c-grok: #1f4bb8;
-  --c-up: #086a45;
-  --c-down: #b02525;
-  --c-warn: #7d4e00;
-  --glass: rgb(255 255 255 / 0.62);
-  --glass-solid: rgb(248 251 252 / 0.94);
-  --glass-edge: rgb(255 255 255 / 0.9);
-  --glass-shadow: 0 10px 30px rgb(20 50 60 / 0.14);
-  --glow-warm: #f3b795;
-  --glow-cool: #9fc0f2;
-  --glow-deep: #a5dcd4;
+  --c-well: rgb(60 30 110 / 0.07);
+  --c-line: rgb(60 30 110 / 0.17);
+  --c-ink: #1a1328;
+  --c-soft: #544c66;
+  --c-claude: #6533c9;
+  --c-grok: #1c5a8c;
+  --c-up: #0c6350;
+  --c-down: #a3138a;
+  --glass: rgb(255 255 255 / 0.66);
+  --glass-solid: rgb(252 250 255 / 0.95);
+  --glass-edge: rgb(255 255 255 / 0.95);
+  --glass-shadow: 0 10px 30px rgb(80 50 140 / 0.16);
+  --glow: 58%;
 }
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --c-ground: #071114;
-  --c-panel: #10191d;
+  --c-ground: #0c0a14;
+  --c-panel: #17131f;
   --c-well: rgb(255 255 255 / 0.07);
-  --c-line: rgb(255 255 255 / 0.13);
-  --c-ink: #f0f5f6;
-  --c-soft: #a9b8bd;
-  --c-claude: #f39a72;
-  --c-grok: #93b3ff;
-  --c-up: #4fdca0;
-  --c-down: #ff8a85;
-  --c-warn: #f4bd55;
-  --glass: rgb(18 32 37 / 0.58);
-  --glass-solid: rgb(14 25 29 / 0.93);
-  --glass-edge: rgb(255 255 255 / 0.16);
-  --glass-shadow: 0 14px 40px rgb(0 0 0 / 0.38);
-  --glow-warm: #7c3819;
-  --glow-cool: #1d3f86;
-  --glow-deep: #0f5a58;
+  --c-line: rgb(255 255 255 / 0.14);
+  --c-ink: #f5f2fb;
+  --c-soft: #b5aec4;
+  --c-claude: #bfa0ff;
+  --c-grok: #8abde5;
+  --c-up: #96e4d1;
+  --c-down: #ff7ae3;
+  --glass: rgb(24 19 35 / 0.62);
+  --glass-solid: rgb(20 16 29 / 0.94);
+  --glass-edge: rgb(255 255 255 / 0.17);
+  --glass-shadow: 0 14px 40px rgb(0 0 0 / 0.4);
+  --glow: 34%;
 }
 
 @theme inline {
@@ -58,7 +60,11 @@
   --color-grok: var(--c-grok);
   --color-up: var(--c-up);
   --color-down: var(--c-down);
-  --color-warn: var(--c-warn);
+  --color-mint: var(--mint);
+  --color-sky: var(--sky);
+  --color-violet: var(--violet);
+  --color-pink: var(--pink);
+  --color-on-fill: var(--on-fill);
 }
 
 @layer base {
@@ -73,9 +79,27 @@
     inset: 0;
     z-index: -1;
     background:
-      radial-gradient(44vw 40vw at 6% 30%, var(--glow-warm), transparent 70%),
-      radial-gradient(46vw 42vw at 96% 34%, var(--glow-cool), transparent 70%),
-      radial-gradient(60vw 36vw at 50% 104%, var(--glow-deep), transparent 72%), var(--c-ground);
+      radial-gradient(
+        42vw 40vw at 4% 34%,
+        color-mix(in srgb, var(--violet) var(--glow), transparent),
+        transparent 70%
+      ),
+      radial-gradient(
+        42vw 40vw at 97% 30%,
+        color-mix(in srgb, var(--sky) var(--glow), transparent),
+        transparent 70%
+      ),
+      radial-gradient(
+        46vw 34vw at 24% 104%,
+        color-mix(in srgb, var(--mint) var(--glow), transparent),
+        transparent 72%
+      ),
+      radial-gradient(
+        40vw 30vw at 82% 102%,
+        color-mix(in srgb, var(--pink) var(--glow), transparent),
+        transparent 72%
+      ),
+      var(--c-ground);
   }
   body {
     background: var(--c-ground);
@@ -92,7 +116,7 @@
     opacity: 0.5;
   }
   :focus-visible {
-    outline: 2px solid var(--c-grok);
+    outline: 2px solid var(--c-claude);
     outline-offset: 2px;
   }
   @media (prefers-reduced-motion: reduce) {

@@ -1,5 +1,5 @@
 import type { AgentActivity, DeskSnapshot, ProviderId } from '../../shared/types.ts'
-import { MODEL } from './lib.tsx'
+import { Button, MODEL, Problem, post, useAction } from './lib.tsx'
 
 const JOB: Record<string, string> = {
   Momentum: 'Watches the buying',
@@ -59,7 +59,7 @@ function Prop({ seat }: { seat: string }) {
 }
 
 function Character({ agent, mood }: { agent: AgentActivity; mood: Mood }) {
-  const color = agent.provider === 'claude' ? 'var(--c-claude)' : 'var(--c-grok)'
+  const color = agent.provider === 'claude' ? 'var(--violet)' : 'var(--sky)'
   const id = `${agent.provider}-${agent.seat}`
   const closed = mood === 'asleep'
   const glance = mood === 'thinking' ? -3 : 0
@@ -120,7 +120,10 @@ function Character({ agent, mood }: { agent: AgentActivity; mood: Mood }) {
 }
 
 function speech(agent: AgentActivity, mood: Mood, desk: DeskSnapshot): string {
-  if (mood === 'asleep') return 'Zzz. Connect me in Settings and I will wake up.'
+  if (mood === 'asleep')
+    return desk.signIns[agent.provider].waiting
+      ? 'Approve me in your browser and I will wake up.'
+      : 'Zzz. Sign me in and I will wake up.'
   if (mood === 'thinking') return `Looking at ${agent.thinkingAbout.join(' and ')}`
   if (mood === 'worried') return `Something went wrong: ${agent.problem}`
   if (agent.said && mood !== 'resting') return agent.said.text
@@ -171,16 +174,31 @@ function Agent({ agent, desk }: { agent: AgentActivity; desk: DeskSnapshot }) {
 
 /** One model's agents, hovering beside the Axiom view. */
 export function AgentTeam({ provider, desk }: { provider: ProviderId; desk: DeskSnapshot }) {
+  const { error, busy, run } = useAction()
+  const connected = desk.usage.some((usage) => usage.provider === provider && usage.configured)
+  const { waiting } = desk.signIns[provider]
   return (
-    <ul
-      aria-label={`${MODEL[provider]} agents`}
-      className="grid grid-cols-3 content-around gap-3 xl:grid-cols-1"
-    >
-      {desk.agents
-        .filter((agent) => agent.provider === provider)
-        .map((agent) => (
-          <Agent key={agent.seat} agent={agent} desk={desk} />
-        ))}
-    </ul>
+    <div className="flex min-w-0 flex-col gap-2">
+      {!connected && (
+        <Button
+          look="main"
+          disabled={busy || waiting}
+          onClick={() => void run(() => post('models/sign-in', { provider }))}
+        >
+          {waiting ? 'Waiting for approval' : `Sign in to ${MODEL[provider]}`}
+        </Button>
+      )}
+      <Problem>{error ?? desk.signIns[provider].error}</Problem>
+      <ul
+        aria-label={`${MODEL[provider]} agents`}
+        className="grid flex-1 grid-cols-3 content-around gap-3 xl:grid-cols-1"
+      >
+        {desk.agents
+          .filter((agent) => agent.provider === provider)
+          .map((agent) => (
+            <Agent key={agent.seat} agent={agent} desk={desk} />
+          ))}
+      </ul>
+    </div>
   )
 }

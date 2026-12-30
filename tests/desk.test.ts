@@ -375,6 +375,25 @@ describe('desk', () => {
     const account = desk.accounts.find((entry) => entry.strategy === 'scalp')!
     expect(account.cashUsd).toBeCloseTo(account.startUsd + store.trades()[0]!.pnlUsd, 6)
   })
+  it('starts by itself once signed in, but never undoes a Stop', () => {
+    const { desk, axiom, usage } = setup({ axiom: 'waiting-for-sign-in' })
+    desk.startIfReady(true)
+    expect(desk.running).toBe(false)
+    axiom.state = 'signed-in'
+    usage.setConfigured('claude', false)
+    usage.setConfigured('grok', false)
+    desk.startIfReady(true)
+    expect(desk.running).toBe(false)
+    usage.setConfigured('claude', true)
+    desk.startIfReady(false)
+    expect(desk.running).toBe(false)
+    desk.startIfReady(true)
+    expect(desk.running).toBe(true)
+    desk.stop()
+    desk.stoppedByUser = true
+    desk.startIfReady(true)
+    expect(desk.running).toBe(false)
+  })
   it('close everything stops the desk', async () => {
     const { desk } = await bought()
     desk.kill()

@@ -8,8 +8,8 @@ import type {
   StrategyId,
 } from '../../shared/types.ts'
 import type { UsageTracker } from './usage.ts'
-import { askClaude, claudeSignedIn, prepareClaude } from './claude.ts'
-import { askGrok, grokSignedIn } from './grok.ts'
+import { askClaude, prepareClaude } from './claude.ts'
+import { askGrok } from './grok.ts'
 
 /** What each seat concentrates on. Every seat answers the same questions so answers can be compared. */
 export const SEATS = [
@@ -33,6 +33,11 @@ type Seat = (typeof SEATS)[number]
 interface Subject {
   symbol: string
   prompt: string
+}
+const PRACTICE_COIN: Subject = {
+  symbol: 'a practice coin',
+  prompt:
+    'Judge this token.\n{"ticker":"PRACTICE","market_cap_usd":3000000,"last_5m":{"price_change_pct":4}}',
 }
 interface Verdicts {
   answers: JudgeAnswer[]
@@ -191,10 +196,16 @@ export class Judges {
       prepareClaude(settings.claudeModel, systemPrompt(seat.focus))
   }
 
-  async refreshSignIns() {
-    const [claude, grok] = await Promise.all([claudeSignedIn(), grokSignedIn()])
-    this.#usage.setConfigured('claude', claude.ok, claude.error)
-    this.#usage.setConfigured('grok', grok.ok, grok.error)
+  /** One small question, to prove the model answers and to learn how much usage is left. */
+  async sayHello(
+    provider: ProviderId,
+    settings: Settings,
+  ): Promise<{ ok: boolean; detail: string }> {
+    const answer = await this.#askOne(provider, SEATS[0], PRACTICE_COIN, settings)
+    this.#update(provider, SEATS[0], () => ({ said: null }))
+    return 'error' in answer
+      ? { ok: false, detail: answer.error }
+      : { ok: true, detail: `Answered in ${(answer.latencyMs / 1000).toFixed(1)} seconds.` }
   }
 
   /** Asks every seat of every available model at the same time. */

@@ -124,4 +124,73 @@ describe('analytics on known inputs', () => {
     expect(report.readiness.ready).toBe(false)
     expect(report.readiness.checks.find((value) => value.key === 'trades')?.passed).toBe(false)
   })
+
+  it('groups trades by entry market cap and leaves out trades with no cap', () => {
+    const trades = [
+      trade(1, 10, { entryMcapUsd: 100_000 }),
+      trade(2, -5, { entryMcapUsd: 249_999 }),
+      trade(3, 8, { entryMcapUsd: 250_000 }),
+      trade(4, -4, { entryMcapUsd: 999_999 }),
+      trade(5, 6, { entryMcapUsd: 1_000_000 }),
+      trade(6, -2, { entryMcapUsd: 9_999_999 }),
+      trade(7, 4, { entryMcapUsd: 10_000_000 }),
+      trade(8, 12),
+    ]
+    const report = analytics({
+      trades,
+      decisions: [],
+      equity: [],
+      settings: DEFAULT_SETTINGS,
+      now: 3,
+    })
+    expect(report.capBands.map((band) => band.label)).toEqual([
+      'under $250K',
+      '$250K to $1M',
+      '$1M to $10M',
+      'over $10M',
+    ])
+    expect(report.capBands[0]).toMatchObject({
+      minUsd: 0,
+      maxUsd: 250_000,
+      trades: 2,
+      winRatePct: 50,
+      avgPnlPct: 2.5,
+      netPnlUsd: 5,
+    })
+    expect(report.capBands[1]).toMatchObject({
+      trades: 2,
+      winRatePct: 50,
+      avgPnlPct: 2,
+      netPnlUsd: 4,
+    })
+    expect(report.capBands[2]).toMatchObject({
+      trades: 2,
+      winRatePct: 50,
+      avgPnlPct: 2,
+      netPnlUsd: 4,
+    })
+    expect(report.capBands[3]).toMatchObject({
+      minUsd: 10_000_000,
+      maxUsd: null,
+      trades: 1,
+      winRatePct: 100,
+      avgPnlPct: 4,
+      netPnlUsd: 4,
+    })
+  })
+
+  it('returns empty cap bands with null rates when no trade has an entry cap', () => {
+    const report = analytics({
+      trades: [trade(1, 10), trade(2, -5)],
+      decisions: [],
+      equity: [],
+      settings: DEFAULT_SETTINGS,
+      now: 3,
+    })
+    expect(report.capBands).toHaveLength(4)
+    expect(report.capBands.every((band) => band.trades === 0)).toBe(true)
+    expect(report.capBands.every((band) => band.winRatePct === null)).toBe(true)
+    expect(report.capBands.every((band) => band.avgPnlPct === null)).toBe(true)
+    expect(report.capBands.every((band) => band.netPnlUsd === 0)).toBe(true)
+  })
 })

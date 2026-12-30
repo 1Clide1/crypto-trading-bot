@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import type { DeskSnapshot, Settings as Values } from '../../shared/types.ts'
+import type { DeskSnapshot, ProviderUsage, Settings as Values, SignIn } from '../../shared/types.ts'
 import { Analytics } from './Analytics.tsx'
 import { Button, MODEL, Problem, STRATEGY, post, useAction } from './lib.tsx'
 
@@ -126,7 +126,7 @@ function Choice<Value extends string | number>(props: {
             <input
               type="radio"
               name={props.name}
-              className="accent-ink"
+              className="accent-violet"
               checked={props.value === option.value}
               onChange={() => props.onPick(option.value)}
             />
@@ -138,44 +138,83 @@ function Choice<Value extends string | number>(props: {
   )
 }
 
+function SignInCard({ usage, signIn }: { usage: ProviderUsage; signIn: SignIn }) {
+  const { error, busy, run } = useAction()
+  const { provider, configured } = usage
+  const name = MODEL[provider]
+  const { waiting, url, check } = signIn
+  const status = !configured
+    ? waiting
+      ? 'Waiting for you to approve it in your browser.'
+      : `Not connected. ${usage.lastError ?? ''}`
+    : check === 'testing'
+      ? 'Signed in. Asking a test question.'
+      : check === null
+        ? 'Signed in.'
+        : check.ok
+          ? `Working. ${check.detail}`
+          : `Signed in, but the test question failed. ${check.detail}`
+  const working = configured && check !== null && check !== 'testing' && check.ok
+  return (
+    <section>
+      <h3 className="text-lg font-semibold">{name}</h3>
+      <p className={working ? 'text-up' : 'text-soft'}>{status}</p>
+      <p className="text-soft">
+        Today: {usage.calls} questions, {usage.tokens.toLocaleString()} tokens
+      </p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {configured ? (
+          <Button
+            disabled={busy || check === 'testing'}
+            onClick={() => void run(() => post('models/test', { provider }))}
+          >
+            Test {name}
+          </Button>
+        ) : (
+          <Button
+            look="main"
+            disabled={busy || waiting}
+            onClick={() => void run(() => post('models/sign-in', { provider }))}
+          >
+            {waiting ? 'Waiting for approval' : `Sign in to ${name}`}
+          </Button>
+        )}
+      </div>
+      {waiting && url && (
+        <p className="mt-2 text-[13px]">
+          Nothing opened?{' '}
+          <a href={url} target="_blank" rel="noreferrer" className="underline">
+            Open the sign-in page
+          </a>
+        </p>
+      )}
+      <Problem>{error ?? signIn.error}</Problem>
+    </section>
+  )
+}
+
 function Models({ desk }: { desk: DeskSnapshot }) {
   const { error, busy, run } = useAction()
-  const grok = desk.usage.find((usage) => usage.provider === 'grok')
   const save = (changes: Partial<Values>) => void run(() => post('settings', changes))
   const tight = desk.usage.filter((usage) => usage.sustainableSeats !== null)
   return (
     <div className="space-y-8">
       <div className="grid gap-6 sm:grid-cols-2">
         {desk.usage.map((usage) => (
-          <div key={usage.provider}>
-            <h3 className="text-lg font-semibold">{MODEL[usage.provider]}</h3>
-            <p className="text-soft">
-              {usage.configured
-                ? `Connected through your ${usage.via}.`
-                : (usage.lastError ?? 'Not connected.')}
-            </p>
-            <p className="text-soft">
-              Today: {usage.calls} questions, {usage.tokens.toLocaleString()} tokens
-              {usage.lastLatencyMs !== null &&
-                `, last answer ${(usage.lastLatencyMs / 1000).toFixed(1)}s`}
-            </p>
-          </div>
+          <SignInCard key={usage.provider} usage={usage} signIn={desk.signIns[usage.provider]} />
         ))}
       </div>
-      <div className="flex flex-wrap gap-2">
-        {!grok?.configured && (
-          <Button
-            look="main"
-            disabled={busy}
-            onClick={() => void run(() => post('models/grok-sign-in'))}
-          >
-            {busy ? 'Waiting for Cursor sign-in' : 'Connect Grok with Cursor'}
-          </Button>
-        )}
-        <Button disabled={busy} onClick={() => void run(() => post('models/refresh'))}>
-          Check connections
-        </Button>
-      </div>
+      <label className="flex min-h-10 cursor-pointer items-center gap-3">
+        <input
+          id="auto-start"
+          type="checkbox"
+          className="size-5 accent-violet"
+          checked={desk.settings.autoStart}
+          disabled={busy}
+          onChange={(event) => save({ autoStart: event.target.checked })}
+        />
+        Start the agents by themselves once a model and Axiom are signed in
+      </label>
       <Problem>{error}</Problem>
       <div>
         <Choice
@@ -308,7 +347,7 @@ export function Settings(props: {
               role="tab"
               aria-selected={tabName === props.tab}
               onClick={() => props.onTab(tabName)}
-              className={`min-h-10 rounded-md px-3 font-medium ${tabName === props.tab ? 'bg-ink text-panel' : 'text-soft hover:bg-well'}`}
+              className={`min-h-10 rounded-md px-3 font-medium ${tabName === props.tab ? 'bg-violet text-on-fill' : 'text-soft hover:bg-well'}`}
             >
               {tabName}
             </button>

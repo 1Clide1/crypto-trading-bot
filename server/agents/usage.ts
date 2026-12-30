@@ -59,6 +59,9 @@ export class UsageTracker {
     })
     this.#states = { claude: blank('Claude Code sign-in'), grok: blank('Cursor sign-in') }
   }
+  isConfigured(provider: ProviderId) {
+    return this.#states[provider].configured
+  }
   setConfigured(provider: ProviderId, configured: boolean, error: string | null = null) {
     this.#states[provider].configured = configured
     this.#states[provider].lastError = error

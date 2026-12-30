@@ -100,7 +100,7 @@ export function Coins({ desk }: { desk: DeskSnapshot }) {
                       </div>
                       <div className="h-1 bg-well">
                         <div
-                          className="h-full bg-ink"
+                          className="h-full bg-violet"
                           style={{ width: `${(part.points / part.max) * 100}%` }}
                         />
                       </div>
@@ -250,7 +250,7 @@ function OpenPosition({ position, desk }: { position: Position; desk: DeskSnapsh
           style={{ left: `${(stop / (target + stop)) * 100}%` }}
         />
         <div
-          className={`absolute -top-0.5 h-3 w-1.5 -translate-x-1/2 rounded-sm ${move >= 0 ? 'bg-up' : 'bg-down'}`}
+          className={`absolute -top-0.5 h-3 w-1.5 -translate-x-1/2 rounded-sm ${move >= 0 ? 'bg-mint' : 'bg-pink'}`}
           style={{ left: `${at}%` }}
         />
       </div>
@@ -317,7 +317,7 @@ const WHO_TONE: Partial<Record<FeedEvent['who'], string>> = {
   claude: 'text-claude',
   grok: 'text-grok',
 }
-const LEVEL = { info: '', good: 'text-up', bad: 'text-down', warn: 'text-warn' }
+const LEVEL = { info: '', good: 'text-up', bad: 'text-down', warn: 'text-down' }
 
 export function Feed({ desk }: { desk: DeskSnapshot }) {
   return (

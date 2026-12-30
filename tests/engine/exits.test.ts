@@ -45,7 +45,22 @@ describe('exits', () => {
     expect(decision?.sellFraction).toBe(1)
   })
 
-  it('banks runner half at +50% and the rest by +100%', () => {
+  it('does not sell the same take-profit slice twice', () => {
+    const held = position({
+      lastPrice: 1.08,
+      peakPrice: 1.08,
+      lastPriceAt: t0,
+      strategy: 'scalp',
+    })
+    const first = exit(held, settings, t0 + 1_000)
+    expect(first?.reason).toBe('take-profit')
+    const sold = sell(held, first!, settings, t0 + 1_000)
+    const again = exit(sold.position, settings, t0 + 2_000)
+    expect(again?.reason).not.toBe('take-profit')
+    expect(sold.position.takeProfitsHit).toBe(1)
+  })
+
+  it('clips runner at +50%, +75%, and +100%, and the last slice sells the rest', () => {
     const first = position({
       strategy: 'runner',
       lastPrice: 1.5,
@@ -56,7 +71,21 @@ describe('exits', () => {
     const d1 = exit(first, settings, t0 + 1_000)
     expect(d1?.reason).toBe('take-profit')
     expect(d1?.detail).toMatch(/50/)
-    expect(d1?.sellFraction).toBeCloseTo(0.5, 6)
+    expect(d1?.sellFraction).toBeCloseTo(1 / 3, 6)
+
+    const second = position({
+      strategy: 'runner',
+      lastPrice: 1.75,
+      peakPrice: 1.75,
+      lastPriceAt: t0,
+      entryPrice: 1,
+      tokensRemaining: 200 / 3,
+      takeProfitsHit: 1,
+    })
+    const d2 = exit(second, settings, t0 + 1_000)
+    expect(d2?.reason).toBe('take-profit')
+    expect(d2?.detail).toMatch(/75/)
+    expect(d2?.sellFraction).toBeCloseTo(0.5, 6)
 
     const rest = position({
       strategy: 'runner',
@@ -64,16 +93,16 @@ describe('exits', () => {
       peakPrice: 2.0,
       lastPriceAt: t0,
       entryPrice: 1,
-      tokensRemaining: 50,
-      takeProfitsHit: 1,
+      tokensRemaining: 100 / 3,
+      takeProfitsHit: 2,
     })
-    const d2 = exit(rest, settings, t0 + 1_000)
-    expect(d2?.reason).toBe('take-profit')
-    expect(d2?.detail).toMatch(/100/)
-    expect(d2?.sellFraction).toBe(1)
+    const d3 = exit(rest, settings, t0 + 1_000)
+    expect(d3?.reason).toBe('take-profit')
+    expect(d3?.detail).toMatch(/100/)
+    expect(d3?.sellFraction).toBe(1)
   })
 
-  it('takes pullback take-profits', () => {
+  it('takes three pullback take-profit slices', () => {
     const held = position({
       strategy: 'pullback',
       lastPrice: 1.12,
@@ -83,6 +112,7 @@ describe('exits', () => {
     const decision = exit(held, settings, t0 + 1_000)
     expect(decision?.reason).toBe('take-profit')
     expect(decision?.detail).toMatch(/12/)
+    expect(decision?.sellFraction).toBeCloseTo(1 / 3, 6)
   })
 
   it('trails after the arm level', () => {

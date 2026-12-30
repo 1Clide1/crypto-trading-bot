@@ -1,6 +1,7 @@
 import type {
   AnalyticsReport,
   CalibrationBucket,
+  CapBand,
   Decision,
   EquityPoint,
   ExitReason,
@@ -16,6 +17,38 @@ import type {
 
 const STRATEGIES: StrategyId[] = ['scalp', 'pullback', 'runner']
 const PROVIDERS: ProviderId[] = ['claude', 'grok']
+
+const CAP_BANDS: Array<Pick<CapBand, 'label' | 'minUsd' | 'maxUsd'>> = [
+  { label: 'under $250K', minUsd: 0, maxUsd: 250_000 },
+  { label: '$250K to $1M', minUsd: 250_000, maxUsd: 1_000_000 },
+  { label: '$1M to $10M', minUsd: 1_000_000, maxUsd: 10_000_000 },
+  { label: 'over $10M', minUsd: 10_000_000, maxUsd: null },
+]
+
+function inCapBand(mcapUsd: number, band: Pick<CapBand, 'minUsd' | 'maxUsd'>): boolean {
+  if (mcapUsd < band.minUsd) return false
+  if (band.maxUsd === null) return true
+  return mcapUsd < band.maxUsd
+}
+
+export function capBandsFromTrades(trades: Trade[]): CapBand[] {
+  const known = trades.filter(
+    (trade) => typeof trade.entryMcapUsd === 'number' && Number.isFinite(trade.entryMcapUsd),
+  )
+  return CAP_BANDS.map((band) => {
+    const rows = known.filter((trade) => inCapBand(trade.entryMcapUsd!, band))
+    const wins = rows.filter((trade) => trade.pnlUsd > 0)
+    return {
+      label: band.label,
+      minUsd: band.minUsd,
+      maxUsd: band.maxUsd,
+      trades: rows.length,
+      winRatePct: rows.length ? (wins.length / rows.length) * 100 : null,
+      avgPnlPct: rows.length ? mean(rows.map((trade) => trade.pnlPct)) : null,
+      netPnlUsd: rows.reduce((sum, trade) => sum + trade.pnlUsd, 0),
+    }
+  })
+}
 
 function mean(xs: number[]): number {
   return xs.reduce((left, right) => left + right, 0) / xs.length
@@ -337,5 +370,6 @@ export function analytics(left: {
     judges,
     equity: left.equity,
     readiness: readinessFor(bestStats, left.trades, judges),
+    capBands: capBandsFromTrades(left.trades),
   }
 }

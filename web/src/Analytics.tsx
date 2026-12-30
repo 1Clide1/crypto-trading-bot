@@ -27,9 +27,9 @@ interface Backtest {
 }
 
 const LINE: Record<StrategyId, { light: string; dark: string }> = {
-  scalp: { light: '#0b7a75', dark: '#4fd1c5' },
-  pullback: { light: '#8a3ffc', dark: '#c4a1ff' },
-  runner: { light: '#a56a00', dark: '#f0b64a' },
+  scalp: { light: '#0c6350', dark: '#96e4d1' },
+  pullback: { light: '#1c5a8c', dark: '#8abde5' },
+  runner: { light: '#a3138a', dark: '#ff7ae3' },
 }
 
 function EquityChart({ points, theme }: { points: EquityPoint[]; theme: string }) {
@@ -324,6 +324,26 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
           <EquityChart points={report.equity} theme={theme} />
         </Section>
       )}
+      <Section
+        title="Results by market cap"
+        note="Shows whether smaller or larger coins work better for your own trades."
+      >
+        <Table
+          head={['Market cap', 'Trades', 'Won', 'Average', 'Net']}
+          rows={report.capBands.map((band) => ({
+            key: band.label,
+            cells: [
+              band.label,
+              band.trades,
+              band.winRatePct === null ? 'none yet' : share(band.winRatePct),
+              band.avgPnlPct === null ? 'none yet' : pct(band.avgPnlPct, 2),
+              <span key="net" className={tone(band.netPnlUsd)}>
+                {signed(band.netPnlUsd)}
+              </span>,
+            ],
+          }))}
+        />
+      </Section>
       <Section
         title="Who picks better trades"
         note="Compares trades the strategy rule asked for with trades the agents chose themselves."

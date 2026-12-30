@@ -40,7 +40,7 @@ function Connect({ desk }: { desk: DeskSnapshot }) {
               <input
                 type="radio"
                 name="browser"
-                className="accent-ink"
+                className="accent-violet"
                 checked={browser.id === id}
                 onChange={() => setId(browser.id)}
               />
@@ -156,7 +156,7 @@ function Live({ desk }: { desk: DeskSnapshot }) {
             })
         }}
         onKeyDown={onKey}
-        className={`relative m-auto w-fit max-w-full ${mine ? 'cursor-crosshair ring-4 ring-warn' : ''}`}
+        className={`relative m-auto w-fit max-w-full ${mine ? 'cursor-crosshair ring-4 ring-pink' : ''}`}
       >
         {src ? (
           <img
@@ -187,12 +187,12 @@ export function View({ desk }: { desk: DeskSnapshot }) {
     >
       {open && (
         <header
-          className={`flex flex-wrap items-center gap-2 px-4 py-2 ${mine ? 'bg-warn text-panel' : ''}`}
+          className={`flex flex-wrap items-center gap-2 px-4 py-2 ${mine ? 'bg-pink text-on-fill' : ''}`}
           role="status"
         >
           <p className="min-w-0 flex-1 basis-60 font-medium">
             {yourTurn && (
-              <b className="mr-2 rounded-full bg-warn px-2.5 py-0.5 text-panel">Your turn</b>
+              <b className="mr-2 rounded-full bg-pink px-2.5 py-0.5 text-on-fill">Your turn</b>
             )}
             {mine ? 'You are in control. The agents have stopped.' : detail}
           </p>

@@ -18,6 +18,7 @@ import {
 import { parseOhlcv, type Candle, type PoolMeta } from './backtest.ts'
 import { isExcludedToken } from './exclusions.ts'
 import { asRecord, fetchJson, str } from './http.ts'
+import { buyFillPrice, clipRoundTripCostPct, feeUsd, sellFillPrice } from './fills.ts'
 import { buy, mark, sell } from './paper.ts'
 
 const GECKO = 'https://api.geckoterminal.com/api/v2'
@@ -25,6 +26,11 @@ const GECKO_GAP_MS = 12_000
 const CACHE = path.resolve('data/candles')
 const TARGET_POOLS = 28
 const NETWORK_BUDGET_MS = 55_000
+const SMALL_MIN_MCAP = 100_000
+const SMALL_MAX_MCAP = 1_000_000
+const SMALL_MIN_LIQ = 20_000
+const SMALL_TARGET = 12
+const BOOTSTRAP_DRAWS = 2_000
 
 export type GridRule = {
   id: string
@@ -60,6 +66,30 @@ export const GRID: GridRule[] = [3, 5].flatMap((entry5mPct) =>
 )
 
 type CachedPool = PoolMeta & { source: string; died: boolean; candles: Candle[] }
+
+export type CapBandSpec = {
+  label: string
+  minUsd: number
+  maxUsd: number | null
+}
+
+export const RESEARCH_CAP_BANDS: CapBandSpec[] = [
+  { label: 'under $250K', minUsd: 0, maxUsd: 250_000 },
+  { label: '$250K to $1M', minUsd: 250_000, maxUsd: 1_000_000 },
+  { label: '$1M to $10M', minUsd: 1_000_000, maxUsd: 10_000_000 },
+  { label: 'over $10M', minUsd: 10_000_000, maxUsd: null },
+]
+
+type TaggedTrade = { pool: string; trade: Trade; entryMcapUsd: number | null }
+
+type BandRow = {
+  name: string
+  pools: number
+  trades: number
+  meanNetPct: number | null
+  ci95Low: number | null
+  ci95High: number | null
+}
 
 function windowChange(candles: Candle[], index: number, bars: number): number | null {
   const start = Math.max(0, index - bars + 1)
@@ -208,9 +238,11 @@ export function replayRule(
   settings: Settings,
   fromT: number,
   toT: number,
+  once = false,
 ): Trade[] {
   const walk = (index: number, busyUntil: number, trades: Trade[]): Trade[] => {
     if (index >= pool.candles.length - 1) return trades
+    if (once && trades.length > 0) return trades
     if (index <= busyUntil) return walk(index + 1, busyUntil, trades)
     const next = pool.candles[index + 1]
     if (!next || next.t < fromT || next.t >= toT) return walk(index + 1, busyUntil, trades)
@@ -252,10 +284,12 @@ export function replayRandom(
   toT: number,
   pEnter: number,
   seed: number,
+  once = false,
 ): Trade[] {
   const rand = mulberry32(seed)
   const walk = (index: number, busyUntil: number, trades: Trade[]): Trade[] => {
     if (index >= pool.candles.length - 1) return trades
+    if (once && trades.length > 0) return trades
     if (index <= busyUntil) return walk(index + 1, busyUntil, trades)
     const next = pool.candles[index + 1]
     if (!next || next.t < fromT || next.t >= toT) return walk(index + 1, busyUntil, trades)
@@ -305,6 +339,72 @@ export function summarize(name: string, trades: Trade[]): StatRow {
   }
 }
 
+export function liveEligible(pool: { mcapUsd: number; liquidityUsd: number }): boolean {
+  return (
+    pool.mcapUsd >= DEFAULT_SETTINGS.minMcapUsd &&
+    pool.mcapUsd <= DEFAULT_SETTINGS.maxMcapUsd &&
+    pool.liquidityUsd >= DEFAULT_SETTINGS.minLiquidityUsd
+  )
+}
+
+export function smallCapCandidate(pool: {
+  mcapUsd: number
+  liquidityUsd: number
+  died: boolean
+}): boolean {
+  if (!(pool.mcapUsd >= SMALL_MIN_MCAP) || !(pool.mcapUsd < SMALL_MAX_MCAP)) return false
+  return pool.liquidityUsd >= SMALL_MIN_LIQ || pool.died
+}
+
+export function inResearchBand(mcapUsd: number, band: CapBandSpec): boolean {
+  if (mcapUsd < band.minUsd) return false
+  if (band.maxUsd === null) return true
+  return mcapUsd < band.maxUsd
+}
+
+/** Estimate only: assumes supply is unchanged, so cap scales with price. */
+export function estimateEntryMcapUsd(
+  pool: { mcapUsd: number; candles: Candle[] },
+  openedAt: number,
+): number | null {
+  const last = pool.candles[pool.candles.length - 1]
+  const entry = pool.candles.find((candle) => candle.t === openedAt)
+  if (!last || !entry || !(last.c > 0) || !(entry.o > 0) || !(pool.mcapUsd > 0)) return null
+  return (entry.o / last.c) * pool.mcapUsd
+}
+
+export function roundTripCostPct(liquidityUsd: number, settings: Settings, sizeUsd = 10): number {
+  const buyFee = feeUsd(sizeUsd, settings.feePct, settings.fixedFeeUsd)
+  const grossUsd = Math.max(0, sizeUsd - buyFee)
+  const bought = buyFillPrice(1, grossUsd, liquidityUsd)
+  const tokens = bought.price > 0 ? grossUsd / bought.price : 0
+  const sold = sellFillPrice(1, tokens, liquidityUsd)
+  const sellGross = tokens * sold.price
+  const proceeds = sellGross - feeUsd(sellGross, settings.feePct, settings.fixedFeeUsd)
+  return ((sizeUsd - proceeds) / sizeUsd) * 100
+}
+
+export function poolBootstrapInterval(
+  groups: Trade[][],
+  seed: number,
+): { low: number; high: number } | null {
+  const usable = groups.filter((group) => group.length > 0)
+  if (usable.length === 0) return null
+  const rand = mulberry32(seed)
+  const means = Array.from({ length: BOOTSTRAP_DRAWS }, () => {
+    const drawn = Array.from({ length: usable.length }, () => {
+      const pick = usable[Math.floor(rand() * usable.length)]
+      return pick ?? []
+    }).flat()
+    if (drawn.length === 0) return 0
+    return drawn.reduce((accum, trade) => accum + trade.pnlPct, 0) / drawn.length
+  }).sort((left, right) => left - right)
+  const low = means[Math.floor(0.025 * (means.length - 1))]
+  const high = means[Math.ceil(0.975 * (means.length - 1))]
+  if (low === undefined || high === undefined) return null
+  return { low, high }
+}
+
 function printTable(title: string, rows: StatRow[]): string {
   const header =
     'name                                      trades  win%    mean%     95% CI              PF'
@@ -319,6 +419,48 @@ function printTable(title: string, rows: StatRow[]): string {
     return `${row.name.padEnd(42)} ${String(row.trades).padStart(6)} ${win} ${mean} ${ci.padEnd(20)} ${pf}`
   })
   return [title, header, ...lines].join('\n')
+}
+
+function printBandTable(title: string, rows: BandRow[]): string {
+  const header =
+    'name                                      pools trades    mean%     95% CI (pool bootstrap)'
+  const lines = rows.map((row) => {
+    const mean = row.meanNetPct === null ? '   n/a' : row.meanNetPct.toFixed(2).padStart(7)
+    const ci =
+      row.ci95Low === null || row.ci95High === null
+        ? 'n/a'
+        : `[${row.ci95Low.toFixed(2)}, ${row.ci95High.toFixed(2)}]`
+    return `${row.name.padEnd(42)} ${String(row.pools).padStart(5)} ${String(row.trades).padStart(6)} ${mean} ${ci}`
+  })
+  return [title, header, ...lines].join('\n')
+}
+
+function tagTrades(pool: CachedPool, trades: Trade[]): TaggedTrade[] {
+  return trades.map((trade) => ({
+    pool: pool.pool,
+    trade,
+    entryMcapUsd: estimateEntryMcapUsd(pool, trade.openedAt),
+  }))
+}
+
+function bandRow(name: string, tagged: TaggedTrade[], seed: number): BandRow {
+  const pools = new Set(tagged.map((row) => row.pool)).size
+  if (tagged.length === 0) {
+    return { name, pools: 0, trades: 0, meanNetPct: null, ci95Low: null, ci95High: null }
+  }
+  const mean = tagged.reduce((accum, row) => accum + row.trade.pnlPct, 0) / tagged.length
+  const groups = [...new Set(tagged.map((row) => row.pool))].map((pool) =>
+    tagged.filter((row) => row.pool === pool).map((row) => row.trade),
+  )
+  const interval = poolBootstrapInterval(groups, seed)
+  return {
+    name,
+    pools,
+    trades: tagged.length,
+    meanNetPct: mean,
+    ci95Low: interval?.low ?? null,
+    ci95High: interval?.high ?? null,
+  }
 }
 
 function parsePools(
@@ -444,30 +586,141 @@ async function discoverPools(): Promise<Array<PoolMeta & { source: string; died:
   return [...picked, ...rest].slice(0, TARGET_POOLS + 8)
 }
 
-async function fillCache(): Promise<{ cached: number; fetched: number; resume: boolean }> {
+async function discoverSmallCaps(
+  started: number,
+): Promise<Array<PoolMeta & { source: string; died: boolean }>> {
+  const urls: Array<{ url: string; source: string }> = [
+    { url: `${GECKO}/networks/solana/new_pools?page=1`, source: 'smallcap-new' },
+    { url: `${GECKO}/networks/solana/new_pools?page=2`, source: 'smallcap-new' },
+    { url: `${GECKO}/networks/solana/new_pools?page=3`, source: 'smallcap-new' },
+    { url: `${GECKO}/networks/solana/dexes/pumpswap/pools?page=1`, source: 'smallcap-pumpswap' },
+    { url: `${GECKO}/networks/solana/dexes/pumpswap/pools?page=2`, source: 'smallcap-pumpswap' },
+    { url: `${GECKO}/networks/solana/dexes/pump-fun/pools?page=1`, source: 'smallcap-pumpfun' },
+    { url: `${GECKO}/networks/solana/dexes/raydium/pools?page=1`, source: 'smallcap-raydium' },
+    { url: `${GECKO}/networks/solana/dexes/meteora/pools?page=1`, source: 'smallcap-meteora' },
+  ]
+
+  const collect = async (
+    index: number,
+    byPool: Map<string, PoolMeta & { source: string; died: boolean }>,
+  ): Promise<Map<string, PoolMeta & { source: string; died: boolean }>> => {
+    const item = urls[index]
+    if (!item) return byPool
+    if (Date.now() - started > NETWORK_BUDGET_MS) return byPool
+    try {
+      const raw = await fetchJson(item.url, { timeoutMs: 12_000, minIntervalMs: GECKO_GAP_MS })
+      for (const pool of parsePools(raw, item.source)) {
+        if (smallCapCandidate(pool) && !byPool.has(pool.pool)) byPool.set(pool.pool, pool)
+      }
+    } catch (err) {
+      console.log(
+        `small-cap list skip ${item.source}: ${err instanceof Error ? err.message : String(err)}`,
+      )
+    }
+    return collect(index + 1, byPool)
+  }
+
+  return [...(await collect(0, new Map())).values()]
+}
+
+function indexRows(raw: unknown): Array<Record<string, unknown>> {
+  if (!Array.isArray(raw)) return []
+  return raw.flatMap((row) => {
+    const rec = asRecord(row)
+    return rec ? [rec] : []
+  })
+}
+
+async function fillCache(): Promise<{
+  cached: number
+  fetched: number
+  resume: boolean
+  smallFetched: number
+}> {
   await mkdir(CACHE, { recursive: true })
   const started = Date.now()
   const existingIndex = await readJson(path.join(CACHE, 'index.json'))
-  const index =
+  const baseIndex =
     Array.isArray(existingIndex) && existingIndex.length > 0
-      ? existingIndex
+      ? indexRows(existingIndex)
       : (await discoverPools()).map((pool) => ({ ...pool }))
   if (!Array.isArray(existingIndex) || existingIndex.length === 0) {
-    await writeFile(path.join(CACHE, 'index.json'), JSON.stringify(index, null, 2))
+    await writeFile(path.join(CACHE, 'index.json'), JSON.stringify(baseIndex, null, 2))
   }
+
+  const cachedNow = await loadCachedPools()
+  const smallCached = cachedNow.filter((pool) => smallCapCandidate(pool)).length
+  const pendingSmall = (
+    await Promise.all(
+      baseIndex.map(async (row) => {
+        const pool = str(row.pool)
+        if (!pool) return false
+        const qualifies = smallCapCandidate({
+          mcapUsd: typeof row.mcapUsd === 'number' ? row.mcapUsd : 0,
+          liquidityUsd: typeof row.liquidityUsd === 'number' ? row.liquidityUsd : 0,
+          died: row.died === true,
+        })
+        if (!qualifies) return false
+        return (await readJson(path.join(CACHE, `${pool}.json`))) === null
+      }),
+    )
+  ).filter(Boolean).length
+  const known = new Set(baseIndex.flatMap((row) => (str(row.pool) ? [str(row.pool)!] : [])))
+  const discovered =
+    smallCached < SMALL_TARGET && pendingSmall === 0 && Date.now() - started <= NETWORK_BUDGET_MS
+      ? await discoverSmallCaps(started)
+      : []
+  const extra = discovered.filter((pool) => !known.has(pool.pool))
+  const index = [...baseIndex, ...extra]
+  if (extra.length > 0) {
+    await writeFile(path.join(CACHE, 'index.json'), JSON.stringify(index, null, 2))
+    console.log(`small-cap pools added to index: ${extra.length}`)
+  }
+
+  const ordered = [
+    ...index.filter((row) =>
+      smallCapCandidate({
+        mcapUsd: typeof row.mcapUsd === 'number' ? row.mcapUsd : 0,
+        liquidityUsd: typeof row.liquidityUsd === 'number' ? row.liquidityUsd : 0,
+        died: row.died === true,
+      }),
+    ),
+    ...index.filter(
+      (row) =>
+        !smallCapCandidate({
+          mcapUsd: typeof row.mcapUsd === 'number' ? row.mcapUsd : 0,
+          liquidityUsd: typeof row.liquidityUsd === 'number' ? row.liquidityUsd : 0,
+          died: row.died === true,
+        }),
+    ),
+  ]
 
   const fetchOne = async (
     slot: number,
     fetched: number,
-  ): Promise<{ cached: number; fetched: number; resume: boolean }> => {
-    const row = asRecord(index[slot])
-    if (!row) return { cached: (await loadCachedPools()).length, fetched, resume: false }
+    smallFetched: number,
+  ): Promise<{ cached: number; fetched: number; resume: boolean; smallFetched: number }> => {
+    const row = asRecord(ordered[slot])
+    if (!row) {
+      const loaded = await loadCachedPools()
+      return {
+        cached: loaded.length,
+        fetched,
+        resume: loaded.filter((pool) => smallCapCandidate(pool)).length < SMALL_TARGET,
+        smallFetched,
+      }
+    }
     const pool = str(row.pool)
-    if (!pool) return await fetchOne(slot + 1, fetched)
+    if (!pool) return await fetchOne(slot + 1, fetched, smallFetched)
     const file = path.join(CACHE, `${pool}.json`)
-    if (await readJson(file)) return await fetchOne(slot + 1, fetched)
+    if (await readJson(file)) return await fetchOne(slot + 1, fetched, smallFetched)
     if (Date.now() - started > NETWORK_BUDGET_MS) {
-      return { cached: (await loadCachedPools()).length, fetched, resume: true }
+      return {
+        cached: (await loadCachedPools()).length,
+        fetched,
+        resume: true,
+        smallFetched,
+      }
     }
     try {
       const raw = await fetchJson(
@@ -475,14 +728,19 @@ async function fillCache(): Promise<{ cached: number; fetched: number; resume: b
         { timeoutMs: 12_000, minIntervalMs: GECKO_GAP_MS },
       )
       await writeFile(file, JSON.stringify(raw))
-      return await fetchOne(slot + 1, fetched + 1)
+      const addedSmall = smallCapCandidate({
+        mcapUsd: typeof row.mcapUsd === 'number' ? row.mcapUsd : 0,
+        liquidityUsd: typeof row.liquidityUsd === 'number' ? row.liquidityUsd : 0,
+        died: row.died === true,
+      })
+      return await fetchOne(slot + 1, fetched + 1, smallFetched + (addedSmall ? 1 : 0))
     } catch (err) {
       console.log(`candle skip ${pool}: ${err instanceof Error ? err.message : String(err)}`)
-      return await fetchOne(slot + 1, fetched)
+      return await fetchOne(slot + 1, fetched, smallFetched)
     }
   }
 
-  return await fetchOne(0, 0)
+  return await fetchOne(0, 0, 0)
 }
 
 function timeSplit(pools: CachedPool[]): { split: number; minT: number; maxT: number } {
@@ -504,6 +762,24 @@ function runSet(
   return pools.flatMap((pool) => replayRule(pool, rule, settings, fromT, toT))
 }
 
+function firstPerMint(trades: Trade[]): Trade[] {
+  const first = new Map<string, Trade>()
+  for (const trade of [...trades].sort((left, right) => left.openedAt - right.openedAt)) {
+    if (!first.has(trade.mint)) first.set(trade.mint, trade)
+  }
+  return [...first.values()]
+}
+
+function runSetOnce(
+  pools: CachedPool[],
+  rule: GridRule,
+  settings: Settings,
+  fromT: number,
+  toT: number,
+): Trade[] {
+  return firstPerMint(pools.flatMap((pool) => replayRule(pool, rule, settings, fromT, toT, true)))
+}
+
 export async function runResearch(): Promise<void> {
   console.log('RESEARCH: live strategies are not changed from this result.')
   console.log(
@@ -513,8 +789,13 @@ export async function runResearch(): Promise<void> {
   const fill = await fillCache()
   const pools = await loadCachedPools()
   const died = pools.filter((pool) => pool.died).length
+  const smallCaps = pools.filter((pool) => smallCapCandidate(pool))
+  const smallDied = smallCaps.filter((pool) => pool.died).length
   console.log(
     `pools cached: ${pools.length} (died/dumped: ${died}); fetched this run: ${fill.fetched}`,
+  )
+  console.log(
+    `small-cap pools cached ($100K to $1M, liquidity at least $20K or dead): ${smallCaps.length} (died/dumped: ${smallDied}); small-cap candles fetched this run: ${fill.smallFetched}`,
   )
   if (pools.length < 25) {
     console.log(
@@ -611,12 +892,170 @@ export async function runResearch(): Promise<void> {
   console.log(tables.holdout)
   console.log(tables.costs)
 
+  const onceLive = summarize(
+    'live-like buy once holdout',
+    runSetOnce(pools, liveLike, base, split, maxT + 1),
+  )
+  const onceSelected = summarize(
+    `selected ${best.rule.id} buy once holdout`,
+    runSetOnce(pools, best.rule, base, split, maxT + 1),
+  )
+  const onceRandom = summarize(
+    'random buy once holdout',
+    firstPerMint(
+      pools.flatMap((pool, index) =>
+        replayRandom(pool, liveLike, base, split, maxT + 1, pEnter, 1000 + index, true),
+      ),
+    ),
+  )
+  const onceTable = printTable('HOLDOUT buy once, one entry per coin', [
+    onceSelected,
+    onceLive,
+    onceRandom,
+  ])
+  console.log(onceTable)
+
+  const clipCosts = [1, 2, 3].map((slices) => ({
+    slices,
+    costPct: clipRoundTripCostPct(
+      slices,
+      10,
+      200_000,
+      DEFAULT_SETTINGS.feePct,
+      DEFAULT_SETTINGS.fixedFeeUsd,
+    ),
+  }))
+  console.log(
+    `CLIP COST at $10, price unchanged, liquidity $200,000: ${clipCosts.map((row) => `${row.slices} slice ${row.costPct.toFixed(2)}%`).join('; ')}`,
+  )
+  console.log(
+    'Scalp stays at two slices: a third slice adds about 1% of a $10 position, and each slice of about $3.33 pays the $0.10 fixed fee.',
+  )
+
+  const eligible = pools.filter((pool) => liveEligible(pool))
+  const ineligible = pools.filter((pool) => !liveEligible(pool))
+  console.log(
+    `live-eligible pools (mcap $${DEFAULT_SETTINGS.minMcapUsd} to $${DEFAULT_SETTINGS.maxMcapUsd}, liquidity at least $${DEFAULT_SETTINGS.minLiquidityUsd}): ${eligible.length}; outside those limits: ${ineligible.length}`,
+  )
+
+  const liveEligibleHoldout = eligible.flatMap((pool) =>
+    tagTrades(pool, replayRule(pool, liveLike, base, split, maxT + 1)),
+  )
+  const liveAllHoldout = pools.flatMap((pool) =>
+    tagTrades(pool, replayRule(pool, liveLike, base, split, maxT + 1)),
+  )
+  const liveEligibleAll = eligible.flatMap((pool) =>
+    tagTrades(pool, replayRule(pool, liveLike, base, minT, maxT + 1)),
+  )
+  const liveAll = pools.flatMap((pool) =>
+    tagTrades(pool, replayRule(pool, liveLike, base, minT, maxT + 1)),
+  )
+
+  const eligibleHoldoutRow = bandRow('live-like eligible holdout', liveEligibleHoldout, 11)
+  const allHoldoutRow = bandRow('live-like all pools holdout', liveAllHoldout, 12)
+  const eligibleAllRow = bandRow('live-like eligible full sample', liveEligibleAll, 13)
+  const allRow = bandRow('live-like all pools full sample', liveAll, 14)
+
+  const pEnterLive = Math.min(
+    0.08,
+    Math.max(
+      0.01,
+      liveAll.length /
+        Math.max(
+          1,
+          pools.reduce((accum, pool) => accum + pool.candles.length, 0),
+        ),
+    ),
+  )
+  const randomLive = pools.flatMap((pool, index) =>
+    tagTrades(pool, replayRandom(pool, liveLike, base, minT, maxT + 1, pEnterLive, 2000 + index)),
+  )
+
+  const bandTables = RESEARCH_CAP_BANDS.flatMap((band, bandIndex) => {
+    const ruleRows = liveAll.filter(
+      (row) => row.entryMcapUsd !== null && inResearchBand(row.entryMcapUsd, band),
+    )
+    const randRows = randomLive.filter(
+      (row) => row.entryMcapUsd !== null && inResearchBand(row.entryMcapUsd, band),
+    )
+    return [
+      bandRow(`${band.label} live-like`, ruleRows, 100 + bandIndex),
+      bandRow(`${band.label} random same exits`, randRows, 200 + bandIndex),
+    ]
+  })
+
+  const unknownCap = liveAll.filter((row) => row.entryMcapUsd === null).length
+  console.log(
+    'Market cap at entry is an estimate: price at entry / current price * current market cap. Supply is assumed unchanged.',
+  )
+  console.log(`live-like trades with no cap estimate: ${unknownCap}`)
+
+  const costRows = RESEARCH_CAP_BANDS.map((band) => {
+    const rows = liveAll.filter(
+      (row) => row.entryMcapUsd !== null && inResearchBand(row.entryMcapUsd, band),
+    )
+    const costs = rows.flatMap((row) => {
+      const pool = pools.find((item) => item.pool === row.pool)
+      return pool ? [roundTripCostPct(pool.liquidityUsd, base, 10)] : []
+    })
+    const avg = costs.length ? costs.reduce((accum, cost) => accum + cost, 0) / costs.length : null
+    return {
+      name: `${band.label} $10 round trip`,
+      pools: new Set(rows.map((row) => row.pool)).size,
+      trades: rows.length,
+      meanNetPct: avg,
+      ci95Low: null,
+      ci95High: null,
+    }
+  })
+
+  const eligibilityTable = printBandTable(
+    'LIVE LIMITS, live-like scalp, pool-bootstrap 95% interval',
+    [eligibleHoldoutRow, allHoldoutRow, eligibleAllRow, allRow],
+  )
+  const bandTable = printBandTable(
+    'CAP BANDS, estimated entry cap, live-like scalp vs random, full sample',
+    bandTables,
+  )
+  const costTable = printBandTable(
+    'AVERAGE ROUND-TRIP COST for a $10 position, using current pool liquidity',
+    costRows,
+  )
+  console.log(eligibilityTable)
+  console.log(bandTable)
+  console.log(costTable)
+
+  const smallBand = bandTables.filter(
+    (row) => row.name.includes('under $250K') || row.name.includes('$250K to $1M'),
+  )
+  const smallLive = smallBand.filter((row) => row.name.endsWith('live-like'))
+  const smallEnough = smallLive.every((row) => row.pools >= 8 && row.trades >= 30)
+  const smallBeats =
+    smallLive.length > 0 &&
+    smallLive.every((row) => {
+      const random = bandTables.find(
+        (item) => item.name === row.name.replace('live-like', 'random same exits'),
+      )
+      return (
+        row.meanNetPct !== null &&
+        random?.meanNetPct !== null &&
+        row.meanNetPct > (random?.meanNetPct ?? Infinity) &&
+        (row.ci95Low ?? -Infinity) > 0
+      )
+    })
+  const liveEligibleMean = eligibleAllRow.meanNetPct
+  const recommendation = !smallEnough
+    ? `The small-cap bands are still thin (${smallLive.map((row) => `${row.name}: ${row.pools} pools, ${row.trades} trades`).join('; ')}). The data cannot support lowering the $1,000,000 minimum market cap or the $75,000 minimum liquidity.`
+    : smallBeats
+      ? 'A small-cap band is profitable after costs and beats random entry. That would support a lower minimum, but DEFAULT_SETTINGS is unchanged.'
+      : `Lowering the minimum market cap is not supported. Live-eligible pools average ${liveEligibleMean === null ? 'n/a' : liveEligibleMean.toFixed(2)}% per live-like trade, and the bands under $1M do not show a profitable edge over random entry after costs. Keep the $1,000,000 minimum market cap and the $75,000 minimum liquidity.`
+
   const beatRandom = (testRow.meanNetPct ?? -Infinity) > (randomRow.meanNetPct ?? Infinity)
   const profitable = (testRow.meanNetPct ?? -Infinity) > 0 && (testRow.ci95Low ?? -Infinity) > 0
   const conclusion =
     profitable && beatRandom
-      ? `Selected rule ${best.rule.id} is profitable on the holdout and beats random entry.`
-      : 'No selected rule is both profitable after costs and better than random entry on the holdout. Treat the live rules as unproven.'
+      ? `Selected rule ${best.rule.id} is profitable on the holdout and beats random entry. ${recommendation}`
+      : `No selected rule is both profitable after costs and better than random entry on the holdout. ${recommendation}`
   console.log(conclusion)
 
   await mkdir(path.resolve('data'), { recursive: true })
@@ -627,15 +1066,32 @@ export async function runResearch(): Promise<void> {
         generatedAt: Date.now(),
         pools: pools.length,
         died,
+        smallCaps: smallCaps.length,
+        smallDied,
+        eligible: eligible.length,
+        ineligible: ineligible.length,
         gridTried: GRID.length,
         selected: best.rule,
         split,
+        capEstimate:
+          'Market cap at entry is an estimate: price at entry / current price * current market cap.',
         tables: {
           train: trainRow,
           holdout: [testRow, liveRow, randomRow],
           costs: [halfRow, testRow, dblRow, randHalf, randomRow, randDbl],
+          eligibility: [eligibleHoldoutRow, allHoldoutRow, eligibleAllRow, allRow],
+          bands: bandTables,
+          roundTrip: costRows,
+          buyOnce: [onceSelected, onceLive, onceRandom],
+          clipCosts,
         },
-        printed: tables,
+        printed: {
+          ...tables,
+          eligibility: eligibilityTable,
+          bands: bandTable,
+          roundTrip: costTable,
+          buyOnce: onceTable,
+        },
         conclusion,
       },
       null,

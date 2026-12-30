@@ -102,9 +102,9 @@ export const tone = (change: number) =>
   change > 0 ? 'text-up' : change < 0 ? 'text-down' : 'text-soft'
 
 const LOOK = {
-  main: 'bg-ink text-panel hover:opacity-85',
+  main: 'bg-violet text-on-fill hover:brightness-110',
   plain: 'border border-line bg-well text-ink hover:border-ink',
-  danger: 'border border-down text-down hover:bg-down hover:text-panel',
+  danger: 'border border-down text-down hover:bg-pink hover:text-on-fill',
 }
 export function Button({
   look = 'plain',

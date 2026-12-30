@@ -1,15 +1,15 @@
 import type { DeskSnapshot, ProviderUsage } from '../../shared/types.ts'
 import { MODEL, span, useNow, when } from './lib.tsx'
 
-const BAR = { claude: 'bg-claude', grok: 'bg-grok' }
+const BAR = { claude: 'bg-violet', grok: 'bg-sky' }
 
 function status(usage: ProviderUsage, now: number): { text: string; tone: string } {
   if (!usage.configured) return { text: 'Not connected', tone: 'text-soft' }
   const reset = usage.resetsAt === null ? '' : `, back in ${span(usage.resetsAt - now)}`
   if (usage.level === 'stop') return { text: `Out of usage${reset}`, tone: 'text-down' }
   if (usage.projectedStopAt !== null)
-    return { text: `Runs out in about ${span(usage.projectedStopAt - now)}`, tone: 'text-warn' }
-  if (usage.level === 'warn') return { text: 'Running low', tone: 'text-warn' }
+    return { text: `Runs out in about ${span(usage.projectedStopAt - now)}`, tone: 'text-down' }
+  if (usage.level === 'warn') return { text: 'Running low', tone: 'text-down' }
   if (usage.level === 'unknown') return { text: 'Known after the first answer', tone: 'text-soft' }
   return { text: 'Plenty left', tone: 'text-up' }
 }

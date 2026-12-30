@@ -214,13 +214,25 @@ function walkPosition(
   }
 
   if (tpInside) {
-    const first = closeIf(pos, tpPrice, bar.t, meta, settings)
+    const clip = (held: Position): { pos: Position; trade: Trade | null } => {
+      const next = STRATEGIES.find((strategy) => strategy.id === held.strategy)!.exit.takeProfits[
+        held.takeProfitsHit
+      ]
+      if (!next) return { pos: held, trade: null }
+      const target = held.entryPrice * (1 + next.atPct / 100)
+      if (!(bar.h >= target)) return { pos: held, trade: null }
+      return closeIf(held, target, bar.t, meta, settings)
+    }
+    const first = clip(pos)
     if (first.trade) return { trades: [{ ...first.trade, pool }], exitIndex: barIndex }
     if (!(first.pos.tokensRemaining > 0)) return { trades: [], exitIndex: barIndex }
-    const second = closeIf(first.pos, bar.h, bar.t, meta, settings)
+    const second = clip(first.pos)
     if (second.trade) return { trades: [{ ...second.trade, pool }], exitIndex: barIndex }
     if (!(second.pos.tokensRemaining > 0)) return { trades: [], exitIndex: barIndex }
-    return walkPosition(second.pos, candles, barIndex + 1, meta, settings, pool)
+    const third = clip(second.pos)
+    if (third.trade) return { trades: [{ ...third.trade, pool }], exitIndex: barIndex }
+    if (!(third.pos.tokensRemaining > 0)) return { trades: [], exitIndex: barIndex }
+    return walkPosition(third.pos, candles, barIndex + 1, meta, settings, pool)
   }
 
   const timed = closeIf(pos, bar.c, bar.t + 59_000, meta, settings)
@@ -232,24 +244,51 @@ export function replayPool(
   meta: PoolMeta,
   candles: Candle[],
   settings: Settings = SETTINGS,
+  once = false,
 ): ReplayTrade[] {
   const walk = (
     index: number,
     busyUntil: Record<StrategyId, number>,
     trades: ReplayTrade[],
+    bought: boolean,
   ): ReplayTrade[] => {
     if (index >= candles.length - 1) return trades
+    if (once && bought) return trades
     const nowBar = candles[index]
     const next = candles[index + 1]
-    if (!nowBar || !next) return walk(index + 1, busyUntil, trades)
+    if (!nowBar || !next) return walk(index + 1, busyUntil, trades, bought)
     const close = candidateAt(meta, candles, index)
-    if (!close) return walk(index + 1, busyUntil, trades)
+    if (!close) return walk(index + 1, busyUntil, trades, bought)
+
+    if (once) {
+      const choice = signalsFor(close)
+        .filter((signal) => signal.enter)
+        .toSorted((left, right) => right.strength - left.strength)[0]
+      if (!choice) return walk(index + 1, busyUntil, trades, false)
+      const entryCandidate = { ...close, priceUsd: next.o, fetchedAt: next.t }
+      const opened = buy({
+        strategy: choice.strategy,
+        candidate: entryCandidate,
+        sizeUsd: Math.min(
+          settings.bankPerStrategyUsd * (settings.maxPositionPct / 100),
+          meta.liquidityUsd * 0.02,
+          100,
+        ),
+        confidence: null,
+        decisionId: null,
+        settings,
+        now: next.t,
+        id: `${meta.pool}-${choice.strategy}-${next.t}`,
+      })
+      const done = walkPosition(opened.position, candles, index + 1, meta, settings, meta.pool)
+      return [...trades, ...done.trades]
+    }
 
     const opened = signalsFor(close).reduce(
       (acc, sig) => {
         if (!sig.enter || index <= acc.busy[sig.strategy]) return acc
         const entryCandidate = { ...close, priceUsd: next.o, fetchedAt: next.t }
-        const bought = buy({
+        const boughtNow = buy({
           strategy: sig.strategy,
           candidate: entryCandidate,
           sizeUsd: Math.min(
@@ -263,7 +302,7 @@ export function replayPool(
           now: next.t,
           id: `${meta.pool}-${sig.strategy}-${next.t}`,
         })
-        const done = walkPosition(bought.position, candles, index + 1, meta, settings, meta.pool)
+        const done = walkPosition(boughtNow.position, candles, index + 1, meta, settings, meta.pool)
         return {
           busy: { ...acc.busy, [sig.strategy]: done.exitIndex },
           trades: [...acc.trades, ...done.trades],
@@ -271,10 +310,10 @@ export function replayPool(
       },
       { busy: busyUntil, trades },
     )
-    return walk(index + 1, opened.busy, opened.trades)
+    return walk(index + 1, opened.busy, opened.trades, false)
   }
 
-  return walk(60, { scalp: -1, pullback: -1, runner: -1 }, [])
+  return walk(60, { scalp: -1, pullback: -1, runner: -1 }, [], false)
 }
 
 function parsePools(raw: unknown): PoolMeta[] {
@@ -337,20 +376,26 @@ function printTable(rows: ReturnType<typeof summarize>[]): string {
   return [header, ...lines].join('\n')
 }
 
-async function replayPools(pools: PoolMeta[]): Promise<ReplayTrade[]> {
+async function replayPools(
+  pools: PoolMeta[],
+  once: boolean,
+  bought: Set<string> = new Set(),
+): Promise<ReplayTrade[]> {
   const head = pools[0]
   if (!head) return []
+  if (once && bought.has(head.mint)) return replayPools(pools.slice(1), once, bought)
   try {
     const raw = await fetchJson(
       `${GECKO}/networks/solana/pools/${head.pool}/ohlcv/minute?aggregate=1&limit=1000&currency=usd`,
       { timeoutMs: 12_000, minIntervalMs: GECKO_GAP_MS },
     )
     const candles = parseOhlcv(raw)
-    const mine = candles.length < 80 ? [] : replayPool(head, candles, SETTINGS)
-    return [...mine, ...(await replayPools(pools.slice(1)))]
+    const mine = candles.length < 80 ? [] : replayPool(head, candles, SETTINGS, once)
+    if (once && mine.length > 0) bought.add(head.mint)
+    return [...mine, ...(await replayPools(pools.slice(1), once, bought))]
   } catch (err) {
     console.log(`skip ${head.symbol}: ${err instanceof Error ? err.message : String(err)}`)
-    return replayPools(pools.slice(1))
+    return replayPools(pools.slice(1), once, bought)
   }
 }
 
@@ -370,6 +415,7 @@ export async function runBacktest(): Promise<{ table: string; trades: ReplayTrad
   console.log(
     'NOTE: live minScore is not applied; candles cannot support that gate. Strategy entry rules are unchanged.',
   )
+  console.log('RULE: a coin is bought once, by one strategy, and never again.')
 
   const poolsRaw = await fetchJson(`${GECKO}/networks/solana/trending_pools?page=1`, {
     timeoutMs: 12_000,
@@ -379,9 +425,20 @@ export async function runBacktest(): Promise<{ table: string; trades: ReplayTrad
     .filter((pool) => pool.liquidityUsd >= 20_000)
     .slice(0, 6)
 
-  const all = await replayPools(pools)
-  const rows = (['scalp', 'pullback', 'runner'] as StrategyId[]).map((id) => summarize(id, all))
-  const table = printTable(rows)
+  const repeated = await replayPools(pools, false)
+  const once = await replayPools(pools, true)
+  const repeatRows = (['scalp', 'pullback', 'runner'] as StrategyId[]).map((id) =>
+    summarize(id, repeated),
+  )
+  const onceRows = (['scalp', 'pullback', 'runner'] as StrategyId[]).map((id) =>
+    summarize(id, once),
+  )
+  const table = [
+    'REPEAT ENTRIES ALLOWED',
+    printTable(repeatRows),
+    'BUY ONCE, ONE STRATEGY',
+    printTable(onceRows),
+  ].join('\n')
   console.log(table)
 
   const outDir = path.resolve('data')
@@ -404,11 +461,13 @@ export async function runBacktest(): Promise<{ table: string; trades: ReplayTrad
       'historical liquidity',
     ],
     pools: pools.map((pool) => pool.pool),
-    summary: rows,
-    trades: all,
+    summary: onceRows,
+    repeatSummary: repeatRows,
+    trades: once,
+    repeatTrades: repeated,
   }
   await writeFile(path.join(outDir, 'backtest.json'), JSON.stringify(payload, null, 2))
-  return { table, trades: all }
+  return { table, trades: once }
 }
 
 const entry = process.argv[1] ? pathToFileURL(path.resolve(process.argv[1])).href : ''

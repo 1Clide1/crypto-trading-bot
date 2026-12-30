@@ -4,9 +4,9 @@ import { Button, Problem, post, useAction } from './lib.tsx'
 
 const MARK: Record<ConnectionCheck['status'], { text: string; tone: string }> = {
   waiting: { text: 'Waiting', tone: 'text-soft' },
-  running: { text: 'Testing', tone: 'text-warn' },
+  running: { text: 'Testing', tone: 'text-down' },
   pass: { text: 'Pass', tone: 'text-up' },
-  warn: { text: 'Partly', tone: 'text-warn' },
+  warn: { text: 'Partly', tone: 'text-down' },
   fail: { text: 'Failed', tone: 'text-down' },
 }
 

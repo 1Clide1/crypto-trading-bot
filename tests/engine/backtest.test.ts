@@ -110,4 +110,28 @@ describe('backtest', () => {
     expect(spanning.h).toBeGreaterThan(1.35 * 1.08)
     expect(spanning.l).toBeLessThan(1.35 * 0.94)
   })
+
+  it('buys a coin once when the buy-once rule is on', () => {
+    const rise = Array.from({ length: 65 }, (_, index) => {
+      const px = 1 + index * 0.002
+      return bar(index, px, px * 1.01, px * 0.99, px * 1.005, 5000)
+    })
+    const candles = [
+      ...rise.slice(0, 64),
+      bar(64, 1.2, 1.25, 1.19, 1.24, 8000),
+      bar(65, 1.5, 1.51, 1.49, 1.5, 1000),
+      ...Array.from({ length: 40 }, (_, index) => {
+        const px = 1.5 + (index % 8) * 0.02
+        return bar(66 + index, px, px * 1.04, px * 0.97, px, 8000)
+      }),
+    ]
+    const once = replayPool(
+      meta(),
+      candles,
+      { ...DEFAULT_SETTINGS, minScore: 0, minMcapUsd: 0, minLiquidityUsd: 0 },
+      true,
+    )
+    expect(once.length).toBeLessThanOrEqual(1)
+    if (once[0]) expect(once[0].mint).toBe(meta().mint)
+  })
 })

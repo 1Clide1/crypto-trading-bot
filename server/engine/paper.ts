@@ -169,12 +169,28 @@ export function sell(
   settings: Settings,
   now: number,
 ): { position: Position; fill: Fill; trade: Trade | null } {
+  if (!(position.tokensRemaining > 0)) {
+    return {
+      position,
+      fill: {
+        side: 'sell',
+        price: position.lastPrice,
+        tokens: 0,
+        grossUsd: 0,
+        netUsd: 0,
+        feeUsd: 0,
+        impactPct: 0,
+        at: now,
+      },
+      trade: null,
+    }
+  }
   const frac = Math.max(0, Math.min(1, decision.sellFraction))
   const tokensSold = frac >= 0.999 ? position.tokensRemaining : position.tokensRemaining * frac
   const midNotional = tokensSold * position.lastPrice
   const { price, impactPct } = sellFillPrice(position.lastPrice, midNotional, position.liquidityUsd)
   const grossUsd = tokensSold * price
-  const fee = feeUsd(grossUsd, settings.feePct, settings.fixedFeeUsd)
+  const fee = tokensSold > 0 ? feeUsd(grossUsd, settings.feePct, settings.fixedFeeUsd) : 0
   const netUsd = grossUsd - fee
 
   const fill: Fill = {
@@ -196,7 +212,9 @@ export function sell(
     realizedUsd: position.realizedUsd + netUsd,
     feesUsd: position.feesUsd + fee,
     takeProfitsHit:
-      decision.reason === 'take-profit' ? position.takeProfitsHit + 1 : position.takeProfitsHit,
+      decision.reason === 'take-profit' && tokensSold > 0
+        ? position.takeProfitsHit + 1
+        : position.takeProfitsHit,
   }
 
   const trade: Trade | null = closed

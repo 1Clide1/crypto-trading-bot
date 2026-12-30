@@ -22,9 +22,12 @@ export async function grokSignedIn(): Promise<{ ok: boolean; error: string | nul
 }
 
 /** Opens Cursor's own sign-in page. Cursor keeps the key in the user's home folder; the desk never sees a password. */
-export async function grokSignIn(): Promise<void> {
+export async function grokSignIn(
+  onLoginUrl: (url: string) => void,
+  signal: AbortSignal,
+): Promise<void> {
   const { Cursor } = await sdk()
-  await Cursor.auth.login({ apiKeyName: 'Trading desk', signal: AbortSignal.timeout(5 * 60_000) })
+  await Cursor.auth.login({ apiKeyName: 'Trading desk', onLoginUrl, signal })
 }
 
 const fastest = new Map<string, Promise<{ id: string; value: string }[]>>()
