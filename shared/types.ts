@@ -1,0 +1,271 @@
+/**
+ * The contract between the engine (server/engine), the desk (server/desk.ts) and the UI (web).
+ * Percentages are whole numbers: 12.5 means 12.5%. Money is USD. Times are epoch ms.
+ * `null` means "we could not find out". It never means zero and never means fine.
+ */
+
+export type StrategyId = 'scalp' | 'pullback' | 'runner'
+export type ProviderId = 'claude' | 'grok'
+
+export interface Window { priceChangePct: number | null; buyVolumeUsd: number; sellVolumeUsd: number; buys: number; sells: number; traders: number; holderChangePct: number | null }
+
+export interface Candidate {
+  mint: string
+  symbol: string
+  name: string
+  icon: string | null
+  pairAddress: string | null
+  priceUsd: number
+  mcapUsd: number
+  liquidityUsd: number
+  holderCount: number | null
+  ageMinutes: number | null
+  m5: Window
+  h1: Window
+  h6: Window
+  h24: Window
+  organicScore: number | null
+  topHoldersPct: number | null
+  devPct: number | null
+  /** Share of supply bought by bundled wallets. Only Axiom shows this; null until read there. */
+  bundlerPct: number | null
+  /** RugCheck's count of linked insider wallets. Related to bundling, but not the same number. */
+  insiderWallets: number | null
+  mintAuthorityDisabled: boolean | null
+  freezeAuthorityDisabled: boolean | null
+  lpLockedPct: number | null
+  rugRisks: string[]
+  fetchedAt: number
+}
+
+export interface ScorePart { key: string; label: string; points: number; max: number; detail: string }
+export interface Score { total: number; parts: ScorePart[] }
+
+export interface Rejection { mint: string; symbol: string; stage: 'free' | 'facts' | 'signal' | 'judges' | 'risk'; check: string; detail: string; benchMinutes: number; at: number }
+export interface ScoredCandidate { candidate: Candidate; score: Score; signals: EntrySignal[] }
+export interface FunnelResult { survivors: ScoredCandidate[]; rejections: Rejection[] }
+
+export interface EntrySignal { strategy: StrategyId; enter: boolean; strength: number; reason: string }
+
+export interface ExitPlan {
+  /** Positive numbers. stopPct 10 sells everything at -10%. */
+  stopPct: number
+  takeProfits: { atPct: number; sellFraction: number }[]
+  /** Once peak gain passes armPct, sell if price falls trailPct from the peak. */
+  trail: { armPct: number; trailPct: number } | null
+  maxHoldMinutes: number
+}
+
+export interface StrategyInfo { id: StrategyId; name: string; summary: string; exit: ExitPlan }
+
+export interface Position {
+  id: string
+  strategy: StrategyId
+  mint: string
+  symbol: string
+  icon: string | null
+  pairAddress: string | null
+  openedAt: number
+  /** Effective price per token including price impact, before fees. */
+  entryPrice: number
+  /** USD spent including fees. */
+  costUsd: number
+  tokens: number
+  tokensRemaining: number
+  /** USD received so far from partial sells, after fees. */
+  realizedUsd: number
+  feesUsd: number
+  peakPrice: number
+  lastPrice: number
+  lastPriceAt: number
+  takeProfitsHit: number
+  liquidityUsd: number
+  /** Combined judge probability at entry, 0..1; null if judges did not run. */
+  confidence: number | null
+  decisionId: string | null
+}
+
+export type ExitReason = 'stop' | 'take-profit' | 'trail' | 'time' | 'stale-data' | 'usage-limit' | 'manual' | 'kill-switch' | 'daily-loss' | 'shutdown'
+export interface ExitDecision { sellFraction: number; reason: ExitReason; detail: string }
+
+export interface Fill { side: 'buy' | 'sell'; price: number; tokens: number; grossUsd: number; netUsd: number; feeUsd: number; impactPct: number; at: number }
+
+export interface Trade {
+  id: string
+  strategy: StrategyId
+  mint: string
+  symbol: string
+  openedAt: number
+  closedAt: number
+  costUsd: number
+  proceedsUsd: number
+  pnlUsd: number
+  pnlPct: number
+  feesUsd: number
+  exitReason: ExitReason
+  confidence: number | null
+}
+
+export interface PriceTick { mint: string; priceUsd: number; liquidityUsd: number | null; at: number }
+
+export interface Account { strategy: StrategyId; startUsd: number; cashUsd: number; dayStartEquityUsd: number; equityUsd: number }
+export interface RiskVerdict { ok: boolean; sizeUsd: number; veto: string | null; detail: string }
+
+export interface Settings {
+  browserId: string | null
+  bankPerStrategyUsd: number
+  /** Percent of the bank lost if a stop fills exactly at its level. */
+  riskPerTradePct: number
+  maxPositionPct: number
+  dailyLossLimitPct: number
+  /** Never more than this. A strategy may use a tighter stop, never a wider one. */
+  hardStopPct: number
+  minMcapUsd: number
+  maxMcapUsd: number
+  minLiquidityUsd: number
+  maxTopHoldersPct: number
+  maxBundlerPct: number
+  minScore: number
+  minConfidence: number
+  scanSeconds: number
+  agentsPerProvider: number
+  claudeModel: string
+  grokModel: string
+  usageWarnPct: number
+  usageStopPct: number
+  grokDailyTokenBudget: number
+  feePct: number
+  fixedFeeUsd: number
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  browserId: null,
+  bankPerStrategyUsd: 1000,
+  riskPerTradePct: 1,
+  maxPositionPct: 10,
+  dailyLossLimitPct: 5,
+  hardStopPct: 10,
+  minMcapUsd: 1_000_000,
+  maxMcapUsd: 500_000_000,
+  minLiquidityUsd: 75_000,
+  maxTopHoldersPct: 35,
+  maxBundlerPct: 15,
+  minScore: 60,
+  minConfidence: 0.6,
+  scanSeconds: 60,
+  agentsPerProvider: 1,
+  claudeModel: 'haiku',
+  grokModel: 'grok-4.7',
+  usageWarnPct: 75,
+  usageStopPct: 90,
+  grokDailyTokenBudget: 2_000_000,
+  feePct: 1,
+  fixedFeeUsd: 0.1,
+}
+
+/** One judge's typed answers about one coin. Probabilities 0..1. */
+export interface JudgeAnswer {
+  provider: ProviderId
+  seat: string
+  model: string
+  /** P(price rises at least 10% before it falls 10%). This is the number we calibrate. */
+  pUpFirst: number
+  pMoveAlreadySpent: number
+  pManipulated: number
+  note: string
+  latencyMs: number
+  tokens: number
+}
+export interface JudgeFailure { provider: ProviderId; seat: string; error: string; latencyMs: number }
+
+export interface Decision {
+  id: string
+  at: number
+  mint: string
+  symbol: string
+  priceUsd: number
+  score: number
+  answers: JudgeAnswer[]
+  failures: JudgeFailure[]
+  confidence: number | null
+  action: 'buy' | 'skip'
+  reason: string
+  strategies: StrategyId[]
+  /** Filled in later: did it go +10% before -10%? null while pending, or if neither happened in 60 min. */
+  outcome: boolean | null
+  resolvedAt: number | null
+}
+
+export interface EquityPoint { at: number; strategy: StrategyId; equityUsd: number }
+
+export interface StrategyStats {
+  strategy: StrategyId
+  trades: number
+  wins: number
+  losses: number
+  winRatePct: number | null
+  netPnlUsd: number
+  avgPnlPct: number | null
+  avgWinPct: number | null
+  avgLossPct: number | null
+  /** Gross wins / gross losses. null when there are no losses yet. */
+  profitFactor: number | null
+  maxDrawdownPct: number
+  avgHoldMinutes: number | null
+  feesUsd: number
+  /** 0..100. Confidence that the true average trade is profitable after fees. null under 20 trades. */
+  confidenceProfitablePct: number | null
+  byExit: { reason: ExitReason; count: number; pnlUsd: number }[]
+}
+export interface CalibrationBucket { from: number; to: number; count: number; avgPredicted: number; actualRate: number }
+export interface JudgeStats { provider: ProviderId; resolved: number; brier: number | null; buckets: CalibrationBucket[] }
+export interface ReadinessCheck { key: string; label: string; passed: boolean; detail: string }
+export interface Readiness { strategy: StrategyId | null; ready: boolean; checks: ReadinessCheck[] }
+export interface AnalyticsReport { generatedAt: number; strategies: StrategyStats[]; best: StrategyId | null; judges: JudgeStats[]; equity: EquityPoint[]; readiness: Readiness }
+
+export type UsageLevel = 'ok' | 'warn' | 'stop' | 'unknown' | 'off'
+export interface ProviderUsage {
+  provider: ProviderId
+  configured: boolean
+  via: string
+  level: UsageLevel
+  usedPct: number | null
+  windowLabel: string | null
+  resetsAt: number | null
+  /** At the current pace, when usage reaches the stop level. */
+  projectedStopAt: number | null
+  calls: number
+  tokens: number
+  lastLatencyMs: number | null
+  lastError: string | null
+  /** Seats this provider can sustain until its window resets, at the measured pace. */
+  sustainableSeats: number | null
+}
+
+export interface BrowserInfo { id: string; name: string; engine: 'chromium' | 'firefox'; path: string }
+export type AxiomState = 'closed' | 'opening' | 'waiting-for-sign-in' | 'signed-in' | 'error'
+export type DeskMode = 'idle' | 'scanning' | 'judging' | 'holding' | 'paused' | 'halted'
+
+export interface FeedEvent { id: number; at: number; who: 'desk' | 'claude' | 'grok' | 'risk' | 'broker' | 'browser'; level: 'info' | 'good' | 'bad' | 'warn'; text: string; mint?: string }
+
+export interface DeskSnapshot {
+  mode: DeskMode
+  modeDetail: string
+  running: boolean
+  pausedUntil: number | null
+  axiom: { state: AxiomState; detail: string; url: string | null; browserId: string | null }
+  browsers: BrowserInfo[]
+  usage: ProviderUsage[]
+  accounts: Account[]
+  positions: Position[]
+  candidates: ScoredCandidate[]
+  rejections: Rejection[]
+  scannedTotal: number
+  decisions: Decision[]
+  trades: Trade[]
+  feed: FeedEvent[]
+  strategies: StrategyInfo[]
+  settings: Settings
+  lastScanAt: number | null
+  nextScanAt: number | null
+}
