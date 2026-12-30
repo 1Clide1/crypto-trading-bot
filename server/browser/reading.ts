@@ -4,6 +4,8 @@ export interface PageFacts {
   title: string
   text: string
   url: string
+  /** Names of the buttons and links on the page. */
+  buttons?: string[]
 }
 
 const HUMAN_CHECK = /just a moment|performing security verification|checking your browser/i
@@ -15,10 +17,10 @@ export function readState(facts: PageFacts): { state: AxiomState; detail: string
       state: 'waiting-for-sign-in',
       detail: 'Axiom is checking that you are human. Complete the check in the browser window.',
     }
-  const lines = linesOf(facts.text.toLowerCase())
-  if (lines.some((line) => line === 'log in' || line === 'login' || line === 'sign up'))
+  const names = [...linesOf(facts.text), ...(facts.buttons ?? [])].map((name) => name.toLowerCase())
+  if (names.some((name) => name === 'log in' || name === 'login' || name === 'sign up'))
     return { state: 'waiting-for-sign-in', detail: 'Sign in to Axiom in the browser window.' }
-  if (lines.includes('deposit'))
+  if (names.includes('deposit'))
     return { state: 'signed-in', detail: 'Signed in. The desk is driving this window.' }
   return {
     state: 'waiting-for-sign-in',

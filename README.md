@@ -40,7 +40,7 @@ flowchart LR
   C --> D[Claude and Grok<br>answer in parallel]
   D --> E[Hard limits<br>size, daily loss, fees]
   E --> F[Paper buy]
-  F --> G[Prices checked every 2 seconds<br>stop, take profit, time limit]
+  F --> G[Prices checked every 3 seconds<br>stop, take profit, time limit]
   G --> H[Analytics]
 ```
 
@@ -79,13 +79,11 @@ The Axiom window is shown live inside the app. Press **Take over** and the agent
 keys go to Axiom. Open paper trades keep their stops. Press **Hand back to agents** and they start a
 fresh loop.
 
-## The live feed
+## Watching Axiom
 
-Before you sign in to Axiom, and while practising, the main view shows a live market feed with real prices.
-Press a coin to have the agents study it. Once you are signed in, Axiom's own Pulse feed takes its place,
-and the agents return to it after every coin they open.
-
-![The live market feed](docs/live-feed.png)
+Axiom fills the centre of the app. After the first time, it opens by itself in the browser you chose, and
+you sign in. The agents keep it on the Pulse feed, open coins from there to read their stats, and return to
+the feed after each one. **Wider market** is a small extra list of real prices from public data.
 
 Agents may adjust the search filters every 15 minutes, and say why. They can be stricter than you about
 safety, never looser, and cannot change stops, trade sizes or loss limits. See or undo their changes in

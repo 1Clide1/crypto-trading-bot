@@ -4,7 +4,8 @@ const REFRESH_MS = 8_000
 const SHOWN = 40
 
 interface FeedDeps {
-  trending: () => Promise<Candidate[]>
+  /** null = nothing new for now; the last prices stay, with their age. */
+  trending: () => Promise<Candidate[] | null>
   /** False while nobody is looking or Axiom's own feed is on screen. */
   isNeeded: () => boolean
   onChange: () => void
@@ -36,6 +37,7 @@ export class LiveMarketFeed {
     const before = new Map(this.current.coins.map((coin) => [coin.mint, coin.priceUsd]))
     try {
       const coins = await this.#deps.trending()
+      if (!coins) return
       this.current = {
         at: Date.now(),
         error: null,

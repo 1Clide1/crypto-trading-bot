@@ -4,7 +4,14 @@ import type { AxiomWindow } from './browser/axiom.ts'
 interface TestDeps {
   axiom: Pick<
     AxiomWindow,
-    'state' | 'detail' | 'control' | 'readPulse' | 'showCoin' | 'showFeed' | 'feedControls'
+    | 'state'
+    | 'detail'
+    | 'control'
+    | 'readPulse'
+    | 'showCoin'
+    | 'showFeed'
+    | 'feedControls'
+    | 'readFilterOptions'
   >
   coinsByPool: (pools: string[]) => Promise<Candidate[]>
   onChange: () => void
@@ -53,14 +60,14 @@ export class ConnectionTester {
 
   /** Keeps the first three steps in line with what the window shows right now. */
   follow() {
-    const { state } = this.#deps.axiom
+    const { state, control } = this.#deps.axiom
     if (state === 'closed' || state === 'error' || state === 'opening') {
       if (!this.result.running) this.reset()
       return
     }
     this.#markWindow()
-    if (state === 'signed-in' && this.result.finishedAt === null && !this.result.running)
-      void this.run()
+    const untested = this.result.finishedAt === null && !this.result.running
+    if (state === 'signed-in' && control === 'agents' && untested) void this.run()
   }
 
   #markWindow() {
@@ -100,6 +107,7 @@ export class ConnectionTester {
     if (!pools.length)
       return this.#mark('pulse', 'fail', 'Pulse opened, but no coins could be read from it.')
     const controls = (await axiom.feedControls()).join(', ') || 'none recognised'
+    const options = (await axiom.readFilterOptions()).join(', ') || 'could not be opened'
     this.#mark('pulse', 'pass', `Read ${pools.length} coins.`)
 
     this.#mark('market', 'running', 'Looking them up.')
@@ -115,7 +123,10 @@ export class ConnectionTester {
     const coin = coins.toSorted((left, right) => right.liquidityUsd - left.liquidityUsd)[0]!
     this.#mark('coin', 'running', `Opening ${coin.symbol}.`)
     const { axiom: stats, excerpt } = await axiom.showCoin(coin.pairAddress ?? '')
-    this.result = { ...this.result, report: `${excerpt}\nFeed controls: ${controls}` }
+    this.result = {
+      ...this.result,
+      report: `${excerpt}\nFeed controls: ${controls}\nFilter options: ${options}`,
+    }
     const found = (Object.keys(STAT_NAMES) as (keyof AxiomStats)[]).flatMap((key) => {
       const value = stats?.[key]
       return value == null ? [] : [describe(key, value)]

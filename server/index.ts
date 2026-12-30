@@ -58,13 +58,22 @@ const signIns = new SignIns({
 const browsers = await detectBrowsers()
 const marketFeed = new LiveMarketFeed({
   trending: trendingCoins,
-  isNeeded: () => clients.size > 0 && axiom.state !== 'signed-in',
+  isNeeded: () => clients.size > 0,
   onChange: changed,
 })
 marketFeed.start()
 void signIns.watch()
 
-setInterval(() => desk.startIfReady(tester.result.finishedAt !== null), 1000)
+setInterval(() => {
+  if (tester.result.finishedAt === null) tester.follow()
+  desk.startIfReady(tester.result.finishedAt !== null)
+}, 1000)
+
+// An unexpected background error must not stop the price checks on open trades.
+process.on('unhandledRejection', (cause) => {
+  console.error(cause)
+  desk.say('desk', 'bad', `Something went wrong in the background: ${(cause as Error).message}`)
+})
 
 const num = (min: number, max: number) => z.number().min(min).max(max)
 const model = z.string().regex(/^[\w.-]{2,60}$/)
@@ -154,9 +163,7 @@ const actions: Record<string, (body: Body) => unknown> = {
     void axiom.attach(choose(body), ATTACH_PORT)
   },
   'axiom/confirm': () => axiom.confirmSignedIn(),
-  'axiom/test': () => {
-    void tester.run()
-  },
+  'axiom/test': () => tester.run(),
   'axiom/close': () => axiom.close(),
   'view/input': (body) => axiom.input(inputSchema.parse(body)),
   'view/focus': () => axiom.focusWindow(),
@@ -221,6 +228,15 @@ const vite = built
       await import('vite')
     ).createServer({ server: { middlewareMode: true, ws: { port: PORT + 1 } }, appType: 'spa' })
 
+const launch = { axiomOpened: false }
+/** Brings Axiom up with the app, in the browser the user chose last time. */
+function openAxiomOnce() {
+  const remembered = browsers.find((browser) => browser.id === desk.settings.browserId)
+  if (launch.axiomOpened || !remembered || axiom.state !== 'closed') return
+  launch.axiomOpened = true
+  void axiom.open(remembered)
+}
+
 async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
   // Only this machine's own page may talk to the desk, even if another site tries.
   if (!HOSTS.has(req.headers.host ?? '')) return void res.writeHead(403).end()
@@ -247,6 +263,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       res.write(`data: ${JSON.stringify(snapshot())}\n\n`)
       clients.add(res)
       void marketFeed.refresh()
+      openAxiomOnce()
       return void req.on('close', () => clients.delete(res))
     }
     if (req.method === 'GET' && name === 'view') {

@@ -68,7 +68,7 @@ export function buy(order: {
 }
 
 export function mark(position: Position, tick: PriceTick): Position {
-  if (tick.mint !== position.mint) return position
+  if (tick.mint !== position.mint || tick.at < position.lastPriceAt) return position
   const peak = Math.max(position.peakPrice, tick.priceUsd)
   return {
     ...position,

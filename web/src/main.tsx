@@ -4,6 +4,7 @@ import type { DeskMode, DeskSnapshot } from '../../shared/types.ts'
 import { AgentTeam } from './Agents.tsx'
 import { Connection } from './Connection.tsx'
 import { Coins, Feed, Judges, Trades } from './Desk.tsx'
+import { LiveFeed } from './LiveFeed.tsx'
 import { Settings } from './Settings.tsx'
 import type { Tab } from './Settings.tsx'
 import { Usage } from './Usage.tsx'
@@ -182,11 +183,12 @@ function App() {
         <AgentTeam provider="grok" desk={desk} />
       </div>
       {connected && <Connection desk={desk} />}
-      <div className="grid gap-3 *:max-h-[34rem] *:min-h-72 md:grid-cols-2 2xl:grid-cols-4">
+      <div className="grid gap-3 *:max-h-[34rem] *:min-h-72 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-5">
         <Coins desk={desk} />
         <Judges desk={desk} />
         <Trades desk={desk} />
         <Feed desk={desk} />
+        <LiveFeed desk={desk} />
       </div>
       {tab && (
         <Settings desk={desk} theme={theme} tab={tab} onTab={setTab} onClose={() => setTab(null)} />

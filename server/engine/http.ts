@@ -69,7 +69,8 @@ export type FetchJsonOpts = {
 async function execute(url: string, opts: FetchJsonOpts, state: HostState): Promise<unknown> {
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS
   const minIntervalMs = opts.minIntervalMs ?? 0
-  const wait = state.nextAt - Date.now()
+  // Urgent requests never wait: not for pacing, and not for another request to finish.
+  const wait = opts.priority === 'high' ? 0 : state.nextAt - Date.now()
   if (wait > 0) await sleep(wait, opts.signal)
 
   const attempt = async (): Promise<Response> => {
@@ -113,6 +114,7 @@ async function pump(host: string): Promise<void> {
 export function fetchJson(url: string, opts: FetchJsonOpts = {}): Promise<unknown> {
   const host = new URL(url).host
   const state = hostState(host)
+  if (opts.priority === 'high') return execute(url, opts, state)
   return new Promise((resolve, reject) => {
     const job: Job = {
       priority: opts.priority ?? 'normal',

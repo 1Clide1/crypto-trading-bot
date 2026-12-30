@@ -37,6 +37,7 @@ const emptyReview = (): SearchReview => ({
   bought: 0,
   turnedDownBy: {},
 })
+const FRESH_PRICE_MS = 10_000
 const OUTCOME_WINDOW = 60 * MIN
 const money = (amount: number) => `${amount < 0 ? '-' : '+'}$${Math.abs(amount).toFixed(2)}`
 const midnight = (now: number) => {
@@ -123,7 +124,7 @@ export class Desk {
     this.#bought = new Set([...this.positions, ...deps.store.trades()].map((entry) => entry.mint))
     this.#pending = deps.store.decisions().filter((decision) => decision.resolvedAt === null)
     this.#day = midnight(this.#now())
-    this.#priceTimer = setInterval(() => void this.priceTick(), 2000)
+    this.#priceTimer = setInterval(() => void this.priceTick(), 3000)
     if (this.positions.length)
       this.say(
         'desk',
@@ -411,7 +412,7 @@ export class Desk {
         this.#set(
           this.positions.length ? 'holding' : 'scanning',
           this.positions.length
-            ? `${this.positions.length} open. Checking prices every 2 seconds.`
+            ? `${this.positions.length} open. Checking prices every 3 seconds.`
             : 'Waiting for the next scan.',
         )
     } catch (error) {
@@ -537,7 +538,8 @@ export class Desk {
     for (const failure of failures)
       this.say(failure.provider, 'warn', `${before.symbol}: ${failure.error}`, before.mint)
     // Judges take seconds, so decide on the price as it is now.
-    const tick = (await engine.fetchPrices([before.mint], signal).catch(() => [] as PriceTick[]))[0]
+    const ticks = await engine.fetchPrices([before.mint], signal).catch(() => [] as PriceTick[])
+    const tick = ticks.find((entry) => this.#now() - entry.at < FRESH_PRICE_MS)
     if (this.#interrupted(signal)) return
     const verdict = combine(answers, failures, settings.minConfidence)
     const drift = tick ? (tick.priceUsd / before.priceUsd - 1) * 100 : 0

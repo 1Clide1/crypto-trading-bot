@@ -136,6 +136,7 @@ function setup(
     readPulse: vi.fn(async () => ['P']),
     showFeed: vi.fn(async () => undefined),
     feedControls: async () => ['Filter'],
+    readFilterOptions: async () => ['Liquidity'],
   }
   const coins = { byMint: vi.fn(async () => [coin]), byPool: vi.fn(async () => [coin]) }
   const judge = vi.fn<Judges['judge']>(async () => ({
@@ -668,6 +669,21 @@ describe('browser', () => {
     await tester.run()
     expect(tester.result.checks.find((check) => check.key === 'pulse')!.status).toBe('fail')
   })
+  it('waits with the test while the user has control, then runs it after handing back', async () => {
+    const { axiom } = setup()
+    const tester = new ConnectionTester({
+      axiom,
+      coinsByPool: async () => [coin],
+      onChange: vi.fn(),
+    })
+    axiom.control = 'user'
+    tester.follow()
+    expect(tester.result.running).toBe(false)
+    expect(tester.result.checks[2]!.status).toBe('pass')
+    axiom.control = 'agents'
+    tester.follow()
+    await vi.waitFor(() => expect(tester.result.finishedAt).not.toBeNull())
+  })
   it('refuses clicks unless the user has taken over', async () => {
     await expect(new AxiomWindow(() => {}).input({ type: 'click', x: 0, y: 0 })).rejects.toThrow(
       /take over/i,
@@ -680,6 +696,16 @@ describe('browser', () => {
     )
     expect(readState({ title: 'Axiom', text: 'Pulse\nDeposit\n', url: '' }).state).toBe('signed-in')
     expect(readState({ title: 'Axiom', text: '', url: '' }).state).toBe('waiting-for-sign-in')
+    const joined = {
+      title: 'Axiom',
+      text: 'Log inSign up',
+      url: '',
+      buttons: ['Log in', 'Sign up'],
+    }
+    expect(readState(joined).detail).toMatch(/sign in to axiom/i)
+    expect(readState({ ...joined, text: 'Deposit $5', buttons: ['Deposit'] }).state).toBe(
+      'signed-in',
+    )
   })
   it('recognises browsers by their program', () => {
     expect(toBrowser('C:\\Program Files\\Ablaze Floorp\\floorp.exe')).toMatchObject({

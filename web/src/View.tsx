@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, MouseEvent, WheelEvent } from 'react'
 import type { DeskSnapshot } from '../../shared/types.ts'
-import { LiveFeed } from './LiveFeed.tsx'
 import { Button, Problem, post, useAction } from './lib.tsx'
 
 const KEYS = new Set([
@@ -24,11 +23,11 @@ function Connect({ desk }: { desk: DeskSnapshot }) {
   if (!desk.browsers.length)
     return <p className="p-6">No supported browser was found. Install Chrome, Edge or Floorp.</p>
   return (
-    <div className="w-full border-b border-line p-5">
-      <h2 className="text-xl leading-tight font-semibold">Open Axiom to begin</h2>
+    <div className="m-auto w-full max-w-xl p-6">
+      <h2 className="text-2xl leading-tight font-semibold">Open Axiom to begin</h2>
       <p className="mt-1 text-soft">
         You sign in yourself, in the browser window. The desk never sees your password, and each
-        launch starts signed out.
+        launch starts signed out. Next time, Axiom opens here by itself.
       </p>
       <fieldset className="mt-3">
         <legend className="sr-only">Browser</legend>
@@ -221,14 +220,7 @@ export function View({ desk }: { desk: DeskSnapshot }) {
           <Problem>{error}</Problem>
         </header>
       )}
-      {open ? (
-        <Live desk={desk} />
-      ) : (
-        <>
-          <Connect desk={desk} />
-          <LiveFeed desk={desk} />
-        </>
-      )}
+      {open ? <Live desk={desk} /> : <Connect desk={desk} />}
     </section>
   )
 }

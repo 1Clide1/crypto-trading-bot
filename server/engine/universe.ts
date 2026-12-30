@@ -4,8 +4,16 @@ import { applyRugcheck, mapDexScreenerTicks, mapJupiterList, mapPriceResponse } 
 
 const JUPITER = 'https://lite-api.jup.ag'
 const DEXSCREENER = 'https://api.dexscreener.com'
-/** Free tier: 5-request burst, then ~12 s lockout. 2 s spacing held for 20 s in measurement. */
+/** Measured: Jupiter allows about one request every 2 s, plus a burst of about 5. */
 export const JUPITER_INTERVAL_MS = 1_000
+/** While prices are being watched, lists are spread out so they do not use up the allowance. */
+const SHARED_INTERVAL_MS = 4_000
+const WATCHING_MS = 10_000
+/** DexScreener serves saved answers for up to 30 s, so its prices are dated accordingly. */
+const DEXSCREENER_AGE_MS = 30_000
+const watch = { lastAskedAt: 0 }
+export const isWatchingPrices = () => Date.now() - watch.lastAskedAt < WATCHING_MS
+
 const DEXSCREENER_INTERVAL_MS = 200
 const LISTS = ['toptrending/5m', 'toptrending/1h', 'toptraded/5m', 'toptraded/1h'] as const
 const LIST_LIMIT = 100
@@ -21,7 +29,7 @@ export async function fetchUniverse(signal?: AbortSignal): Promise<Candidate[]> 
     try {
       const raw = await fetchJson(url, {
         signal,
-        minIntervalMs: JUPITER_INTERVAL_MS,
+        minIntervalMs: isWatchingPrices() ? SHARED_INTERVAL_MS : JUPITER_INTERVAL_MS,
         timeoutMs: 10_000,
       })
       for (const candidate of mapJupiterList(raw, now)) {
@@ -47,52 +55,53 @@ export async function enrich(candidate: Candidate, signal?: AbortSignal): Promis
   }
 }
 
-async function fetchDexScreener(
-  batches: string[][],
-  signal: AbortSignal | undefined,
-  now: number,
-): Promise<PriceTick[]> {
-  const head = batches[0]
-  if (!head) return []
-  const url = `${DEXSCREENER}/tokens/v1/solana/${head.map(encodeURIComponent).join(',')}`
-  const ticks = await fetchJson(url, {
-    signal,
-    minIntervalMs: DEXSCREENER_INTERVAL_MS,
-    timeoutMs: 4_000,
-    retry429: false,
-  })
-    .then((raw) => mapDexScreenerTicks(raw, head, now))
-    .catch(() => [] as PriceTick[])
-  return [...ticks, ...(await fetchDexScreener(batches.slice(1), signal, now))]
+const batchesOf = (mints: string[], size: number) =>
+  Array.from({ length: Math.ceil(mints.length / size) }, (_, index) =>
+    mints.slice(index * size, index * size + size),
+  )
+
+async function fetchJupiterPrices(mints: string[], signal?: AbortSignal): Promise<PriceTick[]> {
+  const pages = await Promise.all(
+    batchesOf(mints, 50).map((batch) =>
+      fetchJson(`${JUPITER}/price/v3?ids=${batch.map(encodeURIComponent).join(',')}`, {
+        signal,
+        timeoutMs: 2_000,
+        priority: 'high',
+      })
+        .then((raw) => mapPriceResponse(raw, Date.now()))
+        .catch(() => [] as PriceTick[]),
+    ),
+  )
+  return pages.flat()
 }
 
-async function fetchJupiterFallback(
-  mints: string[],
-  signal: AbortSignal | undefined,
-  now: number,
-): Promise<PriceTick[]> {
-  if (mints.length === 0) return []
-  const url = `${JUPITER}/price/v3?ids=${mints.map(encodeURIComponent).join(',')}`
-  return fetchJson(url, {
-    signal,
-    minIntervalMs: 0,
-    timeoutMs: 2_000,
-    retry429: false,
-    priority: 'high',
-  })
-    .then((raw) => mapPriceResponse(raw, now))
-    .catch(() => [] as PriceTick[])
+async function fetchDelayedPrices(mints: string[], signal?: AbortSignal): Promise<PriceTick[]> {
+  const pages = await Promise.all(
+    batchesOf(mints, 30).map((batch) =>
+      fetchJson(`${DEXSCREENER}/tokens/v1/solana/${batch.map(encodeURIComponent).join(',')}`, {
+        signal,
+        minIntervalMs: DEXSCREENER_INTERVAL_MS,
+        timeoutMs: 3_000,
+      })
+        .then((raw) => mapDexScreenerTicks(raw, batch, Date.now() - DEXSCREENER_AGE_MS))
+        .catch(() => [] as PriceTick[]),
+    ),
+  )
+  return pages.flat()
 }
 
+/** Live prices, with delayed ones only for coins the live source did not return. */
 export async function fetchPrices(mints: string[], signal?: AbortSignal): Promise<PriceTick[]> {
   const unique = [...new Set(mints.filter(Boolean))]
-  const now = Date.now()
-  const batches = Array.from({ length: Math.ceil(unique.length / 30) }, (_, index) =>
-    unique.slice(index * 30, index * 30 + 30),
-  )
-  const ticks = await fetchDexScreener(batches, signal, now)
-  const found = new Set(ticks.map((tick) => tick.mint))
-  const missing = unique.filter((mint) => !found.has(mint))
-  const fallback = await fetchJupiterFallback(missing.slice(0, 50), signal, now)
-  return [...ticks, ...fallback]
+  if (!unique.length) return []
+  watch.lastAskedAt = Date.now()
+  const live = await fetchJupiterPrices(unique, signal)
+  const found = new Set(live.map((tick) => tick.mint))
+  return [
+    ...live,
+    ...(await fetchDelayedPrices(
+      unique.filter((mint) => !found.has(mint)),
+      signal,
+    )),
+  ]
 }

@@ -13,6 +13,8 @@ const WINDOW = { width: 1560, height: 1000 }
 /** Only these words are collected, so account names and balances are never included. */
 const FEED_CONTROL =
   /^(filters?|settings?|display|columns?|sort|presets?|new pairs|final stretch|migrated|apply( all)?|reset|protocols?|audit|metrics|socials)\b[^\d$]*$/i
+const FILTER_OPTION =
+  /^(market cap|mc|liquidity|volume|holders|top 10|dev|snipers?|insiders?|bundlers?|bundled?|age|txns?|num buys|num sells|b\.? ?curve|bonding|global fees|pro traders|keywords|search|exclude|protocols?|audit|metrics|\$ metrics|socials|twitter|website|telegram|dex paid|reset|apply( all)?|import|export|new pairs|final stretch|migrated)\b[^\d]*$/i
 const NOTHING_READ: CoinReading = { axiom: null, excerpt: '' }
 
 export interface CoinReading {
@@ -57,8 +59,8 @@ export type UserInput =
     }
 
 /**
- * The one browser window the desk works in. The agents can only navigate and read:
- * nothing they call can click, type or place an order. input() passes on the user's own
+ * The one browser window the desk works in. The agents navigate and read, and may press the
+ * feed's Filter button. Nothing they call can type, or press anything that places an order. input() passes on the user's own
  * clicks and keys from the in-app view, and only while the user has taken over.
  */
 export class AxiomWindow {
@@ -171,6 +173,9 @@ export class AxiomWindow {
         title: document.title,
         text: document.body.innerText,
         url: location.href,
+        buttons: [...document.querySelectorAll('button, a')].map((element) =>
+          element.textContent.trim(),
+        ),
       }))
     } catch {
       return null
@@ -263,6 +268,36 @@ export class AxiomWindow {
       )
       .catch(() => [])
     return [...new Set(names)].filter((name) => name.length < 30 && FEED_CONTROL.test(name))
+  }
+
+  /**
+   * Opens the feed's own filter, notes the names of its options and closes it again.
+   * This is the only thing in Axiom the agents press: a button named exactly "Filter" or
+   * "Filters", on the feed page.
+   */
+  async readFilterOptions(): Promise<string[]> {
+    const page = this.#page
+    if (!page || this.control === 'user' || !/\/pulse/.test(page.url())) return []
+    try {
+      const pressed = await page.evaluate(() => {
+        const button = [...document.querySelectorAll<HTMLElement>('button')].find((element) =>
+          /^filters?$/i.test((element.getAttribute('aria-label') ?? element.innerText).trim()),
+        )
+        button?.click()
+        return button !== undefined
+      })
+      if (!pressed) return []
+      await wait(900)
+      const names = await page.evaluate(() =>
+        [
+          ...document.querySelectorAll<HTMLElement>('label, button, [role=tab], h2, h3, p, span'),
+        ].map((element) => element.innerText.trim()),
+      )
+      await page.keyboard.press('Escape')
+      return [...new Set(names)].filter((name) => name.length < 30 && FILTER_OPTION.test(name))
+    } catch {
+      return []
+    }
   }
 
   /** Pool addresses of the coins listed on Axiom's Pulse page. */

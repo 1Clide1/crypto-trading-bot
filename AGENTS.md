@@ -11,6 +11,7 @@
 
 - Paper trading only. No code path may place, sign or confirm a real order until the user asks for that stage by name.
 - Stops, sizing and limits are code. No model can widen a stop, raise a size or skip a veto.
+- In Axiom, agents navigate, read, and press only the feed's own filter controls. They never press buy, sell, deposit, withdraw, confirm or sign.
 - Agents may adjust only the search filters in `server/agents/tuning.ts`. Safety filters can get stricter than the user set them, never looser.
 - A coin is bought once, by one strategy, and never again, whatever the result. Clearing paper results starts a new record.
 - Profits are sold in several slices (clipping). A stop-loss sells everything at once.
