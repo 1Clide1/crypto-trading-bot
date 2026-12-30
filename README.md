@@ -48,13 +48,14 @@ flowchart LR
 
 ### The strategies
 
-Three run side by side, each with its own pretend $100, so they can be compared fairly.
+Four run side by side, each with its own pretend $100, so they can be compared fairly.
 
 | Strategy | Buys                          | Sells at a loss of | Takes profit at      |
 | -------- | ----------------------------- | ------------------ | -------------------- |
 | Scalp    | a fast 5-minute rise          | 6%                 | +8% and +15%         |
 | Pullback | a small dip inside an uptrend | 8%                 | +12%, +18% and +25%  |
 | Runner   | momentum that has held        | 10%                | +50%, +75% and +100% |
+| Rebound  | a sharp fall in a sound coin  | 8%                 | +12%, +18% and +25%  |
 
 Profits are sold in slices, so part of a gain is kept if the price turns. A stop-loss sells everything at
 once. **Each coin is bought once and never again**, whether it won or lost.

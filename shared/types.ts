@@ -4,7 +4,7 @@
  * `null` means "we could not find out". It never means zero and never means fine.
  */
 
-export type StrategyId = 'scalp' | 'pullback' | 'runner'
+export type StrategyId = 'scalp' | 'pullback' | 'runner' | 'rebound'
 export type ProviderId = 'claude' | 'grok'
 
 export interface Window {

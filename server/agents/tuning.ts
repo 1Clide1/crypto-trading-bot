@@ -56,7 +56,7 @@ export function allowedChanges(user: Settings, proposal: unknown): Partial<Searc
   return minMcapUsd * 2 > maxMcapUsd ? others : changes
 }
 
-const STYLES = ['any', 'scalp', 'pullback', 'runner'] as const
+const STYLES = ['any', 'scalp', 'pullback', 'runner', 'rebound'] as const
 const TRAIT_NAMES = Object.keys(TRAITS) as FeedTrait[]
 const MOST_TRAITS = 3
 
@@ -97,7 +97,7 @@ export const TUNING_SCHEMA = {
 
 export const TUNING_PROMPT = `You run the feed of a paper-trading desk for crypto coins. Another agent works through it from the top and decides what to buy, so what you put first is what gets traded.
 Choose what the feed looks for:
-- look_for: scalp (a fast 5-minute rise), pullback (a small dip inside an uptrend), runner (momentum held for hours) or any. "measured" is what each strategy really made on every coin it wanted, after costs. Prefer the best one once it leads on at least ${RULES.enoughCoins} coins. Before that, choose by what the market offers now, or any.
+- look_for: scalp (a fast 5-minute rise), pullback (a small dip inside an uptrend), runner (momentum held for hours), rebound (a sharp fall that may bounce) or any. "measured" is what each strategy really made on every coin it wanted, after costs. Prefer the best one once it leads on at least ${RULES.enoughCoins} coins. Before that, choose by what the market offers now, or any.
 - prefer: traits that count extra. ${TRAIT_NAMES.map((trait) => `${trait} (${TRAITS[trait].name})`).join(', ')}.
 - launchpad: the one whose coins really did best in "measured_by_launchpad", once it leads on at least ${RULES.enoughCoins} coins. Before that, any.
 "measured_by_linked_wallet_share" shows whether coins held by linked wallets do worse. Lower maxBundledPct only if they clearly do.

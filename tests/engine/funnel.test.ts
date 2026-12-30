@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { factCheck, funnel } from '../../server/engine/funnel.ts'
+import { scoreCandidate } from '../../server/engine/score.ts'
 import { signalsFor } from '../../server/engine/strategies.ts'
 import { candidate, settings, win } from './helpers.ts'
 
@@ -71,6 +72,28 @@ describe('funnel and signals', () => {
     })
     const run = signalsFor(coin).find((signal) => signal.strategy === 'runner')
     expect(run?.enter).toBe(true)
+  })
+  it('buys a sharp fall, but not a collapse', () => {
+    const rebound = (m5: number, h1: number) =>
+      signalsFor(
+        candidate({ m5: win({ priceChangePct: m5 }), h1: win({ priceChangePct: h1 }) }),
+      ).find(({ strategy }) => strategy === 'rebound')!.enter
+    expect([rebound(-6, 0), rebound(1, -18), rebound(-2, -5), rebound(-40, -60)]).toEqual([
+      true,
+      true,
+      false,
+      false,
+    ])
+  })
+  it('does not take quality points from a dip for falling', () => {
+    const at = (m5: number) =>
+      scoreCandidate(
+        candidate({ m5: win({ priceChangePct: m5 }), h1: win({ priceChangePct: 10 }) }),
+        settings,
+      )
+    expect(at(-3).parts.map(({ key }) => key)).not.toContain('momentum')
+    expect(at(0).parts.map(({ key }) => key)).toContain('momentum')
+    expect(at(-3).total).toBeGreaterThan(at(0).total)
   })
   it('turns down a coin when linked wallets hold too much, and only then', () => {
     const check = (bundledPct: number | null) =>

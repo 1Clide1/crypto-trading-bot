@@ -14,7 +14,7 @@ import type {
   TargetRecord,
   Trade,
 } from '../../shared/types.ts'
-import { LINE, ResultBars, TargetLines } from './Charts.tsx'
+import { IDS, LINE, ResultBars, TargetLines } from './Charts.tsx'
 import { Button, EXIT, MODEL, STRATEGY, get, pct, share, signed, tone, usd, when } from './lib.tsx'
 
 interface Backtest {
@@ -47,7 +47,7 @@ function EquityChart({ points, theme }: { points: EquityPoint[]; theme: string }
       rightPriceScale: { borderVisible: false },
       timeScale: { borderVisible: false, timeVisible: true },
     })
-    for (const id of ['scalp', 'pullback', 'runner'] as const) {
+    for (const id of IDS) {
       const series = chart.addSeries(LineSeries, {
         color: theme === 'dark' ? LINE[id].dark : LINE[id].light,
         lineWidth: 2,

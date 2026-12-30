@@ -314,7 +314,7 @@ export function replayPool(
     return walk(index + 1, opened.busy, opened.trades, false)
   }
 
-  return walk(60, { scalp: -1, pullback: -1, runner: -1 }, [], false)
+  return walk(60, { scalp: -1, pullback: -1, runner: -1, rebound: -1 }, [], false)
 }
 
 function parsePools(raw: unknown): PoolMeta[] {
@@ -428,12 +428,8 @@ export async function runBacktest(): Promise<{ table: string; trades: ReplayTrad
 
   const repeated = await replayPools(pools, false)
   const once = await replayPools(pools, true)
-  const repeatRows = (['scalp', 'pullback', 'runner'] as StrategyId[]).map((id) =>
-    summarize(id, repeated),
-  )
-  const onceRows = (['scalp', 'pullback', 'runner'] as StrategyId[]).map((id) =>
-    summarize(id, once),
-  )
+  const repeatRows = STRATEGIES.map(({ id }) => id).map((id) => summarize(id, repeated))
+  const onceRows = STRATEGIES.map(({ id }) => id).map((id) => summarize(id, once))
   const table = [
     'REPEAT ENTRIES ALLOWED',
     printTable(repeatRows),

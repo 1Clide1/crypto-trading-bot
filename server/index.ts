@@ -184,7 +184,7 @@ const snapshot = () => ({
 })
 const provider = z.enum(['claude', 'grok'])
 const limitsSchema = z.object({
-  strategy: z.enum(['scalp', 'pullback', 'runner']),
+  strategy: z.enum(['scalp', 'pullback', 'runner', 'rebound']),
   tradeUsd: num(1, 100),
   maxLossUsd: num(1, 500),
 })

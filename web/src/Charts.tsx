@@ -7,8 +7,9 @@ export const LINE: Record<StrategyId, { light: string; dark: string }> = {
   scalp: { light: '#1a9c7c', dark: '#2fb594' },
   pullback: { light: '#8a4df0', dark: '#9a6cf5' },
   runner: { light: '#d8309f', dark: '#e84fc4' },
+  rebound: { light: '#2a7fc4', dark: '#3f95dc' },
 }
-const IDS = ['scalp', 'pullback', 'runner'] as const
+export const IDS = ['scalp', 'pullback', 'runner', 'rebound'] as const
 const colorOf = (id: StrategyId, theme: string) =>
   theme === 'dark' ? LINE[id].dark : LINE[id].light
 

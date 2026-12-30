@@ -51,7 +51,25 @@ export const STRATEGIES: StrategyInfo[] = [
       maxHoldMinutes: 360,
     },
   },
+  {
+    id: 'rebound',
+    name: 'Rebound',
+    summary:
+      'Buy a sharp fall in a sound coin and sell into the bounce: 1h down 15% or 5m down 5%.',
+    exit: {
+      stopPct: 8,
+      takeProfits: [
+        { atPct: 12, sellFraction: 1 / 3 },
+        { atPct: 18, sellFraction: 1 / 3 },
+        { atPct: 25, sellFraction: 1 },
+      ],
+      trail: { armPct: 10, trailPct: 5 },
+      maxHoldMinutes: 90,
+    },
+  },
 ]
+/** These buy falling prices, so a coin must not lose quality points for falling. */
+export const BUYS_DIPS: ReadonlySet<StrategyId> = new Set(['pullback', 'rebound'])
 
 export function strategyById(id: StrategyId): StrategyInfo {
   const found = STRATEGIES.find((strategy) => strategy.id === id)
@@ -80,6 +98,10 @@ export function signalsFor(coin: Candidate): EntrySignal[] {
   const pullbackDip = m5 ?? 0
   const runnerEnter = rising(h1, 8) && rising(h6, 15) && (m5 === null || m5 >= 0)
 
+  // A fall this deep in five minutes is a collapse, not a dip.
+  const isCollapsing = m5 !== null && m5 <= -25
+  const reboundEnter = !isCollapsing && ((h1 !== null && h1 <= -15) || (m5 !== null && m5 <= -5))
+
   return [
     {
       strategy: 'scalp',
@@ -106,6 +128,14 @@ export function signalsFor(coin: Candidate): EntrySignal[] {
         ? `momentum held: 1h ${h1!.toFixed(2)}%, 6h ${h6!.toFixed(2)}%`
         : 'needs 1h ≥ 8%, 6h ≥ 15%, and 5m not rolling over',
     },
+    {
+      strategy: 'rebound',
+      enter: reboundEnter,
+      strength: reboundEnter ? Math.min(1, Math.max(-(h1 ?? 0) / 40, -(m5 ?? 0) / 15)) : 0,
+      reason: reboundEnter
+        ? `sharp fall: 1h ${h1?.toFixed(2) ?? 'unknown'}%, 5m ${m5?.toFixed(2) ?? 'unknown'}%`
+        : 'needs 1h ≤ -15% or 5m ≤ -5%',
+    },
   ]
 }
 
@@ -113,4 +143,5 @@ export const EXPECTED_MOVE_PCT: Record<StrategyId, number> = {
   scalp: 8,
   pullback: 12,
   runner: 50,
+  rebound: 12,
 }

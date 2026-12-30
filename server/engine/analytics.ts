@@ -15,7 +15,7 @@ import type {
   Trade,
 } from '../../shared/types.ts'
 
-const STRATEGIES: StrategyId[] = ['scalp', 'pullback', 'runner']
+const STRATEGIES: StrategyId[] = ['scalp', 'pullback', 'runner', 'rebound']
 const PROVIDERS: ProviderId[] = ['claude', 'grok']
 
 const CAP_BANDS: Array<Pick<CapBand, 'label' | 'minUsd' | 'maxUsd'>> = [

@@ -785,8 +785,12 @@ export class Desk {
       .map((signal) => signal.strategy)
     const agreed = chosenStrategy(decision.answers)
     const finished = Map.groupBy(this.#deps.store.trades(), (trade) => trade.strategy)
+    const isLosing = (strategy: StrategyId) => {
+      const own = this.#record().find((entry) => entry.strategy === strategy)
+      return own !== undefined && own.measured >= RULES.enoughCoins && (own.avgPct ?? 0) < 0
+    }
     const mayPractice = (strategy: StrategyId) =>
-      (finished.get(strategy)?.length ?? 0) < RULES.practiceTrades
+      (finished.get(strategy)?.length ?? 0) < RULES.practiceTrades && !isLosing(strategy)
     const wanted = [...new Set([...(agreed ? [agreed] : []), ...byStrength])]
     const choices = isPractice ? wanted.filter(mayPractice) : wanted
     if (isPractice && wanted.length && !choices.length) return decision.reason

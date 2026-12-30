@@ -49,6 +49,7 @@ export const STRATEGY: Record<StrategyId, string> = {
   scalp: 'Scalp',
   pullback: 'Pullback',
   runner: 'Runner',
+  rebound: 'Rebound',
 }
 export const EXIT: Record<string, string> = {
   stop: 'Stop-loss',

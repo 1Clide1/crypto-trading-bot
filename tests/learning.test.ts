@@ -225,7 +225,13 @@ describe('what the agents are told', () => {
 const open: Desk[] = []
 afterEach(() => open.splice(0).forEach((desk) => desk.shutdown()))
 
-function trader(odds: number, more: Partial<JudgeAnswer> = {}, changes = {}, costPct = 1) {
+function trader(
+  odds: number,
+  more: Partial<JudgeAnswer> = {},
+  changes = {},
+  costPct = 1,
+  scalpPct = 0,
+) {
   const market = { now: NOON }
   const store = new Store(':memory:')
   store.saveSettings({ ...DEFAULT_SETTINGS, ...changes })
@@ -265,6 +271,27 @@ function trader(odds: number, more: Partial<JudgeAnswer> = {}, changes = {}, cos
     usage,
     live,
     costPct: async () => costPct,
+    tryouts: {
+      note: vi.fn(),
+      onPrices: vi.fn(),
+      clear: vi.fn(),
+      mints: [],
+      targets: [],
+      origins: { launchpads: [], bundles: [] },
+      record: [
+        {
+          strategy: 'scalp',
+          measured: RULES.enoughCoins,
+          following: 0,
+          missed: 0,
+          avgPct: scalpPct,
+          wonPct: 50,
+          graded: 0,
+          gainedFirstPct: null,
+          startingOdds: 0.5,
+        },
+      ],
+    },
     now: () => market.now,
     engine: {
       ...real,
@@ -346,6 +373,11 @@ describe('practice trades', () => {
     expect(await scan(trader(RULES.practiceConfidence - 0.01))).toEqual([])
     expect(await scan(trader(0.5, { pManipulated: 0.7 }))).toEqual([])
     expect(await scan(trader(0.5, { pMoveAlreadySpent: 0.8 }))).toEqual([])
+  })
+  it('stops practising a strategy that loses on the coins it followed', async () => {
+    const world = trader(0.52, {}, {}, 1, -2)
+    expect(await scan(world)).toEqual([])
+    expect(await scan(trader(0.52, {}, {}, 1, 2))).toHaveLength(1)
   })
   it('stops once a strategy has enough results, or when the user turns it off', async () => {
     const world = trader(0.5)

@@ -1,4 +1,8 @@
 import type { Candidate, Score, ScorePart, Settings } from '../../shared/types.ts'
+import { BUYS_DIPS, signalsFor } from './strategies.ts'
+
+/** Parts that measure whether the price is rising right now. */
+const DIRECTION = ['momentum', 'flow']
 
 function clamp(value: number, low: number, high: number): number {
   return Math.max(low, Math.min(high, value))
@@ -185,6 +189,7 @@ export function scoreCandidate(coin: Candidate, settings: Settings): Score {
           `organic score ${coin.organicScore.toFixed(1)}`,
         )
 
+  const isDip = signalsFor(coin).some(({ enter, strategy }) => enter && BUYS_DIPS.has(strategy))
   const parts = [
     mcapPart(coin, settings),
     liquidityPart(coin, settings),
@@ -194,7 +199,7 @@ export function scoreCandidate(coin: Candidate, settings: Settings): Score {
     flow,
     concentrationPart(coin, settings),
     authoritiesPart(coin),
-  ]
+  ].filter(({ key }) => !isDip || !DIRECTION.includes(key))
   const sumOf = (key: 'points' | 'max') => parts.reduce((sum, scorePart) => sum + scorePart[key], 0)
   return { total: clamp((sumOf('points') / sumOf('max')) * 100, 0, 100), parts }
 }

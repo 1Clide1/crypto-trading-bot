@@ -34,6 +34,7 @@ const STYLES: Record<FeedPlan['style'], string> = {
   scalp: 'quick rises (Scalp)',
   pullback: 'dips in an uptrend (Pullback)',
   runner: 'long climbs (Runner)',
+  rebound: 'sharp falls (Rebound)',
 }
 
 export const describePlan = ({ style, prefer, launchpad }: FeedPlan) =>
@@ -75,7 +76,7 @@ export function playbook(settings: Settings): { title: string; rules: string[] }
         `Buy when Claude gives at least ${share(settings.minConfidence)} for +10% coming before -10%. That is about what it takes to come out ahead after costs.`,
         ...(settings.practiceBuys
           ? [
-              `Practice: for the first ${RULES.practiceTrades} trades of each strategy, ${share(RULES.practiceConfidence)} is enough, so there are results to learn from. Real money never copies these.`,
+              `Practice: for the first ${RULES.practiceTrades} trades of each strategy, ${share(RULES.practiceConfidence)} is enough, so there are results to learn from. This ends early for a strategy that loses on average over ${RULES.enoughCoins} followed coins. Real money never copies these.`,
             ]
           : []),
         `Never when buying and selling the coin costs more than ${RULES.maxCostPct}% together, by live quotes.`,
