@@ -1,18 +1,23 @@
+import { useState } from 'react'
+import type { CSSProperties } from 'react'
 import type { AgentActivity, DeskSnapshot, ProviderId } from '../../shared/types.ts'
 import { Button, MODEL, Problem, post, useAction } from './lib.tsx'
 
-const JOB: Record<ProviderId, Record<string, string>> = {
+/** Each kind of work has its own colour, whichever model does it. */
+const CATCH = { name: 'Looks for the catch', color: 'var(--pink)' }
+const JOB: Record<ProviderId, Record<string, { name: string; color: string }>> = {
   claude: {
-    Momentum: 'Buys and sells',
-    Skeptic: 'Looks for the catch',
-    Safety: 'Checks who holds it',
+    Momentum: { name: 'Buys and sells', color: 'var(--mint)' },
+    Skeptic: CATCH,
+    Safety: { name: 'Checks who holds it', color: 'var(--sky)' },
   },
   grok: {
-    Momentum: 'Runs the feed',
-    Skeptic: 'Looks for the catch',
-    Safety: 'Checks every coin for tricks',
+    Momentum: { name: 'Runs the feed', color: 'var(--violet)' },
+    Skeptic: CATCH,
+    Safety: { name: 'Checks for tricks', color: 'var(--sky)' },
   },
 }
+const jobOf = ({ provider, seat }: AgentActivity) => JOB[provider][seat] ?? CATCH
 /** What an agent says while nobody needs it. */
 const IDLE: Record<string, string> = {
   'claude Momentum': 'Waiting for a coin worth a look.',
@@ -72,64 +77,108 @@ function Prop({ seat }: { seat: string }) {
   )
 }
 
+/** Little bubbles that rise around a character: left, size and delay. */
+const FIZZ = [
+  [14, 9, 0],
+  [80, 13, 1.7],
+  [66, 7, 3.1],
+  [26, 6, 4.2],
+] as const
+
 function Character({ agent, mood }: { agent: AgentActivity; mood: Mood }) {
-  const color = agent.provider === 'claude' ? 'var(--violet)' : 'var(--sky)'
+  const { color } = jobOf(agent)
   const id = `${agent.provider}-${agent.seat}`
-  const closed = mood === 'asleep'
+  const isAsleep = mood === 'asleep'
   const glance = mood === 'thinking' ? -3 : 0
   return (
-    <svg
-      viewBox="-4 -2 108 108"
-      role="img"
-      aria-label={`${MODEL[agent.provider]}, ${agent.seat}, ${mood}`}
-      className={`bubble mt-2.5 size-28 shrink-0 ${closed ? 'opacity-60 saturate-50' : ''}`}
-      style={{ animationDelay: `${(id.length % 7) * -0.9}s` }}
+    <div
+      className={`relative mt-3 size-30 shrink-0 ${isAsleep ? 'opacity-60 saturate-50' : ''}`}
+      style={{ '--job': color } as CSSProperties}
     >
-      <defs>
-        <radialGradient id={id} cx="0.36" cy="0.28" r="0.8">
-          <stop offset="0" stopColor="white" stopOpacity="0.95" />
-          <stop offset="0.28" stopColor={color} stopOpacity="0.75" />
-          <stop offset="1" stopColor={color} />
-        </radialGradient>
-      </defs>
-      <circle cx="50" cy="52" r="39" fill={`url(#${id})`} />
-      <circle
-        cx="50"
-        cy="52"
-        r="38"
-        fill="none"
-        stroke="white"
-        strokeOpacity="0.45"
-        strokeWidth="1.5"
-      />
-      <ellipse
-        cx="35"
-        cy="27"
-        rx="11"
-        ry="5.5"
-        fill="white"
-        opacity="0.75"
-        transform="rotate(-32 35 27)"
-      />
-      {closed ? (
+      <span className={`aura ${mood === 'thinking' || mood === 'keen' ? 'aura-bright' : ''}`} />
+      {!isAsleep &&
+        FIZZ.map(([left, size, delay]) => (
+          <span
+            key={left}
+            className="fizz"
+            style={{ left: `${left}%`, width: size, height: size, animationDelay: `${delay}s` }}
+          />
+        ))}
+      <svg
+        viewBox="-4 -2 108 108"
+        role="img"
+        aria-label={`${MODEL[agent.provider]}, ${agent.seat}, ${mood}`}
+        className="bubble relative size-full"
+        style={{ animationDelay: `${(id.length % 7) * -0.9}s` }}
+      >
+        <defs>
+          <radialGradient id={id} cx="0.38" cy="0.3" r="0.78">
+            <stop offset="0" stopColor="white" />
+            <stop offset="0.3" stopColor={`color-mix(in srgb, ${color} 45%, white)`} />
+            <stop offset="0.78" stopColor={color} />
+            <stop offset="1" stopColor={`color-mix(in srgb, ${color} 70%, white)`} />
+          </radialGradient>
+          <linearGradient id={`${id}-rim`} x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stopColor="white" />
+            <stop offset="0.35" stopColor="var(--pink)" />
+            <stop offset="0.65" stopColor="var(--sky)" />
+            <stop offset="1" stopColor="var(--mint)" />
+          </linearGradient>
+        </defs>
+        <circle cx="50" cy="52" r="41" fill={`url(#${id})`} />
+        <circle
+          cx="50"
+          cy="52"
+          r="40"
+          fill="none"
+          stroke={`url(#${id}-rim)`}
+          strokeOpacity="0.8"
+          strokeWidth="2"
+        />
+        <g fill="white">
+          <ellipse cx="32" cy="27" rx="13" ry="6.5" opacity="0.9" transform="rotate(-34 32 27)" />
+          <circle cx="19.5" cy="42" r="3" opacity="0.8" />
+          <path
+            d="M66 84 Q80 77 84 62"
+            fill="none"
+            stroke="white"
+            strokeWidth="4"
+            strokeLinecap="round"
+            opacity="0.5"
+          />
+        </g>
+        <g fill="var(--pink)" opacity="0.38">
+          <ellipse cx="27" cy="60" rx="6.5" ry="4" />
+          <ellipse cx="73" cy="60" rx="6.5" ry="4" />
+        </g>
+        {isAsleep ? (
+          <path
+            d="M31 47 Q37 51 43 47 M57 47 Q63 51 69 47"
+            fill="none"
+            stroke="#14181b"
+            strokeWidth="3.5"
+            strokeLinecap="round"
+          />
+        ) : (
+          <g className="eyes" fill="#14181b">
+            <ellipse cx="37" cy={47 + glance} rx="5.4" ry="7.4" />
+            <ellipse cx="63" cy={47 + glance} rx="5.4" ry="7.4" />
+            <circle cx="39" cy={44 + glance} r="2.2" fill="white" />
+            <circle cx="65" cy={44 + glance} r="2.2" fill="white" />
+            <circle cx="35.4" cy={50 + glance} r="1.1" fill="white" />
+            <circle cx="61.4" cy={50 + glance} r="1.1" fill="white" />
+          </g>
+        )}
         <path
-          d="M31 47 Q37 51 43 47 M57 47 Q63 51 69 47"
+          d={MOUTH[mood]}
           fill="none"
           stroke="#14181b"
           strokeWidth="3.5"
           strokeLinecap="round"
         />
-      ) : (
-        <g className="eyes" fill="#14181b">
-          <ellipse cx="37" cy={46 + glance} rx="4.6" ry="6.4" />
-          <ellipse cx="63" cy={46 + glance} rx="4.6" ry="6.4" />
-          <circle cx="38.6" cy={43.5 + glance} r="1.7" fill="white" />
-          <circle cx="64.6" cy={43.5 + glance} r="1.7" fill="white" />
-        </g>
-      )}
-      <path d={MOUTH[mood]} fill="none" stroke="#14181b" strokeWidth="3.5" strokeLinecap="round" />
-      <Prop seat={agent.seat} />
-    </svg>
+        <Prop seat={agent.seat} />
+      </svg>
+    </div>
   )
 }
 
@@ -146,39 +195,84 @@ function speech(agent: AgentActivity, mood: Mood, desk: DeskSnapshot): string {
   return IDLE[`${agent.provider} ${agent.seat}`] ?? 'On call. I join when a decision is close.'
 }
 
+interface Words {
+  text: string
+  symbol: string | null
+  odds: number | null
+  isThinking: boolean
+}
+
+function Bubble({ words, isLeaving }: { words: Words; isLeaving: boolean }) {
+  const { text, symbol, odds, isThinking } = words
+  return (
+    <div
+      aria-hidden={isLeaving}
+      className={`speech glass w-full rounded-3xl px-3.5 py-2.5 text-[13px] leading-snug ${isLeaving ? 'speech-out' : 'speech-in'}`}
+    >
+      {symbol !== null && odds !== null && (
+        <p className="flex items-baseline justify-between gap-2">
+          <b className="truncate">{symbol}</b>
+          <b className={`text-lg leading-none ${odds >= 0.6 ? 'text-up' : 'text-down'}`}>
+            {Math.round(odds * 100)}%
+          </b>
+        </p>
+      )}
+      <p className="line-clamp-4">
+        {text}
+        {isThinking && (
+          <span className="dots" aria-hidden="true">
+            <i />
+            <i />
+            <i />
+          </span>
+        )}
+      </p>
+    </div>
+  )
+}
+
+const keyOf = ({ text, symbol, odds }: Words) => `${symbol}|${odds}|${text}`
+
+/** The last thing said falls away into the character while the next one drops in. */
+function Speech({ words }: { words: Words }) {
+  const [said, setSaid] = useState<{ now: Words; before: Words | null }>({
+    now: words,
+    before: null,
+  })
+  if (keyOf(said.now) !== keyOf(words)) setSaid({ now: words, before: said.now })
+  const { now, before } = said
+  return (
+    <div className="relative z-1 flex min-h-26 w-full items-end">
+      {before && <Bubble key={keyOf(before)} words={before} isLeaving />}
+      <Bubble key={keyOf(now)} words={now} isLeaving={false} />
+    </div>
+  )
+}
+
 function Agent({ agent, desk }: { agent: AgentActivity; desk: DeskSnapshot }) {
   const usage = desk.usage.find((entry) => entry.provider === agent.provider)
   const mood = moodOf(agent, usage?.configured === true)
-  const claude = agent.provider === 'claude'
-  const talking = mood === 'keen' || mood === 'doubtful'
+  const said = mood === 'keen' || mood === 'doubtful' ? agent.said : null
+  const { name, color } = jobOf(agent)
   return (
     <li className="flex min-w-0 flex-col items-center">
-      <div
-        className={`speech glass relative w-full rounded-2xl px-3 py-2 text-[13px] leading-snug`}
-      >
-        {talking && agent.said && (
-          <p className="flex items-baseline justify-between gap-2">
-            <b className="truncate">{agent.said.symbol}</b>
-            <b className={`text-lg leading-none ${mood === 'keen' ? 'text-up' : 'text-down'}`}>
-              {Math.round(agent.said.pUpFirst * 100)}%
-            </b>
-          </p>
-        )}
-        <p className="line-clamp-4">
-          {speech(agent, mood, desk)}
-          {mood === 'thinking' && (
-            <span className="dots" aria-hidden="true">
-              <i />
-              <i />
-              <i />
-            </span>
-          )}
-        </p>
-      </div>
+      <Speech
+        words={{
+          text: speech(agent, mood, desk),
+          symbol: said?.symbol ?? null,
+          odds: said?.pUpFirst ?? null,
+          isThinking: mood === 'thinking',
+        }}
+      />
       <Character agent={agent} mood={mood} />
-      <p className="-mt-1 text-center text-[13px] leading-tight">
-        <b className={claude ? 'text-claude' : 'text-grok'}>{MODEL[agent.provider]}</b>
-        <span className="block text-soft">{JOB[agent.provider][agent.seat] ?? agent.seat}</span>
+      <p className="mt-0.5 text-center text-[13px] leading-tight">
+        <b className="block">{MODEL[agent.provider]}</b>
+        <span
+          className="mt-1 inline-block rounded-full px-2.5 py-0.5 font-medium text-on-fill"
+          style={{ background: color }}
+        >
+          {name}
+        </span>
       </p>
     </li>
   )

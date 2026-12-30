@@ -107,6 +107,7 @@
     font-size: 14px;
     line-height: 1.45;
     font-variant-numeric: tabular-nums;
+    overflow-x: clip;
   }
   button {
     cursor: pointer;
@@ -123,6 +124,10 @@
     * {
       transition: none !important;
       animation: none !important;
+    }
+    .speech-out,
+    .fizz {
+      display: none;
     }
   }
 }
@@ -150,8 +155,45 @@
     border: 7px solid transparent;
     border-top-color: var(--glass-edge);
   }
+  .speech-in {
+    transform-origin: 50% 100%;
+    animation: speech-in 0.75s 0.18s cubic-bezier(0.3, 1.45, 0.5, 1) both;
+  }
+  .speech-out {
+    position: absolute;
+    bottom: 0;
+    pointer-events: none;
+    transform-origin: 50% 100%;
+    animation: speech-out 0.55s cubic-bezier(0.55, 0, 0.85, 0.4) both;
+  }
   .bubble {
     animation: hover 5.5s ease-in-out infinite;
+  }
+  /* A soft light in the colour of the job. Brighter while the agent is at work. */
+  .aura {
+    position: absolute;
+    inset: -20%;
+    border-radius: 50%;
+    background: radial-gradient(
+      circle,
+      color-mix(in srgb, var(--job) 85%, transparent) 22%,
+      color-mix(in srgb, var(--job) 34%, transparent) 48%,
+      transparent 70%
+    );
+    animation: aura 4.5s ease-in-out infinite;
+  }
+  .aura-bright {
+    inset: -30%;
+    animation-duration: 1.5s;
+  }
+  .fizz {
+    position: absolute;
+    bottom: 12%;
+    border-radius: 50%;
+    border: 1px solid rgb(255 255 255 / 0.75);
+    background: radial-gradient(circle at 32% 28%, white, var(--job) 60%);
+    opacity: 0;
+    animation: fizz 5.6s ease-in infinite;
   }
   .eyes {
     transform-origin: 50px 46px;
@@ -204,13 +246,55 @@
     background: color-mix(in srgb, var(--pink) 50%, transparent);
   }
 }
+@keyframes speech-in {
+  from {
+    opacity: 0;
+    transform: translateY(-46px) scale(0.86);
+  }
+  45% {
+    opacity: 1;
+  }
+}
+@keyframes speech-out {
+  30% {
+    opacity: 1;
+    transform: translateY(6px) rotate(1.5deg);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(96px) rotate(-5deg) scale(0.35);
+  }
+}
+@keyframes aura {
+  0%,
+  100% {
+    opacity: 0.5;
+    transform: scale(0.94);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1.06);
+  }
+}
+@keyframes fizz {
+  15% {
+    opacity: 0.9;
+  }
+  70% {
+    opacity: 0.7;
+  }
+  to {
+    opacity: 0;
+    transform: translate(6px, -118px) scale(1.25);
+  }
+}
 @keyframes hover {
   0%,
   100% {
-    transform: translateY(5px) rotate(-2deg);
+    transform: translateY(5px) rotate(-2deg) scale(1.03, 0.97);
   }
   50% {
-    transform: translateY(-7px) rotate(2deg);
+    transform: translateY(-7px) rotate(2deg) scale(0.98, 1.03);
   }
 }
 @keyframes blink {
