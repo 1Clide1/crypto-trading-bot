@@ -1,7 +1,7 @@
 # Trading desk
 
-A trading terminal that runs on your own computer. Claude and Grok judge Solana coins in parallel,
-code runs the trades, and every result is recorded so you can see which strategy works.
+A trading terminal that runs on your own computer. Claude decides what to buy and sell, Grok runs the
+feed of Solana coins and checks each one for tricks, code runs the trades, and every result is recorded so you can see which strategy works.
 
 **It trades with pretend money unless you turn real money on yourself.** See [Real money](#real-money).
 
@@ -33,7 +33,7 @@ Open <http://localhost:4321>.
 flowchart LR
   A[Trending Solana coins] --> B[Cheap checks<br>size, liquidity, score]
   B --> C[Safety facts<br>holders, authorities, risks]
-  C --> D[Claude and Grok<br>answer in parallel]
+  C --> D[Claude decides<br>Grok checks for tricks]
   D --> E[Hard limits<br>size, daily loss, fees]
   E --> F[Paper buy]
   F --> G[Prices checked every 3 seconds<br>stop, take profit, time limit]
@@ -63,11 +63,28 @@ A sudden drop can fill below the stop. Paper trades copy that, along with fees a
 
 ### Meet the agents
 
-Three Claude and three Grok characters hover beside the trading screen and say what they concluded. One
-watches the buying, one looks for the catch, and one checks who holds the coin.
+Three Claude and three Grok characters hover beside the trading screen and say what they concluded.
 
-Automatic mode asks one Claude and one Grok per coin, for up to three coins at once. Four more join a
-coin only when the two disagree or the call is close.
+- **Claude buys and sells.** It answers in about 3 seconds, so it runs the screen and decides every trade.
+  When a decision is close, two more Claude agents join.
+- **Grok runs the feed and checks for tricks.** It takes 2 to 10 seconds, so it works alongside. It decides
+  what the feed looks for, and can block a coin it thinks is manipulated. After 8 seconds Claude goes ahead
+  on paper without it, and the coin is sold again if Grok then objects.
+- **They cover for each other.** If Grok gets stuck, Claude looks after the feed too. If either runs out of
+  usage, the other does both jobs.
+
+### The playbook
+
+**Settings → Playbook** lists every rule in plain words. The agents get the same text with each decision, and
+the code enforces the numbers, so the page, the agents and the code cannot drift apart. In short:
+
+- **Buy** only when Claude gives a coin at least a 60% chance of rising 10% before it falls 10%. That is about
+  what it takes to come out ahead after costs.
+- **Practice first.** For the first 30 trades of each strategy, 40% is enough, so there are results to learn
+  from. These are marked "practice", and real money never copies them.
+- **Learn from every coin.** Each coin a strategy wants is followed with its real stop, targets and costs, bought
+  or not. Those results set the odds the agents start from and what the feed looks for.
+- **Sell** by rule: the stop sells everything, profits are taken in slices, and every trade has a time limit.
 
 ## Take over at any time
 
@@ -77,7 +94,7 @@ keep their stops. Press **Hand back to agents** and they start a fresh loop.
 ## The trading screen
 
 The centre of the app is one live feed of Solana coins, best first, with a page and a chart for each. It
-merges what is trending and most traded on Jupiter, from every launchpad, and leaves out coins that break
+merges what is trending, most traded and most bought by real people on Jupiter, from every launchpad, and leaves out coins that break
 your size and safety limits. Each coin has a priority from 0 to 100 and the reason for it:
 
 - **Ready, 50 to 100:** a strategy wants to buy it now. Quality and the strength of the signal decide the order.
@@ -87,15 +104,16 @@ your size and safety limits. Each coin has a priority from 0 to 100 and the reas
 The feed also keeps score of itself. It records what every listed coin would have made an hour later, after
 costs, whether or not it was bought. If "Ready" does not beat the rest, the order is not worth following.
 
-Agents work the feed in front of you, from the top. You see their pointer move, and what they did and why
-underneath.
+**The agents decide what comes first.** Every 10 minutes Grok reviews what each strategy has really made and
+what the market offers, then chooses a strategy to look for and up to three traits that count extra, such as
+growing holders or deep liquidity. The line above the feed always says what it is looking for and why. It can
+also make the filters stricter than yours about safety, never looser, and cannot change stops, trade sizes or
+loss limits. See or undo its changes in **Settings, Trading**.
 
-An agent looks at the screen and gives one command at a time: open the feed, scroll, open a coin, consider buying, sell, or wait. Code checks the command and carries it out, and the result goes back
-to the agent, so it learns from each step. Turn this off in **Settings, Trading**.
-
-Agents may adjust the search filters every 15 minutes, and say why. They can be stricter than you about
-safety, never looser, and cannot change stops, trade sizes or loss limits. See or undo their changes in
-**Settings, Trading**.
+Claude works the feed in front of you, from the top. You see its pointer move, and what it did and why
+underneath. It gives one command at a time: open the feed, scroll, open a coin, consider buying, sell, or
+wait. Code checks the command and carries it out. When a coin becomes Ready, the desk looks at it right away
+instead of waiting for the next scan.
 
 ## Study one coin
 
@@ -121,7 +139,8 @@ Real money**:
    Never paste a key into a chat or a website, and never enter a recovery phrase anywhere.
 3. Type `TEST TRADE` to buy BONK with 15% of the wallet and sell it straight back. Links to both
    transactions show that it worked.
-4. To let it trade, choose a strategy, the size of each trade and the most you accept to lose in total,
+4. The switch stays **locked until paper trading proves a strategy makes money**, on the seven checks
+   described [below](#is-it-ready-for-real-money). Then choose a strategy, the size of each trade and the most you accept to lose in total,
    then type `TRADE REAL MONEY`. Real trades then copy that strategy's paper trades, one coin at a time.
 
 Before signing, the app does a trial run of every swap and refuses it if it would take more than agreed,
@@ -166,10 +185,12 @@ stay the same, with a range instead of a single promise. It stays blank until a 
 
 ```
 shared/          types shared by server, engine and web
+shared/playbook.ts  the rules, for the page, the agents and the code
 server/engine/   market data, scoring, strategies, limits, paper fills, analytics
 server/agents/   Claude, Grok, usage tracking
 server/live/     real trades through Jupiter, off by default
 server/terminal.ts  the trading screen the agents work
+server/tryouts.ts   follows every coin a strategy wants, bought or not
 server/desk.ts   the loop that ties it together
 web/             React and Tailwind interface
 ```

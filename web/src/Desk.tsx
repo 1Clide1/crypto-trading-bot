@@ -240,7 +240,11 @@ function OpenPosition({ position, desk }: { position: Position; desk: DeskSnapsh
     <li className="border-t border-line px-4 py-3">
       <div className="flex items-baseline justify-between gap-3">
         <span className="min-w-0 truncate">
-          <b>{position.symbol}</b> <span className="text-soft">{STRATEGY[position.strategy]}</span>
+          <b>{position.symbol}</b>{' '}
+          <span className="text-soft">
+            {STRATEGY[position.strategy]}
+            {position.isPractice && ', practice'}
+          </span>
         </span>
         <b className={`text-lg leading-none ${tone(move)}`}>{pct(move)}</b>
       </div>
@@ -294,7 +298,8 @@ export function Trades({ desk }: { desk: DeskSnapshot }) {
               <span className="truncate">
                 <b>{trade.symbol}</b>{' '}
                 <span className="text-soft">
-                  {STRATEGY[trade.strategy]}, {EXIT[trade.exitReason]}
+                  {STRATEGY[trade.strategy]}
+                  {trade.isPractice && ', practice'}, {EXIT[trade.exitReason]}
                 </span>
               </span>
               <span className={tone(trade.pnlUsd)}>

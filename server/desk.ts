@@ -9,6 +9,7 @@ import type {
   DeskSnapshot,
   ExitDecision,
   FeedEvent,
+  JudgeAnswer,
   PickedBy,
   Position,
   PriceTick,
@@ -19,20 +20,24 @@ import type {
   StrategyId,
   Tuning,
 } from '../shared/types.ts'
+import { RULES, describePlan } from '../shared/playbook.ts'
 import type { Store } from './store.ts'
 import type { UsageTracker } from './agents/usage.ts'
-import { agreedStrategy, combine } from './agents/judges.ts'
+import { chosenStrategy, combine, manipulationRisk } from './agents/judges.ts'
 import { Pilot } from './agents/pilot.ts'
 import type { PilotHands } from './agents/pilot.ts'
-import type { SearchReview } from './agents/tuning.ts'
+import type { FeedReview, SearchReview } from './agents/tuning.ts'
 import { priorityOf, rankCoins } from './engine/priority.ts'
 import { projectBalance } from './projection.ts'
 import type { Judges } from './agents/judges.ts'
 import type { Terminal } from './terminal.ts'
 import type { LiveBroker } from './live/broker.ts'
+import type { Tryouts } from './tryouts.ts'
 
 const MIN = 60_000
-const REVIEW_EVERY = 15 * MIN
+const REVIEW_EVERY = RULES.minutesPerFeedPlan * MIN
+/** The first look at the feed comes soon after starting. */
+const FIRST_REVIEW = 2 * MIN
 const emptyReview = (): SearchReview => ({
   scans: 0,
   coinsChecked: 0,
@@ -41,6 +46,8 @@ const emptyReview = (): SearchReview => ({
   bought: 0,
   turnedDownBy: {},
 })
+/** A coin that just became ready is looked at right away, but scans are never closer than this. */
+const SCAN_GAP_MS = 15_000
 /** How long a scan lets an agent finish what it is doing on screen. */
 const PILOT_PATIENCE_MS = 15_000
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -68,6 +75,8 @@ export interface DeskDeps {
   coins: {
     byMint(mints: string[], signal?: AbortSignal): Promise<Candidate[]>
   }
+  /** Follows every coin a strategy wants, to learn what works. */
+  tryouts?: Pick<Tryouts, 'note' | 'mints' | 'onPrices' | 'record' | 'clear'>
   /** Repeats trades with real money when the user has turned that on. */
   live?: Pick<LiveBroker, 'paperBought' | 'paperSold'>
   /** What a round trip in this coin costs right now, in percent. null = could not be priced. */
@@ -87,6 +96,9 @@ export class Desk {
   /** Keeps automatic start from undoing a Stop. */
   stoppedByUser = false
   #tuning: Tuning | null = null
+  #isReviewing = false
+  #ranked: RankedCoin[] = []
+  #readyMints = new Set<string>()
   /** Replaced whenever the user takes back the filters, so a late review is recognised. */
   #tuningTurn = Symbol()
   #review: SearchReview = emptyReview()
@@ -132,6 +144,7 @@ export class Desk {
     this.#pilot = new Pilot({
       hands: this.#hands(),
       positions: () => this.positions,
+      notes: () => ({ plan: this.#feedPlan(), record: this.#record() }),
       ask: (request) => this.#deps.judges.steer(request, this.settings),
       mayAct: () => this.#mayPilot(),
       onStep: () => this.#deps.onChange?.(),
@@ -184,7 +197,7 @@ export class Desk {
     if (route.active.length === 0) throw new Error(route.detail)
     this.running = true
     this.stoppedByUser = false
-    this.#reviewedAt = this.#now()
+    this.#reviewedAt = this.#now() - REVIEW_EVERY + FIRST_REVIEW
     this.#deps.judges.prepare(this.settings)
     this.pausedUntil = null
     this.#abort = new AbortController()
@@ -276,7 +289,13 @@ export class Desk {
       new Set(),
       this.#now(),
     )
-    const passed = survivors[0]
+    // No rule wants it, but the agents may, as long as they name a strategy for it.
+    const isAgentsOwnPick = rejections[0]?.check === 'no-entry'
+    const passed =
+      survivors[0] ??
+      (isAgentsOwnPick
+        ? { candidate: coin, score: engine.score(coin, this.#searchSettings()), signals: [] }
+        : null)
     if (!passed) return `Turned down: ${rejections[0]?.detail ?? 'filters'}`
     const inspected = await this.#inspect(passed, signal)
     if (!inspected) return 'Turned down by a safety check'
@@ -364,26 +383,67 @@ export class Desk {
       ? { ...this.settings, ...this.#tuning?.changes }
       : this.settings
   }
+  /** The order the agents asked for, unless the user keeps it fixed. */
+  #feedPlan() {
+    return this.settings.agentTuning ? this.#tuning : null
+  }
+  #record() {
+    return this.#deps.tryouts?.record ?? []
+  }
   resetTuning() {
     this.#tuning = null
     this.#tuningTurn = Symbol()
     this.#review = emptyReview()
     this.#reviewedAt = this.#now()
-    this.say('desk', 'info', 'Search filters are back to your settings.')
+    this.say(
+      'desk',
+      'info',
+      'The search filters and the order of the feed are back to your settings.',
+    )
   }
-  async #reviewSearch(signal: AbortSignal) {
-    const { judges } = this.#deps
-    const due = this.#now() - this.#reviewedAt >= REVIEW_EVERY && this.#review.scans >= 5
-    if (!this.settings.agentTuning || !due || !this.checkUsage()) return
+  /** What the feed offers now, for the agent that decides what it should look for. */
+  #feedNow(): FeedReview {
+    const ready = this.#ranked
+      .filter(({ status }) => status === 'ready')
+      .flatMap(({ wantedBy }) => wantedBy)
+    const changes = this.#ranked.flatMap(({ coin }) => coin.h1.priceChangePct ?? [])
+    const rising = changes.filter((change) => change > 0).length
+    return {
+      plan: this.#feedPlan(),
+      record: this.#record(),
+      readyNow: Object.fromEntries(
+        [...Map.groupBy(ready, (strategy) => strategy)].map(([name, coins]) => [
+          name,
+          coins.length,
+        ]),
+      ),
+      risingLastHourPct: changes.length ? Math.round((rising / changes.length) * 100) : null,
+    }
+  }
+  /** Runs beside the scans, so a slow answer never holds up a trade. */
+  async #reviewFeed(signal: AbortSignal) {
+    const isDue = this.#now() - this.#reviewedAt >= REVIEW_EVERY && this.#review.scans > 0
+    if (!this.settings.agentTuning || !isDue || this.#isReviewing || !this.checkUsage()) return
     const turn = this.#tuningTurn
-    const tuning = await judges.tune(this.settings, this.#searchSettings(), this.#review)
+    this.#isReviewing = true
+    const tuning = await this.#deps.judges
+      .tune(this.settings, this.#searchSettings(), this.#review, this.#feedNow())
+      .finally(() => {
+        this.#isReviewing = false
+      })
     this.#reviewedAt = this.#now()
     if (this.#interrupted(signal) || !tuning || turn !== this.#tuningTurn) return
     this.#review = emptyReview()
-    const same = JSON.stringify(tuning.changes) === JSON.stringify(this.#tuning?.changes ?? {})
-    if (same) return this.say(tuning.provider, 'info', `Kept the search filters. ${tuning.reason}`)
+    const before = this.#tuning
     this.#tuning = tuning
-    this.say(tuning.provider, 'info', `Adjusted the search filters. ${tuning.reason}`)
+    const isSame =
+      describePlan(tuning) === describePlan(before ?? { style: 'any', prefer: [] }) &&
+      JSON.stringify(tuning.changes) === JSON.stringify(before?.changes ?? {})
+    this.say(
+      tuning.provider,
+      'info',
+      `${isSame ? 'Kept the feed' : 'Changed the feed'}: looking for ${describePlan(tuning)}. ${tuning.reason}`,
+    )
   }
   updateSettings(settings: Settings) {
     this.#tuning = null
@@ -396,6 +456,7 @@ export class Desk {
     if (this.running || this.positions.length)
       throw new Error('Stop the desk and close open positions first.')
     this.#deps.store.resetPaper()
+    this.#deps.tryouts?.clear()
     this.#bought = new Set()
     this.#pending = []
     this.accounts = this.accounts.map((account) => this.#newAccount(account.strategy))
@@ -414,6 +475,21 @@ export class Desk {
         }),
       ms,
     )
+  }
+
+  /** New prices on the feed. A coin that just became ready is not left waiting for the next scan. */
+  onFeed(ranked: RankedCoin[]) {
+    this.#ranked = ranked
+    this.#deps.tryouts?.note(ranked)
+    const ready = ranked.filter(({ status }) => status === 'ready').map(({ coin }) => coin.mint)
+    const isNew = ready.some((mint) => !this.#readyMints.has(mint))
+    const isResting =
+      this.running && this.control === 'agents' && this.pausedUntil === null && !this.study
+    if (!isResting || this.#scanning === this.#abort || this.#nextScan === null) return
+    this.#readyMints = new Set(ready)
+    if (!isNew) return
+    const soonest = (this.#lastScan ?? 0) + SCAN_GAP_MS
+    if (this.#nextScan > soonest) this.#schedule(Math.max(0, soonest - this.#now()))
   }
 
   /** Handles a model running low or out. Returns false when no model is left. */
@@ -490,7 +566,8 @@ export class Desk {
         'info',
         `Checked ${universe.length} coins. ${funnel.survivors.length} passed, ${pool.length} worth a closer look.`,
       )
-      const best = pool.toSorted((left, right) => priorityOf(right) - priorityOf(left))
+      const plan = this.#feedPlan() ?? undefined
+      const best = pool.toSorted((left, right) => priorityOf(right, plan) - priorityOf(left, plan))
       // Facts first, then every surviving coin is judged at the same time.
       const ready = (
         await Promise.all(best.slice(0, 3).map((scored) => this.#inspect(scored, abort.signal)))
@@ -503,7 +580,7 @@ export class Desk {
         )
         await Promise.all(ready.map((scored) => this.#decide(scored, abort.signal)))
       }
-      await this.#reviewSearch(abort.signal)
+      void this.#reviewFeed(abort.signal)
       if (!this.#interrupted(abort.signal) && this.pausedUntil === null)
         this.#set(
           this.positions.length ? 'holding' : 'scanning',
@@ -579,8 +656,9 @@ export class Desk {
     const { engine, judges, store } = this.#deps
     const before = scored.candidate
     const sizeUsd = settings.bankPerStrategyUsd * (settings.maxPositionPct / 100)
-    const [{ answers, failures }, costPct] = await Promise.all([
-      judges.judge(before, settings),
+    const wantedBy = scored.signals.filter(({ enter }) => enter).map(({ strategy }) => strategy)
+    const [{ answers, failures, late }, costPct] = await Promise.all([
+      judges.judge(before, settings, { wantedBy, record: this.#record() }),
       this.#deps.costPct?.(before.mint, sizeUsd) ?? null,
     ])
     if (costPct !== null) this.#quoted.set(before.mint, costPct)
@@ -600,11 +678,15 @@ export class Desk {
     if (this.#interrupted(signal)) return
     const verdict = combine(answers, failures, settings.minConfidence)
     const drift = tick ? (tick.priceUsd / before.priceUsd - 1) * 100 : 0
+    const isPractice =
+      settings.practiceBuys &&
+      !!verdict.isOnlyUnsure &&
+      (verdict.confidence ?? 0) >= RULES.practiceConfidence
     const { ok, reason } = !tick
       ? { ok: false, reason: 'No fresh price, so no trade.' }
-      : Math.abs(drift) > 5
+      : Math.abs(drift) > RULES.maxDriftPct
         ? { ok: false, reason: `Price moved ${drift.toFixed(1)}% while it was being checked.` }
-        : verdict
+        : { ...verdict, ok: verdict.ok || isPractice }
     const coin: Candidate = tick
       ? {
           ...before,
@@ -629,15 +711,17 @@ export class Desk {
       resolvedAt: null,
     }
     if (ok) {
-      const outcome = this.#tryToBuy({ ...scored, candidate: coin }, decision)
+      const outcome = this.#tryToBuy({ ...scored, candidate: coin }, decision, isPractice)
       if (outcome) decision.reason = outcome
-    } else if (answers.length && !this.study)
+    }
+    // Asking about the same coin again in a minute would only use up usage.
+    if (decision.action === 'skip' && answers.length && !this.study)
       this.#reject({
         mint: coin.mint,
         symbol: coin.symbol,
         stage: 'judges',
         check: 'judges',
-        detail: reason,
+        detail: decision.reason,
         benchMinutes: 20,
         at: this.#now(),
       })
@@ -645,7 +729,22 @@ export class Desk {
       store.saveDecision(decision)
       this.#review.judged++
       this.#pending.push(decision)
+      void late?.then((more) => this.#hearSecondOpinion(decision, more))
     }
+  }
+
+  /** The other model answered after the trade was decided. It can still undo it. */
+  #hearSecondOpinion(decision: Decision, answers: JudgeAnswer[]) {
+    if (!answers.length || !this.running || this.control === 'user') return
+    decision.answers.push(...answers)
+    this.#deps.store.saveDecision(decision)
+    const position = this.positions.find((open) => open.decisionId === decision.id)
+    if (!position || manipulationRisk(answers) <= RULES.maxManipulated) return
+    this.#sell(position, {
+      sellFraction: 1,
+      reason: 'agent',
+      detail: `The second check found a risk of manipulation: ${answers[0]!.note}`,
+    })
   }
 
   /** Real quoted costs when there are any, otherwise the assumed ones. */
@@ -656,15 +755,21 @@ export class Desk {
       : { ...this.settings, feePct: roundTripPct / 2, fixedFeeUsd }
   }
   /** Buys with the first suitable strategy. Returns why not, or null once bought. */
-  #tryToBuy(scored: ScoredCandidate, decision: Decision): string | null {
+  #tryToBuy(scored: ScoredCandidate, decision: Decision, isPractice: boolean): string | null {
     const { candidate: coin, signals } = scored
     if (this.#bought.has(coin.mint)) return 'Already bought once, so it is not bought again.'
     const byStrength = signals
       .filter((signal) => signal.enter)
       .toSorted((left, right) => right.strength - left.strength)
       .map((signal) => signal.strategy)
-    const agreed = agreedStrategy(decision.answers)
-    const choices = [...new Set([...(agreed ? [agreed] : []), ...byStrength])]
+    const agreed = chosenStrategy(decision.answers)
+    const finished = Map.groupBy(this.#deps.store.trades(), (trade) => trade.strategy)
+    const mayPractice = (strategy: StrategyId) =>
+      (finished.get(strategy)?.length ?? 0) < RULES.practiceTrades
+    const wanted = [...new Set([...(agreed ? [agreed] : []), ...byStrength])]
+    const choices = isPractice ? wanted.filter(mayPractice) : wanted
+    if (isPractice && wanted.length && !choices.length) return decision.reason
+    const minConfidence = isPractice ? RULES.practiceConfidence : this.settings.minConfidence
     const verdicts = choices.map((strategy) => ({
       strategy,
       verdict: this.#deps.engine.risk({
@@ -673,7 +778,7 @@ export class Desk {
         candidate: coin,
         confidence: decision.confidence!,
         open: this.positions,
-        settings: this.#costsOf('buy', this.#quoted.get(coin.mint)),
+        settings: { ...this.#costsOf('buy', this.#quoted.get(coin.mint)), minConfidence },
       }),
     }))
     const chosen = verdicts.find(({ verdict }) => verdict.ok)
@@ -684,7 +789,7 @@ export class Desk {
     }
     const byRule = byStrength.includes(chosen.strategy)
     const pickedBy = !byRule ? 'agents' : chosen.strategy === agreed ? 'both' : 'rule'
-    this.#buy(chosen.strategy, coin, chosen.verdict.sizeUsd, decision, pickedBy)
+    this.#buy(chosen.strategy, coin, chosen.verdict.sizeUsd, decision, { pickedBy, isPractice })
     return null
   }
 
@@ -700,7 +805,7 @@ export class Desk {
     coin: Candidate,
     sizeUsd: number,
     decision: Decision,
-    pickedBy: PickedBy,
+    { pickedBy, isPractice }: { pickedBy: PickedBy; isPractice: boolean },
   ) {
     const { position: opened, fill } = this.#deps.engine.buy({
       strategy,
@@ -717,6 +822,7 @@ export class Desk {
       ...opened,
       pickedBy,
       entryMcapUsd: coin.mcapUsd,
+      ...(isPractice ? { isPractice } : {}),
       ...(roundTripPct === undefined ? {} : { roundTripPct }),
     }
     decision.action = 'buy'
@@ -724,7 +830,9 @@ export class Desk {
     this.positions.push(position)
     this.#bought.add(coin.mint)
     this.#review.bought++
-    void this.#deps.live?.paperBought(position)
+    const checkedBy = new Set(decision.answers.map(({ provider }) => provider))
+    // Real money is never spent on one model's word.
+    if (!isPractice && checkedBy.size > 1) void this.#deps.live?.paperBought(position)
     this.#deps.store.savePosition(position)
     this.#account(strategy, (account) => ({
       ...account,
@@ -734,7 +842,7 @@ export class Desk {
     this.say(
       'broker',
       'info',
-      `Paper buy ${coin.symbol} for $${position.costUsd.toFixed(2)} (${strategy}). Price impact ${fill.impactPct.toFixed(2)}%.`,
+      `${isPractice ? 'Practice' : 'Paper'} buy ${coin.symbol} for $${position.costUsd.toFixed(2)} (${strategy}). Price impact ${fill.impactPct.toFixed(2)}%.`,
       coin.mint,
     )
   }
@@ -757,6 +865,7 @@ export class Desk {
         ...sale.trade,
         ...(position.pickedBy ? { pickedBy: position.pickedBy } : {}),
         ...(position.entryMcapUsd ? { entryMcapUsd: position.entryMcapUsd } : {}),
+        ...(position.isPractice ? { isPractice: true } : {}),
       })
       this.say(
         'broker',
@@ -821,6 +930,7 @@ export class Desk {
       const mints = new Set(this.positions.map((position) => position.mint))
       if (withPending) {
         for (const decision of this.#pending) mints.add(decision.mint)
+        for (const mint of this.#deps.tryouts?.mints ?? []) mints.add(mint)
         this.#lastPendingPrice = now
       }
       if (mints.size) {
@@ -839,7 +949,10 @@ export class Desk {
           const exit = this.#deps.engine.exit(marked, this.settings, this.#now())
           if (exit) this.#sell(marked, exit)
         }
-        if (withPending) this.#resolve(at)
+        if (withPending) {
+          this.#resolve(at)
+          this.#deps.tryouts?.onPrices(ticks)
+        }
       }
       this.#revalue()
       for (const account of this.accounts) {
@@ -895,7 +1008,13 @@ export class Desk {
       bought: this.#bought,
       benched: this.#deps.store.benched(this.#now()),
     }
-    return rankCoins(coins, this.#searchSettings(), known, this.#now())
+    return rankCoins(
+      coins,
+      this.#searchSettings(),
+      known,
+      this.#now(),
+      this.#feedPlan() ?? undefined,
+    )
   }
 
   snapshot(): Omit<DeskSnapshot, 'signIns' | 'marketFeed' | 'pickResults' | 'terminal' | 'live'> {
@@ -911,6 +1030,7 @@ export class Desk {
       usage: usage.all(this.settings, now),
       agents: this.#deps.judges.activity,
       tuning: this.#tuning,
+      strategyRecord: this.#record(),
       pilotSteps: this.#pilot.steps,
       routing: usage.routing(this.settings, now),
       accounts: this.accounts,

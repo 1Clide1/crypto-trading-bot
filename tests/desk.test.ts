@@ -8,7 +8,7 @@ import { Store } from '../server/store.ts'
 import { UsageTracker, route } from '../server/agents/usage.ts'
 import {
   Judges,
-  agreedStrategy,
+  chosenStrategy,
   combine,
   judgeState,
   parseAnswer,
@@ -189,7 +189,7 @@ describe('desk', () => {
     )
   })
   it('skips and benches when confidence is low', async () => {
-    const { desk, store } = await bought({ answers: [answer('claude', 0.5), answer('grok', 0.55)] })
+    const { desk, store } = await bought({ answers: [answer('claude', 0.35), answer('grok', 0.7)] })
     expect(desk.positions).toHaveLength(0)
     expect(store.decisions()[0]!.action).toBe('skip')
     expect(store.benched(NOON).has('M')).toBe(true)
@@ -378,6 +378,8 @@ describe('desk', () => {
     tune.mockResolvedValue({
       provider: 'claude',
       changes: { minScore: 50 },
+      style: 'any',
+      prefer: [],
       reason: 'Too strict.',
       at: 0,
     })
@@ -387,7 +389,7 @@ describe('desk', () => {
       await desk.scan()
       desk.closeAll('manual', '')
     }
-    expect(tune).toHaveBeenCalledTimes(1)
+    expect(tune).toHaveBeenCalledTimes(2)
     await desk.scan()
     expect(funnel.mock.lastCall![1].minScore).toBe(50)
     expect(desk.settings.minScore).toBe(DEFAULT_SETTINGS.minScore)
@@ -401,14 +403,21 @@ describe('desk', () => {
     const mine = { ...DEFAULT_SETTINGS, minLiquidityUsd: 200_000 }
     tune.mockImplementationOnce(async () => {
       desk.updateSettings(mine)
-      return { provider: 'claude', changes: { minLiquidityUsd: 100_000 }, reason: '', at: 0 }
+      return {
+        provider: 'claude',
+        changes: { minLiquidityUsd: 100_000 },
+        style: 'any',
+        prefer: [],
+        reason: '',
+        at: 0,
+      }
     })
     for (const minute of [1, 2, 3, 4, 20]) {
       market.now = NOON + minute * MIN
       await desk.scan()
       desk.closeAll('manual', '')
     }
-    expect(tune).toHaveBeenCalledTimes(1)
+    expect(tune).toHaveBeenCalledTimes(2)
     expect(desk.snapshot()).toMatchObject({ tuning: null, settings: mine })
   })
   it('starts by itself once a model is signed in, but never undoes a Stop', () => {
@@ -434,22 +443,15 @@ describe('desk', () => {
 })
 
 describe('judges', () => {
-  it('gives each model one vote regardless of seats', () => {
-    const verdict = combine(
-      [answer('claude', 0.9), answer('claude', 0.9), answer('claude', 0.9), answer('grok', 0.5)],
-      [],
-      0.6,
-    )
-    expect(verdict.confidence).toBeCloseTo(0.7)
+  it('lets the lead model decide, on the average of its own agents', () => {
+    const answers = [answer('claude', 0.9), answer('claude', 0.7), answer('grok', 0.1)]
+    expect(combine(answers, [], 0.6)).toMatchObject({ ok: true })
+    expect(combine(answers, [], 0.6).confidence).toBeCloseTo(0.8)
+    expect(combine([answer('grok', 0.7)], [], 0.6).ok).toBe(true)
   })
-  it('never trades when a model it asked did not answer', () => {
-    expect(
-      combine(
-        [answer('claude', 0.9)],
-        [{ provider: 'grok', seat: 'Momentum', error: 'x', latencyMs: 1 }],
-        0.6,
-      ).ok,
-    ).toBe(false)
+  it('never trades when the model that decides did not answer', () => {
+    const failed = { provider: 'claude' as const, seat: 'Momentum', error: 'x', latencyMs: 1 }
+    expect(combine([answer('grok', 0.9)], [failed], 0.6).ok).toBe(false)
     expect(combine([], [], 0.6).ok).toBe(false)
   })
   it('lets either model block a manipulated coin', () => {
@@ -457,40 +459,90 @@ describe('judges', () => {
       combine([answer('claude', 0.9), answer('grok', 0.9, { pManipulated: 0.8 })], [], 0.6).ok,
     ).toBe(false)
   })
-  it('calls in more agents only when the first two leave the call open', async () => {
-    const run = async (claude: number, grok: number) => {
-      const usage = new UsageTracker(new Store(':memory:'))
-      usage.setConfigured('claude', true)
-      usage.setConfigured('grok', true)
-      const say = (odds: number) => async () => ({
-        value: {
-          p_up_first: odds,
-          p_move_already_spent: 0.1,
-          p_manipulated: 0.1,
-          best_strategy: 'scalp',
-          note: '',
-        },
-        model: 'm',
-        tokens: 5,
-      })
-      return (
-        await new Judges(usage, { claude: say(claude), grok: say(grok) }).judge(
-          coin,
-          DEFAULT_SETTINGS,
-        )
-      ).answers.length
-    }
-    expect(await run(0.85, 0.8)).toBe(2)
-    expect(await run(0.2, 0.25)).toBe(2)
-    expect(await run(0.9, 0.5)).toBe(6)
-    expect(await run(0.62, 0.6)).toBe(6)
+  const judged = async (
+    claude: number,
+    grok: { odds?: number; manipulated?: number; afterMs?: number } = {},
+  ) => {
+    const usage = new UsageTracker(new Store(':memory:'))
+    usage.setConfigured('claude', true)
+    usage.setConfigured('grok', true)
+    const say =
+      (odds: number, manipulated = 0.1, afterMs = 0) =>
+      async () => {
+        await new Promise((resolve) => setTimeout(resolve, afterMs))
+        return {
+          value: {
+            p_up_first: odds,
+            p_move_already_spent: 0.1,
+            p_manipulated: manipulated,
+            best_strategy: 'scalp',
+            note: '',
+          },
+          model: 'm',
+          tokens: 5,
+        }
+      }
+    const { odds = 0.5, manipulated, afterMs } = grok
+    const ask = { claude: say(claude), grok: say(odds, manipulated, afterMs) }
+    return new Judges(usage, ask).judge(coin, DEFAULT_SETTINGS)
+  }
+  it('calls in more of the lead’s agents only when the call is close', async () => {
+    const seats = async (odds: number) =>
+      (await judged(odds)).answers.map(({ provider, seat }) => `${provider} ${seat}`)
+    expect(await seats(0.85)).toEqual(['claude Momentum', 'grok Safety'])
+    expect(await seats(0.62)).toEqual([
+      'claude Momentum',
+      'claude Skeptic',
+      'claude Safety',
+      'grok Safety',
+    ])
   })
-  it('needs both models to agree on a strategy', () => {
+  it('does not wait for the second model once the lead has turned a coin down', async () => {
+    const { answers, late } = await judged(0.1, { afterMs: 50 })
+    expect(answers.map(({ provider }) => provider)).toEqual(['claude'])
+    expect((await late)!.map(({ provider }) => provider)).toEqual(['grok'])
+  })
+  it('goes ahead without the second model when it takes too long, and hears it later', async () => {
+    vi.useFakeTimers()
+    const judging = judged(0.9, { afterMs: 20_000, manipulated: 0.9 })
+    await vi.advanceTimersByTimeAsync(8_000)
+    const { answers, late } = await judging
+    expect(answers).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(12_000)
+    expect((await late)![0]!.pManipulated).toBe(0.9)
+    vi.useRealTimers()
+  })
+  it('has the second model look after the feed, and the lead step in when it is stuck', async () => {
+    const usage = new UsageTracker(new Store(':memory:'))
+    usage.setConfigured('claude', true)
+    usage.setConfigured('grok', true)
+    const plan = {
+      value: { look_for: 'pullback', prefer: [], reason: 'Dips.' },
+      model: 'm',
+      tokens: 1,
+    }
+    const claude = vi.fn(async () => plan)
+    const grok = vi.fn(async () => plan)
+    const judges = new Judges(usage, { claude, grok })
+    const review = { scans: 1, coinsChecked: 1, passedFilters: 0, judged: 0, bought: 0 }
+    const tune = () =>
+      judges.tune(
+        DEFAULT_SETTINGS,
+        DEFAULT_SETTINGS,
+        { ...review, turnedDownBy: {} },
+        { plan: null, record: [], readyNow: {}, risingLastHourPct: null },
+      )
+    expect(await tune()).toMatchObject({ provider: 'grok', style: 'pullback' })
+    expect(claude).not.toHaveBeenCalled()
+    grok.mockRejectedValue(new Error('no answer within 30s'))
+    expect(await tune()).toMatchObject({ provider: 'claude', style: 'pullback' })
+  })
+  it('trades the strategy the lead names', () => {
     const pick = (provider: ProviderId, bestStrategy: JudgeAnswer['bestStrategy']) =>
       answer(provider, 0.7, { bestStrategy })
-    expect(agreedStrategy([pick('claude', 'scalp'), pick('grok', 'scalp')])).toBe('scalp')
-    expect(agreedStrategy([pick('claude', 'scalp'), pick('grok', 'runner')])).toBeNull()
-    expect(agreedStrategy([pick('claude', 'none')])).toBeNull()
+    expect(chosenStrategy([pick('claude', 'scalp'), pick('grok', 'runner')])).toBe('scalp')
+    expect(chosenStrategy([pick('claude', 'none'), pick('grok', 'runner')])).toBeNull()
+    expect(chosenStrategy([pick('grok', 'runner')])).toBe('runner')
   })
   it('rejects malformed answers', () => {
     expect(() =>

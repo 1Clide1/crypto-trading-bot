@@ -1,6 +1,7 @@
 import { mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import type { SDKAgent } from '@cursor/sdk'
 import type { Ask, Reply } from './judges.ts'
 import type { UsageTracker } from './usage.ts'
 
@@ -50,20 +51,55 @@ function fastParams(model: string) {
   return parameters
 }
 
-export async function askGrok(request: Ask, usage: UsageTracker): Promise<Reply> {
-  const { Agent, RateLimitError } = await sdk()
+interface Chat {
+  agent: SDKAgent
+  asked: number
+  usedAt: number
+}
+/** Follow-up questions take about half as long as the first, but each one also gets longer. */
+const QUESTIONS_PER_CHAT = 5
+const CHAT_IDLE_MS = 10 * 60_000
+const waiting = new Map<string, Chat[]>()
+
+const close = ({ agent }: Chat) => agent[Symbol.asyncDispose]().catch(() => {})
+
+async function takeChat(key: string, model: string): Promise<Chat> {
+  const chat = waiting.get(key)?.pop()
+  if (chat && Date.now() - chat.usedAt < CHAT_IDLE_MS) return chat
+  if (chat) void close(chat)
+  const { Agent } = await sdk()
   const cwd = join(tmpdir(), 'trading-desk-grok')
   await mkdir(cwd, { recursive: true })
   const agent = await Agent.create({
-    model: { id: request.model, params: await fastParams(request.model) },
+    model: { id: model, params: await fastParams(model) },
     tools: [],
     local: { cwd },
   })
+  return { agent, asked: 0, usedAt: Date.now() }
+}
+function returnChat(key: string, chat: Chat) {
+  chat.asked++
+  chat.usedAt = Date.now()
+  if (chat.asked >= QUESTIONS_PER_CHAT) return void close(chat)
+  waiting.set(key, [...(waiting.get(key) ?? []), chat])
+}
+export function closeGrok() {
+  for (const chats of waiting.values()) for (const chat of chats) void close(chat)
+  waiting.clear()
+}
+
+export async function askGrok(request: Ask, usage: UsageTracker): Promise<Reply> {
+  const { RateLimitError } = await sdk()
+  const key = `${request.model}\n${request.system}`
+  const chat = await takeChat(key, request.model)
   const timeout = new AbortController()
   try {
-    const run = await agent.send(`${request.system}\n\n${request.prompt}`, {
-      outputSchema: request.schema,
-    })
+    const run = await chat.agent.send(
+      chat.asked
+        ? `A separate question. Answer it only from its own data.\n${request.prompt}`
+        : `${request.system}\n\n${request.prompt}`,
+      { outputSchema: request.schema },
+    )
     const late = new Promise<never>((_, no) => {
       const timer = setTimeout(() => {
         void run.cancel().catch(() => {})
@@ -74,12 +110,15 @@ export async function askGrok(request: Ask, usage: UsageTracker): Promise<Reply>
     const result = await Promise.race([run.wait(), late])
     if (result.structuredOutput === undefined)
       throw new Error(result.error?.message ?? `run ended as ${result.status} without an answer`)
+    returnChat(key, chat)
     return {
       value: result.structuredOutput,
       model: result.model?.id ?? request.model,
       tokens: result.usage?.totalTokens ?? 0,
     }
   } catch (error) {
+    // What went wrong may be the conversation itself, so it is not used again.
+    void close(chat)
     if (error instanceof RateLimitError) {
       const reset = error.rateLimit?.reset
       usage.reportBlocked(
@@ -93,6 +132,5 @@ export async function askGrok(request: Ask, usage: UsageTracker): Promise<Reply>
     throw error
   } finally {
     timeout.abort()
-    await agent[Symbol.asyncDispose]()
   }
 }

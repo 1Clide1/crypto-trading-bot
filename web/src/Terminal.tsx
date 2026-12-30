@@ -1,9 +1,11 @@
 import { CandlestickSeries, createChart } from 'lightweight-charts'
 import type { IChartApi, ISeriesApi, UTCTimestamp } from 'lightweight-charts'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { Bar, DeskSnapshot, FeedCoin, PickGroup, TerminalCoin } from '../../shared/types.ts'
+import { describePlan } from '../../shared/playbook.ts'
+import type { Bar, DeskSnapshot, FeedCoin, TerminalCoin } from '../../shared/types.ts'
 import {
   Button,
+  MODEL,
   Problem,
   STRATEGY,
   big,
@@ -115,9 +117,7 @@ function Row({ coin, act }: { coin: FeedCoin; act: Act }) {
   )
 }
 
-const GROUP: Record<PickGroup, string> = { ready: 'Ready', top: 'Top 10', rest: 'The rest' }
-
-/** Paper profit so far, and whether the order of the feed is any good. */
+/** Paper profit so far, and what each strategy makes on every coin it wants, bought or not. */
 function Profit({ desk }: { desk: DeskSnapshot }) {
   const profit = desk.accounts.reduce(
     (total, account) => total + account.equityUsd - account.startUsd,
@@ -129,15 +129,15 @@ function Profit({ desk }: { desk: DeskSnapshot }) {
         <dt className="text-[13px] text-soft">Paper profit</dt>
         <dd className={`text-lg leading-tight font-semibold ${tone(profit)}`}>{signed(profit)}</dd>
       </div>
-      {desk.pickResults.map(({ group, known, avgPct, pending }) => (
-        <div key={group}>
-          <dt className="text-[13px] text-soft">{GROUP[group]}, 1 hour later</dt>
+      {desk.strategyRecord.map(({ strategy, measured, avgPct, following }) => (
+        <div key={strategy}>
+          <dt className="text-[13px] text-soft">{STRATEGY[strategy]} per coin</dt>
           <dd className="leading-tight">
             <b className={`text-lg ${tone(avgPct ?? 0)}`}>
               {avgPct === null ? 'not yet' : pct(avgPct)}
             </b>{' '}
             <span className="text-[13px] text-soft">
-              {avgPct === null ? `${pending} being timed` : `${known} coins`}
+              {avgPct === null ? `${following} being followed` : `${measured} measured`}
             </span>
           </dd>
         </div>
@@ -308,9 +308,11 @@ export function Terminal({ desk, theme }: { desk: DeskSnapshot; theme: string })
         )}
         {page === 'feed' && (
           <p className="min-w-0">
-            <b>Best first.</b>{' '}
+            <b>Looking for {desk.tuning ? describePlan(desk.tuning) : 'any strategy'}.</b>{' '}
             <span className="text-soft">
-              Coins a strategy wants to buy now, then the best of the rest.
+              {desk.tuning
+                ? `${MODEL[desk.tuning.provider]}: ${desk.tuning.reason}`
+                : 'The agents change this when the results favour something else.'}
             </span>
           </p>
         )}

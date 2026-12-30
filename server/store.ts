@@ -10,6 +10,7 @@ import type {
   Position,
   Settings,
   Trade,
+  Tryout,
 } from '../shared/types.ts'
 
 export interface UsageCall {
@@ -94,6 +95,12 @@ export class Store {
   savePick(pick: FeedPick) {
     this.#put('pick', `${pick.group}:${pick.mint}:${pick.at}`, pick.at, pick)
   }
+  tryouts() {
+    return this.#list<Tryout>('tryout')
+  }
+  saveTryout(tryout: Tryout) {
+    this.#put('tryout', tryout.id, tryout.at, tryout)
+  }
   bench(mint: string, until: number) {
     this.#db.prepare('INSERT OR REPLACE INTO bench VALUES (?,?)').run(mint, until)
   }
@@ -122,7 +129,7 @@ export class Store {
   /** Clears paper results so a new experiment starts clean. Settings and usage history stay. */
   resetPaper() {
     this.#db.exec(
-      "DELETE FROM docs WHERE kind IN ('account','position','trade','decision','equity','pick'); DELETE FROM bench;",
+      "DELETE FROM docs WHERE kind IN ('account','position','trade','decision','equity','pick','tryout'); DELETE FROM bench;",
     )
   }
   close() {

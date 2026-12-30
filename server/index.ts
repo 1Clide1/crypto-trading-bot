@@ -6,14 +6,17 @@ import { json as readJson } from 'node:stream/consumers'
 import { z } from 'zod'
 import { DEFAULT_SETTINGS } from '../shared/types.ts'
 import type { Settings } from '../shared/types.ts'
+import { notProven } from './engine/analytics.ts'
 import { engine } from './engine/index.ts'
 import { Store } from './store.ts'
 import { UsageTracker } from './agents/usage.ts'
 import { Judges } from './agents/judges.ts'
 import { closeClaude } from './agents/claude.ts'
+import { closeGrok } from './agents/grok.ts'
 import { SignIns } from './agents/signIn.ts'
-import { fetchCoins, latestCoins, minuteBars, screenPrices } from './coinFeed.ts'
+import { fetchCoins, latestCoins, minuteBars, screenCoins, screenPrices } from './coinFeed.ts'
 import { PickRecord } from './pickRecord.ts'
+import { Tryouts } from './tryouts.ts'
 import { Terminal } from './terminal.ts'
 import { LiveMarketFeed } from './marketFeed.ts'
 import { LiveBroker } from './live/broker.ts'
@@ -24,7 +27,8 @@ import { Desk } from './desk.ts'
 
 /** A scan buys, so it needs newer figures than the screen, whose prices are updated separately. */
 const SCAN_AGE_MS = 15_000
-const SCREEN_AGE_MS = 75_000
+/** Open trades need the same source for their own prices, so lists then load less often. */
+const SCREEN_AGE_MS = { quiet: 25_000, trading: 75_000 }
 const PORT = Number(process.env['PORT'] ?? 4321)
 const ORIGINS = new Set([`http://localhost:${PORT}`, `http://127.0.0.1:${PORT}`])
 const HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`])
@@ -53,10 +57,13 @@ const live = new LiveBroker({
   store,
   openPaperIds: () => desk.positions.map((position) => position.id),
   announce: (good, text) => desk.say('broker', good ? 'good' : 'bad', text),
+  notProven: (strategy) => notProven(desk.analytics().readiness, strategy),
   onChange: changed,
 })
+const tryouts: Tryouts = new Tryouts({ engine, store, settings: () => desk.settings })
 const desk: Desk = new Desk({
   live,
+  tryouts,
   costPct: roundTripCostPct,
   terminal,
   engine: { ...engine, fetchUniverse: () => latestCoins(SCAN_AGE_MS) },
@@ -83,10 +90,13 @@ const picks = new PickRecord({
   },
 })
 const marketFeed: LiveMarketFeed = new LiveMarketFeed({
-  coins: () => latestCoins(SCREEN_AGE_MS),
+  coins: () => screenCoins(SCREEN_AGE_MS[desk.positions.length ? 'trading' : 'quiet']),
   prices: screenPrices,
   rank: (coins) => desk.rank(coins),
-  onRanked: (ranked) => picks.note(ranked),
+  onRanked: (ranked) => {
+    picks.note(ranked)
+    desk.onFeed(ranked)
+  },
   isNeeded: () => clients.size > 0 || desk.running,
   onChange: changed,
 })
@@ -125,6 +135,7 @@ const settingsSchema: z.ZodType<Settings> = z
   .object({
     autoStart: z.boolean(),
     agentTuning: z.boolean(),
+    practiceBuys: z.boolean(),
     agentPilot: z.boolean(),
     pilotSeconds: num(10, 300),
     bankPerStrategyUsd: num(20, 1_000_000),
@@ -335,6 +346,7 @@ async function shutdown() {
   live.disable()
   await Promise.race([live.settle(), new Promise((resolve) => setTimeout(resolve, 90_000))])
   closeClaude()
+  closeGrok()
   signIns.stop()
   marketFeed.stop()
   await vite?.close()

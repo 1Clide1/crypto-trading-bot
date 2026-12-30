@@ -192,6 +192,7 @@ function download(trades: Trade[]) {
     'mint',
     'strategy',
     'pickedBy',
+    'isPractice',
     'exitReason',
     'costUsd',
     'proceedsUsd',
@@ -200,7 +201,7 @@ function download(trades: Trade[]) {
     'feesUsd',
     'confidence',
   ] as const
-  const cell = (value: string | number | null | undefined) => {
+  const cell = (value: string | number | boolean | null | undefined) => {
     const text = String(value ?? '')
     // A leading = + - @ would run as a formula in a spreadsheet.
     return `"${(typeof value === 'string' && /^[=+\-@]/.test(text) ? `'${text}` : text).replaceAll('"', '""')}"`
@@ -306,6 +307,42 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
               stats.confidenceProfitablePct === null
                 ? 'needs 20 trades'
                 : share(stats.confidenceProfitablePct),
+            ],
+          }))}
+        />
+      </Section>
+      <Section
+        title="What each strategy makes on every coin it wants"
+        note="Each coin a strategy wants is followed with its real stop, targets and costs, bought or not. The agents use this to decide what the feed looks for and how likely a coin is to rise. Under 20 coins, a difference is mostly luck."
+      >
+        <Table
+          head={[
+            'Strategy',
+            'Coins',
+            'Made money',
+            'Average',
+            'Gained 10% first',
+            'Being followed',
+            'No price',
+          ]}
+          rows={desk.strategyRecord.map((record) => ({
+            key: record.strategy,
+            cells: [
+              STRATEGY[record.strategy],
+              record.measured,
+              record.wonPct === null ? 'none yet' : share(record.wonPct),
+              record.avgPct === null ? (
+                'none yet'
+              ) : (
+                <span key="average" className={tone(record.avgPct)}>
+                  {pct(record.avgPct, 2)}
+                </span>
+              ),
+              record.gainedFirstPct === null
+                ? 'none yet'
+                : `${share(record.gainedFirstPct)} of ${record.graded}`,
+              record.following,
+              record.missed,
             ],
           }))}
         />
@@ -453,7 +490,7 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
                 key: trade.id,
                 cells: [
                   trade.symbol,
-                  STRATEGY[trade.strategy],
+                  `${STRATEGY[trade.strategy]}${trade.isPractice ? ', practice' : ''}`,
                   EXIT[trade.exitReason],
                   `${Math.max(1, Math.round((trade.closedAt - trade.openedAt) / 60_000))}m`,
                   <span key="net" className={tone(trade.pnlUsd)}>

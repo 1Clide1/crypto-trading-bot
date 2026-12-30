@@ -11,11 +11,19 @@ const SHARED_INTERVAL_MS = 4_000
 const WATCHING_MS = 10_000
 /** DexScreener serves saved answers for up to 30 s, so its prices are dated accordingly. */
 const DEXSCREENER_AGE_MS = 30_000
-const watch = { lastAskedAt: 0 }
-export const isWatchingPrices = () => Date.now() - watch.lastAskedAt < WATCHING_MS
+const watch = { lastAskedAt: 0, everyMs: Infinity }
+/** True while an open trade has its price checked every few seconds. */
+export const isWatchingPrices = () =>
+  watch.everyMs < WATCHING_MS / 2 && Date.now() - watch.lastAskedAt < WATCHING_MS
 
 const DEXSCREENER_INTERVAL_MS = 200
-const LISTS = ['toptrending/5m', 'toptrending/1h', 'toptraded/5m', 'toptraded/1h'] as const
+const LISTS = [
+  'toptrending/5m',
+  'toptrending/1h',
+  'toptraded/5m',
+  'toptraded/1h',
+  'toporganicscore/5m',
+] as const
 const LIST_LIMIT = 100
 
 export async function fetchUniverse(signal?: AbortSignal): Promise<Candidate[]> {
@@ -94,7 +102,8 @@ async function fetchDelayedPrices(mints: string[], signal?: AbortSignal): Promis
 export async function fetchPrices(mints: string[], signal?: AbortSignal): Promise<PriceTick[]> {
   const unique = [...new Set(mints.filter(Boolean))]
   if (!unique.length) return []
-  watch.lastAskedAt = Date.now()
+  const now = Date.now()
+  Object.assign(watch, { everyMs: now - watch.lastAskedAt, lastAskedAt: now })
   const live = await fetchJupiterPrices(unique, signal)
   const found = new Set(live.map((tick) => tick.mint))
   return [

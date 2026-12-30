@@ -1,20 +1,54 @@
-import type { Candidate, RankedCoin, ScoredCandidate, Settings } from '../../shared/types.ts'
+import { TRAITS } from '../../shared/playbook.ts'
+import type {
+  Candidate,
+  FeedPlan,
+  RankedCoin,
+  Score,
+  ScoredCandidate,
+  Settings,
+} from '../../shared/types.ts'
 import { funnel, preEnrichFacts } from './funnel.ts'
 import { scoreCandidate } from './score.ts'
 import { signalsFor, strategyById } from './strategies.ts'
 
-const strongest = ({ signals }: Pick<ScoredCandidate, 'signals'>) =>
-  signals
+const NO_PLAN: FeedPlan = { style: 'any', prefer: [] }
+/** How much more a trait counts when the agents ask for it. */
+const PREFERRED_WEIGHT = 3
+
+/** The quality score with the traits the agents asked for counting extra. Only for the order. */
+function qualityFor({ total, parts }: Score, { prefer }: FeedPlan): number {
+  const preferred = new Set(prefer.flatMap((trait) => TRAITS[trait].parts))
+  if (!preferred.size || !parts.length) return total
+  const weighted = (field: 'points' | 'max') =>
+    parts.reduce(
+      (sum, part) => sum + part[field] * (preferred.has(part.key) ? PREFERRED_WEIGHT : 1),
+      0,
+    )
+  return (weighted('points') / weighted('max')) * 100
+}
+
+/** The signal of the strategy the agents look for, otherwise the strongest one. */
+function bestSignal({ signals }: Pick<ScoredCandidate, 'signals'>, { style }: FeedPlan) {
+  const wanting = signals
     .filter((signal) => signal.enter)
-    .toSorted((left, right) => right.strength - left.strength)[0]
+    .toSorted((left, right) => right.strength - left.strength)
+  return wanting.find((signal) => signal.strategy === style) ?? wanting[0]
+}
 
 /**
  * 0 to 100. A coin a strategy wants to buy now starts at 50, plus up to 30 for its quality and
  * up to 20 for how strong the signal is. Any other coin gets half its quality, so at most 50.
+ * While the agents look for one strategy, coins only the others want get at most 50 too.
  */
-export function priorityOf(scored: Pick<ScoredCandidate, 'score' | 'signals'>): number {
-  const signal = strongest(scored)
-  return signal ? 50 + scored.score.total * 0.3 + signal.strength * 20 : scored.score.total * 0.5
+export function priorityOf(
+  scored: Pick<ScoredCandidate, 'score' | 'signals'>,
+  plan: FeedPlan = NO_PLAN,
+): number {
+  const quality = qualityFor(scored.score, plan)
+  const signal = bestSignal(scored, plan)
+  if (!signal) return quality * 0.5
+  const earned = quality * 0.3 + signal.strength * 20
+  return plan.style === 'any' || plan.style === signal.strategy ? 50 + earned : earned
 }
 
 export interface Known {
@@ -32,6 +66,7 @@ export function rankCoins(
   settings: Settings,
   { held, bought, benched }: Known,
   now: number,
+  plan: FeedPlan = NO_PLAN,
 ): RankedCoin[] {
   return coins
     .flatMap((coin): RankedCoin[] => {
@@ -41,22 +76,24 @@ export function rankCoins(
       if (!survivors.length && check !== 'no-entry' && check !== 'min-score') return []
       const scored = { score: scoreCandidate(coin, settings), signals: signalsFor(coin) }
       const quality = scored.score.total
-      const signal = strongest(scored)
-      const isWanted = survivors.length > 0 && signal !== undefined
+      const signal = survivors.length ? bestSignal(scored, plan) : undefined
+      const wantedBy = signal
+        ? scored.signals.filter(({ enter }) => enter).map(({ strategy }) => strategy)
+        : []
       const last = (why: string): RankedCoin[] => [
-        { coin, status: 'done', isWanted, priority: quality * 0.1, why },
+        { coin, status: 'done', wantedBy, priority: quality * 0.1, why },
       ]
       if (held.has(coin.mint)) return last('In an open paper trade')
       if (bought.has(coin.mint)) return last('Already traded once')
-      if (isWanted)
+      if (signal)
         return benched.has(coin.mint)
           ? last('Recently turned down')
           : [
               {
                 coin,
                 status: 'ready',
-                isWanted,
-                priority: priorityOf(scored),
+                wantedBy,
+                priority: priorityOf(scored, plan),
                 why: `${strategyById(signal.strategy).name}: ${signal.reason}`,
               },
             ]
@@ -64,8 +101,8 @@ export function rankCoins(
         {
           coin,
           status: 'waiting',
-          isWanted,
-          priority: quality * 0.5,
+          wantedBy,
+          priority: qualityFor(scored.score, plan) * 0.5,
           why:
             check === 'min-score'
               ? `Quality ${Math.round(quality)}, needs ${settings.minScore}`

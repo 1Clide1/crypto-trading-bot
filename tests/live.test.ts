@@ -19,6 +19,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { CONFIRMATION, LiveBroker, TEST_CONFIRMATION } from '../server/live/broker.ts'
+import { notProven } from '../server/engine/analytics.ts'
 import { SOL } from '../server/live/jupiter.ts'
 import type { SwapService } from '../server/live/jupiter.ts'
 import { savedKey } from '../server/live/savedKey.ts'
@@ -74,6 +75,7 @@ async function setup(store = new Store(':memory:')) {
     tokens: async (mint) => owned.get(mint) ?? 0n,
   }
   const clock = { now: 1_000_000 }
+  const locked = { why: null as string | null }
   const announce = vi.fn()
   const openPaper = new Set(['A', 'B', 'C', 'D', 'E', 'again'])
   const live = new LiveBroker({
@@ -81,12 +83,13 @@ async function setup(store = new Store(':memory:')) {
     service,
     openPaperIds: () => [...openPaper],
     announce,
+    notProven: () => locked.why,
     onChange: vi.fn(),
     now: () => clock.now,
     settleMs: 0,
   })
   await live.connect(wallet)
-  return { market, owned, service, live, store, announce, clock, wallet, openPaper }
+  return { market, owned, service, live, store, announce, clock, wallet, openPaper, locked }
 }
 /** The app after a crash or restart, with the same saved records. */
 const restarted = (store: Store, service: SwapService, openPaper: string[], now = Date.now()) =>
@@ -95,6 +98,7 @@ const restarted = (store: Store, service: SwapService, openPaper: string[], now 
     service,
     openPaperIds: () => openPaper,
     announce: vi.fn(),
+    notProven: () => null,
     onChange: vi.fn(),
     now: () => now,
     settleMs: 0,
@@ -106,6 +110,22 @@ async function on() {
 }
 
 describe('real money', () => {
+  it('stays locked until paper trading has proven the strategy, whatever is typed', async () => {
+    const { live, locked } = await setup()
+    locked.why = 'Locked until paper trading is proven profitable'
+    expect(() => live.enable(LIMITS, CONFIRMATION)).toThrow(/Locked/)
+    expect(live.state.enabled).toBe(false)
+  })
+  it('unlocks only the strategy that passed every check', () => {
+    const readiness = (passed: boolean) => ({
+      strategy: 'pullback' as const,
+      ready: passed,
+      checks: [{ key: 'trades', label: '', passed, detail: '' }],
+    })
+    expect(notProven(readiness(false), 'pullback')).toMatch(/0 of 1 checks/)
+    expect(notProven(readiness(true), 'runner')).toMatch(/Only the pullback/)
+    expect(notProven(readiness(true), 'pullback')).toBeNull()
+  })
   it('does nothing until the user turns it on with the exact words', async () => {
     const { live, service } = await setup()
     await live.paperBought(paper('A'))

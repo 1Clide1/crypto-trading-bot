@@ -7,6 +7,7 @@ import type {
   Settings as Values,
   SignIn,
 } from '../../shared/types.ts'
+import { describePlan, playbook } from '../../shared/playbook.ts'
 import { Analytics } from './Analytics.tsx'
 import { RealMoney } from './RealMoney.tsx'
 import { Button, MODEL, Problem, STRATEGY, post, useAction } from './lib.tsx'
@@ -244,9 +245,9 @@ function Models({ desk }: { desk: DeskSnapshot }) {
           onPick={(agentsPerProvider) => save({ agentsPerProvider })}
         />
         <p className="mt-2 max-w-prose text-soft">
-          Automatic starts with one Claude and one Grok per coin, up to three coins at once. Four
-          more agents join a coin only when the two disagree or the call is close, so at most 18 run
-          at the same time. Always using more tends to repeat one opinion and multiply usage.
+          Automatic starts with one Claude and one Grok per coin, up to three coins at once. Two
+          more Claude agents join a coin only when the call is close, so at most 12 run at the same
+          time. Always using more tends to repeat one opinion and multiply usage.
         </p>
         {tight.map((usage) => (
           <p key={usage.provider} className="mt-1">
@@ -298,7 +299,8 @@ function AgentPilot({ desk }: { desk: DeskSnapshot }) {
         Let the agents work the screen
       </label>
       <p className="max-w-prose text-soft">
-        They switch tabs, scroll, open coins, and ask to buy or sell with paper money.
+        They choose what the feed puts first, scroll, open coins, and ask to buy or sell with paper
+        money.
       </p>
       {desk.pilotSteps.length > 0 && (
         <ol className="mt-3 max-h-64 space-y-1 overflow-y-auto rounded-2xl bg-well p-4 text-[13px]">
@@ -314,6 +316,44 @@ function AgentPilot({ desk }: { desk: DeskSnapshot }) {
       )}
       <Problem>{error}</Problem>
     </section>
+  )
+}
+
+function Playbook({ desk }: { desk: DeskSnapshot }) {
+  const { error, busy, run } = useAction()
+  return (
+    <div className="space-y-6">
+      <p className="max-w-prose text-soft">
+        The agents get these rules with every decision. The code enforces the limits, so an agent
+        cannot break them. The numbers follow your settings.
+      </p>
+      {playbook(desk.settings).map(({ title, rules }) => (
+        <section key={title}>
+          <h3 className="text-lg font-semibold">{title}</h3>
+          <ul className="mt-1 max-w-prose list-disc space-y-1.5 pl-5">
+            {rules.map((rule) => (
+              <li key={rule}>{rule}</li>
+            ))}
+          </ul>
+        </section>
+      ))}
+      <section>
+        <label className="flex min-h-10 cursor-pointer items-center gap-3 font-medium">
+          <input
+            id="practice-buys"
+            type="checkbox"
+            className="size-5 accent-violet"
+            checked={desk.settings.practiceBuys}
+            disabled={busy}
+            onChange={(event) =>
+              void run(() => post('settings', { practiceBuys: event.target.checked }))
+            }
+          />
+          Allow practice trades
+        </label>
+        <Problem>{error}</Problem>
+      </section>
+    </div>
   )
 }
 
@@ -334,18 +374,22 @@ function AgentTuning({ desk }: { desk: DeskSnapshot }) {
             void run(() => post('settings', { agentTuning: event.target.checked }))
           }
         />
-        Let the agents adjust the search filters
+        Let the agents change the feed and its filters
       </label>
       <p className="max-w-prose text-soft">
-        They review the filters every 15 minutes. They can be stricter than you about safety, never
-        looser, and cannot change stops, trade sizes, loss limits or confidence.
+        They choose which strategy and traits come first, and review it every 10 minutes. They can
+        be stricter than you about safety, never looser, and cannot change stops, trade sizes, loss
+        limits or confidence.
       </p>
-      {changes.length > 0 && tuning && (
+      {tuning && (
         <div className="mt-3 rounded-2xl bg-well p-4">
           <p>
             <b>{MODEL[tuning.provider]}:</b> {tuning.reason}
           </p>
           <ul className="mt-2">
+            <li>
+              Looking for <b>{describePlan(tuning)}</b>
+            </li>
             {changes.map(([key, value]) => (
               <li key={key}>
                 {FILTER_NAMES[key]}: {settings[key].toLocaleString()} →{' '}
@@ -358,7 +402,7 @@ function AgentTuning({ desk }: { desk: DeskSnapshot }) {
             disabled={busy}
             onClick={() => void run(() => post('desk/reset-tuning'))}
           >
-            Go back to my filters
+            Go back to my settings
           </Button>
         </div>
       )}
@@ -417,7 +461,7 @@ function Trading({ desk }: { desk: DeskSnapshot }) {
   )
 }
 
-const TABS = ['Analytics', 'Trading', 'Agents and usage', 'Real money'] as const
+const TABS = ['Analytics', 'Playbook', 'Trading', 'Agents and usage', 'Real money'] as const
 export type Tab = (typeof TABS)[number]
 
 export function Settings(props: {
@@ -431,6 +475,7 @@ export function Settings(props: {
   useEffect(() => ref.current?.showModal(), [])
   const body: Record<Tab, ReactNode> = {
     Analytics: <Analytics desk={props.desk} theme={props.theme} />,
+    Playbook: <Playbook desk={props.desk} />,
     Trading: <Trading desk={props.desk} />,
     'Agents and usage': <Models desk={props.desk} />,
     'Real money': <RealMoney desk={props.desk} />,

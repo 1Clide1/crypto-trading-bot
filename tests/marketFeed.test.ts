@@ -16,7 +16,13 @@ const setup = (isNeeded = true) => {
     coins,
     prices,
     rank: (found) =>
-      found.map((coin) => ({ coin, status: 'ready', isWanted: true, priority: 80, why: 'Dip' })),
+      found.map((coin) => ({
+        coin,
+        status: 'ready',
+        wantedBy: ['scalp'],
+        priority: 80,
+        why: 'Dip',
+      })),
     onRanked,
     isNeeded: () => isNeeded,
     onChange: vi.fn(),

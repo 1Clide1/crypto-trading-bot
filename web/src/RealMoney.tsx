@@ -113,6 +113,31 @@ function SwitchOn({ desk }: { desk: DeskSnapshot }) {
   }, [])
   const stats = report?.strategies.find((entry) => entry.strategy === strategy)
   const sure = stats?.confidenceProfitablePct ?? null
+  if (!report?.readiness.ready) {
+    const checks = report?.readiness.checks ?? []
+    return (
+      <section className="max-w-2xl">
+        <h3 className="text-lg font-semibold">Real money is locked</h3>
+        <p className="mt-1">
+          It unlocks once paper trading has proven that a strategy makes money.{' '}
+          {checks.length > 0 &&
+            `${checks.filter((check) => check.passed).length} of ${checks.length} checks passed.`}
+        </p>
+        <ul className="mt-3">
+          {checks.map((check) => (
+            <li key={check.key} className="flex gap-3 border-t border-line py-1.5">
+              <b className={`w-14 shrink-0 ${check.passed ? 'text-up' : 'text-soft'}`}>
+                {check.passed ? 'Pass' : 'Not yet'}
+              </b>
+              <span>
+                {check.label} <span className="text-soft">{check.detail}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      </section>
+    )
+  }
   return (
     <form
       className="max-w-2xl"

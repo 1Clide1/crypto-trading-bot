@@ -341,6 +341,14 @@ function readinessFor(
   }
 }
 
+/** Why real money stays locked for a strategy, or null once its paper results have earned it. */
+export function notProven({ ready, strategy, checks }: Readiness, wanted: StrategyId) {
+  if (ready && strategy === wanted) return null
+  if (ready) return `Only the ${strategy} strategy has passed every check so far.`
+  const passed = checks.filter((check) => check.passed).length
+  return `Locked until paper trading is proven profitable: ${passed} of ${checks.length} checks passed.`
+}
+
 export function analytics(left: {
   trades: Trade[]
   decisions: Decision[]
@@ -362,14 +370,16 @@ export function analytics(left: {
     .sort((left, right) => right.score - left.score)
   const best = ranked[0]?.id ?? null
 
-  const bestStats = best ? (strategies.find((stats) => stats.strategy === best) ?? null) : null
+  // Real money never copies practice trades, so they do not count towards being ready for it.
+  const tested = left.trades.filter((trade) => !trade.isPractice)
+  const testedStats = best ? strategyStats(best, tested, left.equity, left.settings) : null
   return {
     generatedAt: left.now,
     strategies,
     best,
     judges,
     equity: left.equity,
-    readiness: readinessFor(bestStats, left.trades, judges),
+    readiness: readinessFor(testedStats, tested, judges),
     capBands: capBandsFromTrades(left.trades),
   }
 }

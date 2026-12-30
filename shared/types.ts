@@ -129,6 +129,8 @@ export interface Position {
   pickedBy?: PickedBy
   /** Market cap at the moment of buying. */
   entryMcapUsd?: number
+  /** Bought below the usual confidence, to learn from. Never copied with real money. */
+  isPractice?: boolean
 }
 /** Results grouped by the coin's market cap when it was bought. */
 export interface CapBand {
@@ -189,6 +191,7 @@ export interface Trade {
   pickedBy?: PickedBy
   /** Market cap at the moment of buying. */
   entryMcapUsd?: number
+  isPractice?: boolean
 }
 
 export interface PriceTick {
@@ -217,7 +220,8 @@ export type SearchSettings = Pick<
   Settings,
   'minMcapUsd' | 'maxMcapUsd' | 'minLiquidityUsd' | 'maxTopHoldersPct' | 'minScore' | 'scanSeconds'
 >
-export interface Tuning {
+/** What the agents changed about the feed: the order and the filters. */
+export interface Tuning extends FeedPlan {
   provider: ProviderId
   changes: Partial<SearchSettings>
   reason: string
@@ -227,7 +231,9 @@ export interface Tuning {
 export interface Settings {
   /** Let agents adjust the search filters within safe ranges. */
   agentTuning: boolean
-  /** Let agents work the trading screen: tabs, scrolling, opening coins. */
+  /** Allow paper buys below the usual confidence until each strategy has enough results. */
+  practiceBuys: boolean
+  /** Let agents work the trading screen: scrolling, opening coins, choosing what to buy. */
   agentPilot: boolean
   pilotSeconds: number
   /** Start the agents by themselves once a model is signed in. */
@@ -259,6 +265,7 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   agentTuning: true,
+  practiceBuys: true,
   agentPilot: true,
   pilotSeconds: 30,
   autoStart: true,
@@ -276,7 +283,7 @@ export const DEFAULT_SETTINGS: Settings = {
   scanSeconds: 60,
   agentsPerProvider: 0,
   claudeModel: 'haiku',
-  grokModel: 'grok-4.7',
+  grokModel: 'grok-4.6',
   usageWarnPct: 75,
   usageStopPct: 90,
   grokDailyTokenBudget: 2_000_000,
@@ -436,10 +443,45 @@ export type FeedStatus = 'ready' | 'waiting' | 'done'
 export interface RankedCoin {
   coin: Candidate
   status: FeedStatus
-  /** A strategy wants to buy it, even if the desk already has or recently turned it down. */
-  isWanted: boolean
+  /** Strategies that want to buy it, even if the desk already has or recently turned it down. */
+  wantedBy: StrategyId[]
   priority: number
   why: string
+}
+export type FeedTrait =
+  'rising' | 'buyers' | 'organic' | 'holders' | 'size' | 'liquidity' | 'safety'
+/** What the agents want at the top of the feed. It changes the order, never the safety limits. */
+export interface FeedPlan {
+  style: StrategyId | 'any'
+  prefer: FeedTrait[]
+}
+/** One coin followed with a strategy's own rules, without using any balance. */
+export interface Tryout {
+  id: string
+  strategy: StrategyId
+  mint: string
+  at: number
+  priceUsd: number
+  /** missed: prices were not available the whole time. */
+  status: 'open' | 'done' | 'missed'
+  position: Position | null
+  resultPct: number | null
+  /** Whether it gained 10% before it lost 10%, within an hour. */
+  upFirst: 'pending' | 'yes' | 'no' | 'neither'
+}
+/** What a strategy makes on every coin it wants, bought or not, after costs. */
+export interface StrategyRecord {
+  strategy: StrategyId
+  measured: number
+  following: number
+  missed: number
+  avgPct: number | null
+  wonPct: number | null
+  /** Coins that gained or lost 10% within an hour. */
+  graded: number
+  gainedFirstPct: number | null
+  /** Chance of gaining 10% first, from the graded coins. Close to even while there are few. */
+  startingOdds: number
 }
 export type PickGroup = 'ready' | 'top' | 'rest'
 /** A coin as it stood in the feed, and what its price did in the next hour. */
@@ -592,6 +634,7 @@ export interface DeskSnapshot {
   pickResults: PickResult[]
   terminal: TerminalState
   live: LiveState
+  strategyRecord: StrategyRecord[]
   /** The agents' current adjustments to the user's settings. */
   tuning: Tuning | null
   signIns: Record<ProviderId, SignIn>

@@ -1,0 +1,86 @@
+import type { FeedPlan, FeedTrait, Settings } from './types.ts'
+
+/** The numbers behind the rules. The code enforces them; the page and the agents quote them. */
+export const RULES = {
+  /** Above this, a coin is never bought. Either model is enough to block it. */
+  maxManipulated: 0.6,
+  maxMoveSpent: 0.7,
+  /** The most a price may move while the judges are thinking. */
+  maxDriftPct: 5,
+  practiceTrades: 30,
+  practiceConfidence: 0.4,
+  minutesPerFeedPlan: 10,
+  /** How long the second model may take before the first goes ahead without it. */
+  secondOpinionSeconds: 8,
+  /** Below this many measured coins, a difference is mostly luck. */
+  enoughCoins: 20,
+} as const
+
+export const TRAITS: Record<FeedTrait, { name: string; parts: string[] }> = {
+  rising: { name: 'fast risers', parts: ['momentum'] },
+  buyers: { name: 'more buying than selling', parts: ['flow'] },
+  organic: { name: 'real traders', parts: ['organic'] },
+  holders: { name: 'growing holders', parts: ['holders'] },
+  size: { name: 'larger coins', parts: ['mcap'] },
+  liquidity: { name: 'deep liquidity', parts: ['liquidity'] },
+  safety: { name: 'safe ownership', parts: ['concentration', 'authorities'] },
+}
+
+const STYLES: Record<FeedPlan['style'], string> = {
+  any: 'any strategy',
+  scalp: 'quick rises (Scalp)',
+  pullback: 'dips in an uptrend (Pullback)',
+  runner: 'long climbs (Runner)',
+}
+
+export const describePlan = ({ style, prefer }: FeedPlan) =>
+  [STYLES[style], ...prefer.map((trait) => TRAITS[trait].name)].join(', ')
+
+const usd = (value: number) => `$${value.toLocaleString('en-US')}`
+const share = (fraction: number) => `${Math.round(fraction * 100)}%`
+
+/** The rules every paper trade follows, in the order they apply. */
+export function playbook(settings: Settings): { title: string; rules: string[] }[] {
+  return [
+    {
+      title: 'Who does what',
+      rules: [
+        'Claude is quicker, so once a coin is chosen it decides every buy and every early sale. It also runs the screen.',
+        `Grok decides what the feed looks for and how it is filtered; Claude steps in if Grok gets stuck. Grok also checks each coin for manipulation while Claude decides. It can block a buy. If it takes longer than ${RULES.secondOpinionSeconds} seconds, Claude goes ahead on paper, and the coin is sold again if Grok then objects.`,
+        'Real money stays locked until paper trading has proven a strategy. After that it copies a trade only when both have checked it.',
+        'If one of them runs out of usage, the other does both jobs.',
+      ],
+    },
+    {
+      title: 'Choosing a coin',
+      rules: [
+        'Work the one feed from the top. Ready coins first: a strategy already wants to buy those.',
+        `The feed puts first whatever is working: the strategy with the best measured results, and the traits that matter now. It is reviewed every ${RULES.minutesPerFeedPlan} minutes, so each choice gets a fair try.`,
+        `Ignore a difference measured on fewer than ${RULES.enoughCoins} coins. That is luck.`,
+      ],
+    },
+    {
+      title: 'Buying',
+      rules: [
+        `Only coins worth ${usd(settings.minMcapUsd)} to ${usd(settings.maxMcapUsd)}, with at least ${usd(settings.minLiquidityUsd)} of liquidity, top holders under ${settings.maxTopHoldersPct}%, and no way for the maker to create or freeze coins.`,
+        `Never when either model sees more than ${share(RULES.maxManipulated)} risk of manipulation, when the move looks more than ${share(RULES.maxMoveSpent)} likely to be over, or when the price moves more than ${RULES.maxDriftPct}% during the check.`,
+        `Buy when Claude gives at least ${share(settings.minConfidence)} for +10% coming before -10%. That is about what it takes to come out ahead after costs.`,
+        ...(settings.practiceBuys
+          ? [
+              `Practice: for the first ${RULES.practiceTrades} trades of each strategy, ${share(RULES.practiceConfidence)} is enough, so there are results to learn from. Real money never copies these.`,
+            ]
+          : []),
+        `At most ${settings.maxPositionPct}% of the balance per trade, one open trade per strategy, and each coin only once, ever.`,
+      ],
+    },
+    {
+      title: 'Selling',
+      rules: [
+        `Every trade has a stop from the start, never wider than ${settings.hardStopPct}%. It sells everything at once, without asking an agent.`,
+        'Take profit in slices on the way up, then trail the price. Every trade also has a time limit.',
+        'Sell early when the reason for buying is gone. Never hold on hoping it comes back.',
+        `A strategy that loses ${settings.dailyLossLimitPct}% in a day stops until tomorrow.`,
+      ],
+    },
+  ]
+}

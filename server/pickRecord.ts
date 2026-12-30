@@ -40,7 +40,8 @@ export class PickRecord {
         .filter((pick) => at - pick.at < NOTE_AGAIN_MS)
         .map((pick) => `${pick.group}:${pick.mint}`),
     )
-    for (const [index, { coin, status, isWanted }] of ranked.entries()) {
+    for (const [index, { coin, status, wantedBy }] of ranked.entries()) {
+      const isWanted = wantedBy.length > 0
       if (status === 'done' && !isWanted) continue
       const group = isWanted ? 'ready' : index < TOP ? 'top' : 'rest'
       if (recent.has(`${group}:${coin.mint}`)) continue

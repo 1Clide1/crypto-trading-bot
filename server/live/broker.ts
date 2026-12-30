@@ -1,4 +1,11 @@
-import type { LiveHolding, LiveLimits, LiveState, LiveTrade, Position } from '../../shared/types.ts'
+import type {
+  LiveHolding,
+  LiveLimits,
+  LiveState,
+  LiveTrade,
+  Position,
+  StrategyId,
+} from '../../shared/types.ts'
 import type { Store } from '../store.ts'
 import { FEE_ROOM } from './checkSwap.ts'
 import { SOL, jupiter, solPriceUsd } from './jupiter.ts'
@@ -28,6 +35,8 @@ interface LiveDeps {
   openPaperIds: () => string[]
   announce: (good: boolean, text: string) => void
   onChange: () => void
+  /** Why a strategy has not earned real money yet. null once its paper results have. */
+  notProven: (strategy: StrategyId) => string | null
   service?: SwapService
   now?: () => number
   /** How long to wait before checking whether an unclear swap landed. */
@@ -138,6 +147,8 @@ export class LiveBroker {
   enable(limits: LiveLimits, confirmation: string) {
     if (confirmation !== CONFIRMATION) throw new Error(`Type ${CONFIRMATION} to turn this on.`)
     if (!this.#wallet) throw new Error('Connect the wallet first.')
+    const problem = this.#deps.notProven(limits.strategy)
+    if (problem) throw new Error(problem)
     if (limits.tradeUsd >= limits.maxLossUsd)
       throw new Error('The most you accept to lose has to be more than one trade plus its fees.')
     this.#limits = limits

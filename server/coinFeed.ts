@@ -48,6 +48,12 @@ export function latestCoins(maxAgeMs: number): Promise<Candidate[]> {
   return market.loading
 }
 
+/** The list as it is now, while a newer one loads behind it. Prices on screen never wait for it. */
+export function screenCoins(maxAgeMs: number): Promise<Candidate[]> {
+  const newest = latestCoins(maxAgeMs)
+  return market.coins.length ? Promise.resolve(market.coins) : newest
+}
+
 /** Live prices by coin, or null when it is too soon to ask again. */
 export async function screenPrices(mints: string[]): Promise<Map<string, number> | null> {
   if (isWatchingPrices() && Date.now() - market.pricedAt < SHARED_PRICE_AGE_MS) return null

@@ -1,10 +1,24 @@
 import type { AgentActivity, DeskSnapshot, ProviderId } from '../../shared/types.ts'
 import { Button, MODEL, Problem, post, useAction } from './lib.tsx'
 
-const JOB: Record<string, string> = {
-  Momentum: 'Watches the buying',
-  Skeptic: 'Looks for the catch',
-  Safety: 'Checks who holds it',
+const JOB: Record<ProviderId, Record<string, string>> = {
+  claude: {
+    Momentum: 'Buys and sells',
+    Skeptic: 'Looks for the catch',
+    Safety: 'Checks who holds it',
+  },
+  grok: {
+    Momentum: 'Runs the feed',
+    Skeptic: 'Looks for the catch',
+    Safety: 'Checks every coin for tricks',
+  },
+}
+/** What an agent says while nobody needs it. */
+const IDLE: Record<string, string> = {
+  'claude Momentum': 'Waiting for a coin worth a look.',
+  'grok Momentum': 'Watching what works, to sort the feed.',
+  'grok Skeptic': 'Resting. I join when you choose more agents.',
+  'grok Safety': 'Waiting for a coin to check.',
 }
 const FRESH_MS = 10 * 60_000
 
@@ -129,9 +143,7 @@ function speech(agent: AgentActivity, mood: Mood, desk: DeskSnapshot): string {
   if (agent.said && mood !== 'resting') return agent.said.text
   if (desk.control === 'user') return 'You have the controls. I will wait.'
   if (!desk.running) return 'Ready when you are.'
-  return agent.seat === 'Momentum'
-    ? 'Waiting for a coin worth a look.'
-    : 'On call. I join when a decision is close.'
+  return IDLE[`${agent.provider} ${agent.seat}`] ?? 'On call. I join when a decision is close.'
 }
 
 function Agent({ agent, desk }: { agent: AgentActivity; desk: DeskSnapshot }) {
@@ -166,7 +178,7 @@ function Agent({ agent, desk }: { agent: AgentActivity; desk: DeskSnapshot }) {
       <Character agent={agent} mood={mood} />
       <p className="-mt-1 text-center text-[13px] leading-tight">
         <b className={claude ? 'text-claude' : 'text-grok'}>{MODEL[agent.provider]}</b>
-        <span className="block text-soft">{JOB[agent.seat] ?? agent.seat}</span>
+        <span className="block text-soft">{JOB[agent.provider][agent.seat] ?? agent.seat}</span>
       </p>
     </li>
   )
