@@ -4,14 +4,14 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { AxiomState, AxiomStats, BrowserInfo, Pointer } from '../../shared/types.ts'
+import { openControlledWindow, openPlainWindow } from './launch.ts'
+import type { PlainWindow } from './launch.ts'
 import { excerptOf, parseStats, readState } from './reading.ts'
 import type { PageFacts } from './reading.ts'
 import { clickCoin, clickTab, describePage, pointAtOrderButton, scrollFeed } from './commands.ts'
 import type { FeedTab, Hand, PageView } from './commands.ts'
 
 const HOME = 'https://axiom.trade/'
-/** Wide enough for Axiom's desktop layout, and the shape of the in-app view. */
-const WINDOW = { width: 1560, height: 1000 }
 /** Only these words are collected, so account names and balances are never included. */
 const FEED_CONTROL =
   /^(filters?|settings?|display|columns?|sort|presets?|new pairs|final stretch|migrated|apply( all)?|reset|protocols?|audit|metrics|socials)\b[^\d$]*$/i
@@ -80,6 +80,7 @@ export class AxiomWindow {
   #browser: Browser | null = null
   #page: Page | null = null
   #profile: string | null = null
+  #signInWindow: PlainWindow | null = null
   #ownsBrowser = false
   #confirmed = false
   control: 'agents' | 'user' = 'agents'
@@ -111,20 +112,20 @@ export class AxiomWindow {
     this.#speaksChrome = chosen.engine === 'chromium'
     this.#set('opening', `Opening ${chosen.name}.`)
     try {
-      this.#profile = await mkdtemp(join(tmpdir(), 'trading-desk-'))
+      const profile = await mkdtemp(join(tmpdir(), 'trading-desk-'))
+      this.#profile = profile
+      this.#signInWindow = await openPlainWindow(chosen, profile, HOME)
+      this.#set(
+        'signing-in',
+        `Sign in to Axiom in the ${chosen.name} window, then close that window. It reopens here by itself.`,
+      )
+      await this.#signInWindow.closed
+      // Cancelled, or started again, while the window was open.
+      if (this.#profile !== profile) return
+      this.#signInWindow = null
+      this.#set('opening', `Reopening ${chosen.name} for the agents.`)
       this.#ownsBrowser = true
-      const browser = await puppeteer.launch({
-        browser: chosen.engine === 'firefox' ? 'firefox' : 'chrome',
-        executablePath: chosen.path,
-        headless: false,
-        args:
-          chosen.engine === 'firefox'
-            ? [`--width=${WINDOW.width}`, `--height=${WINDOW.height}`]
-            : [`--window-size=${WINDOW.width},${WINDOW.height}`],
-        userDataDir: this.#profile,
-        defaultViewport: null,
-        timeout: 45_000,
-      })
+      const browser = await openControlledWindow(chosen, profile)
       const page = (await browser.pages())[0] ?? (await browser.newPage())
       this.#adopt(browser, page)
       await page.goto(HOME, { waitUntil: 'domcontentloaded', timeout: 45_000 })
@@ -451,12 +452,16 @@ export class AxiomWindow {
   async close(detail = 'Not open.') {
     const browser = this.#browser
     const profile = this.#profile
+    const signInWindow = this.#signInWindow
+    this.#signInWindow = null
     if (this.#timer) clearInterval(this.#timer)
     this.#browser = this.#page = this.#profile = this.#timer = this.#frame = this.#camera = null
     this.pointer = null
     this.control = 'agents'
     if (browser && this.#ownsBrowser) await browser.close().catch(() => {})
     else await browser?.disconnect()
+    signInWindow?.stop()
+    await signInWindow?.closed.catch(() => {})
     // Only ever deletes the temporary profile created in open().
     if (profile)
       await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }).catch(

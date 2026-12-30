@@ -523,7 +523,9 @@ export interface BrowserInfo {
   engine: 'chromium' | 'firefox'
   path: string
 }
-export type AxiomState = 'closed' | 'opening' | 'waiting-for-sign-in' | 'signed-in' | 'error'
+/** signing-in: an ordinary window is open for the user, which the app cannot see into. */
+export type AxiomState =
+  'closed' | 'opening' | 'signing-in' | 'waiting-for-sign-in' | 'signed-in' | 'error'
 export type DeskMode =
   'idle' | 'handed-over' | 'scanning' | 'judging' | 'holding' | 'paused' | 'halted'
 

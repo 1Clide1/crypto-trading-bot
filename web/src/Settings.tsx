@@ -192,7 +192,16 @@ function SignInCard({ usage, signIn }: { usage: ProviderUsage; signIn: SignIn })
           Nothing opened?{' '}
           <a href={url} target="_blank" rel="noreferrer" className="underline">
             Open the sign-in page
-          </a>
+          </a>{' '}
+          or{' '}
+          <button
+            type="button"
+            className="underline"
+            onClick={() => void navigator.clipboard.writeText(url)}
+          >
+            copy the link
+          </button>{' '}
+          and paste it into a browser where you are already signed in.
         </p>
       )}
       <Problem>{error ?? signIn.error}</Problem>

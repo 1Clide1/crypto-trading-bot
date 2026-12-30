@@ -65,7 +65,7 @@ export class ConnectionTester {
   /** Keeps the first three steps in line with what the window shows right now. */
   follow() {
     const { state, control } = this.#deps.axiom
-    if (state === 'closed' || state === 'error' || state === 'opening') {
+    if (['closed', 'error', 'opening', 'signing-in'].includes(state)) {
       if (!this.result.running) this.reset()
       return
     }

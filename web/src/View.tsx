@@ -20,14 +20,35 @@ function Connect({ desk }: { desk: DeskSnapshot }) {
   const [copied, setCopied] = useState(false)
   const { error, busy, run } = useAction()
   const chosen = desk.browsers.find((browser) => browser.id === id)
+  if (desk.axiom.state === 'signing-in')
+    return (
+      <div className="m-auto w-full max-w-xl p-6">
+        <b className="rounded-full bg-pink px-2.5 py-0.5 text-on-fill">Your turn</b>
+        <h2 className="mt-3 text-2xl leading-tight font-semibold">Sign in to Axiom</h2>
+        <ol className="mt-3 list-decimal space-y-2 pl-5">
+          <li>
+            Sign in in the {chosen?.name} window that just opened. Google works there, because it is
+            an ordinary window.
+          </li>
+          <li>
+            When you see your Axiom account, <b>close that window</b>.
+          </li>
+          <li>It opens again by itself, signed in, and the agents take over.</li>
+        </ol>
+        <Button className="mt-4" onClick={() => void run(() => post('axiom/close'))}>
+          Cancel
+        </Button>
+        <Problem>{error}</Problem>
+      </div>
+    )
   if (!desk.browsers.length)
     return <p className="p-6">No supported browser was found. Install Chrome, Edge or Floorp.</p>
   return (
     <div className="m-auto w-full max-w-xl p-6">
       <h2 className="text-2xl leading-tight font-semibold">Open Axiom to begin</h2>
       <p className="mt-1 text-soft">
-        You sign in yourself, in the browser window. The desk never sees your password, and each
-        launch starts signed out. Next time, Axiom opens here by itself.
+        You sign in yourself in an ordinary window, then close it and the agents take over. The desk
+        never sees your password, and each launch starts signed out.
       </p>
       <fieldset className="mt-3">
         <legend className="sr-only">Browser</legend>
@@ -219,6 +240,15 @@ export function View({ desk }: { desk: DeskSnapshot }) {
           >
             {yourTurn ? 'Go to the sign-in window' : 'Show window'}
           </Button>
+          {yourTurn && desk.axiom.browserId && (
+            <Button
+              onClick={() =>
+                void run(() => post('axiom/open', { browserId: desk.axiom.browserId }))
+              }
+            >
+              Sign in with Google
+            </Button>
+          )}
           {state === 'waiting-for-sign-in' && (
             <Button onClick={() => void run(() => post('axiom/confirm'))}>I am signed in</Button>
           )}

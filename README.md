@@ -22,8 +22,9 @@ Open <http://localhost:4321>.
 1. **Models.** If Claude Code is signed in on this computer, the app finds it by itself. For Grok, press
    **Sign in to Grok** and approve it on Cursor's page. The app notices, asks a test question and shows
    that it works.
-2. **Axiom.** Pick a browser, press **Open Axiom**, and sign in yourself in the window that opens. The
-   app never sees your password, and every launch starts signed out.
+2. **Axiom.** Pick a browser and press **Open Axiom**. An ordinary window opens, so signing in with Google
+   works. Sign in, then **close that window**. It opens again by itself, signed in, for the agents. The app
+   never sees your password, and every launch starts signed out.
 3. **That's it.** A sign-in test checks that the agents can read Pulse and a coin's stats, then they start
    by themselves. Turn automatic start off in **Settings, Agents and usage**.
 

@@ -5,7 +5,7 @@ import { grokSignedIn, grokSignIn } from './grok.ts'
 import type { Judges } from './judges.ts'
 import type { UsageTracker } from './usage.ts'
 
-const GIVE_UP_MS = 5 * 60_000
+const GIVE_UP_MS = 15 * 60_000
 const PROVIDERS: ProviderId[] = ['claude', 'grok']
 const NAME: Record<ProviderId, string> = { claude: 'Claude', grok: 'Grok' }
 
