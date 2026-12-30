@@ -1,0 +1,80 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/archivo';
+
+@custom-variant dark (&:where([data-theme='dark'] *));
+
+:root {
+  color-scheme: light;
+  --c-ground: #e6e9eb;
+  --c-panel: #fbfcfc;
+  --c-well: #eff2f3;
+  --c-line: #d3d9dc;
+  --c-ink: #14181b;
+  --c-soft: #566067;
+  --c-claude: #b9491f;
+  --c-grok: #2a56c6;
+  --c-up: #0b7a50;
+  --c-down: #bf2f2f;
+  --c-warn: #8f5a00;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --c-ground: #0d1012;
+  --c-panel: #161a1d;
+  --c-well: #1e2327;
+  --c-line: #2c3338;
+  --c-ink: #edf1f2;
+  --c-soft: #9aa6ad;
+  --c-claude: #ee8a60;
+  --c-grok: #86a8ff;
+  --c-up: #45cf94;
+  --c-down: #ff7a75;
+  --c-warn: #f0b64a;
+}
+
+@theme inline {
+  --font-sans: 'Archivo Variable', system-ui, sans-serif;
+  --color-ground: var(--c-ground);
+  --color-panel: var(--c-panel);
+  --color-well: var(--c-well);
+  --color-line: var(--c-line);
+  --color-ink: var(--c-ink);
+  --color-soft: var(--c-soft);
+  --color-claude: var(--c-claude);
+  --color-grok: var(--c-grok);
+  --color-up: var(--c-up);
+  --color-down: var(--c-down);
+  --color-warn: var(--c-warn);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    background: var(--c-ground);
+    color: var(--c-ink);
+    font-size: 14px;
+    line-height: 1.45;
+    font-variant-numeric: tabular-nums;
+  }
+  button {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+  :focus-visible {
+    outline: 2px solid var(--c-grok);
+    outline-offset: 2px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * {
+      transition: none !important;
+      animation: none !important;
+    }
+  }
+}

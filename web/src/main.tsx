@@ -1,0 +1,184 @@
+import { StrictMode, useEffect, useRef, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import type { DeskMode, DeskSnapshot } from '../../shared/types.ts'
+import { Coins, Feed, Judges, Trades } from './Desk.tsx'
+import { Settings } from './Settings.tsx'
+import type { Tab } from './Settings.tsx'
+import { Usage } from './Usage.tsx'
+import { View } from './View.tsx'
+import {
+  Button,
+  MODEL,
+  Problem,
+  post,
+  signed,
+  tone,
+  usd,
+  useAction,
+  useDesk,
+  useNow,
+  when,
+} from './lib.tsx'
+import './style.css'
+
+const MODE: Record<DeskMode, string> = {
+  idle: 'Stopped',
+  'handed-over': 'You are in control',
+  scanning: 'Looking',
+  judging: 'Asking agents',
+  holding: 'In a trade',
+  paused: 'Paused',
+  halted: 'Halted',
+}
+
+/** Tells the user outside the page too, when a model reaches its limit. */
+function useUsageAlerts(desk: DeskSnapshot | null) {
+  const told = useRef(new Set<string>())
+  useEffect(() => {
+    for (const u of desk?.usage ?? []) {
+      const key = `${u.provider}${u.resetsAt}`
+      if (u.level !== 'stop' || told.current.has(key)) continue
+      told.current.add(key)
+      if ('Notification' in window && Notification.permission === 'granted')
+        new Notification(`${MODEL[u.provider]} is out of usage`, {
+          body:
+            u.resetsAt === null
+              ? (desk?.routing.detail ?? '')
+              : `Resets ${when(u.resetsAt)}. ${desk?.routing.detail}`,
+        })
+    }
+  }, [desk])
+}
+
+function Bar({
+  desk,
+  theme,
+  onTheme,
+  onSettings,
+}: {
+  desk: DeskSnapshot
+  theme: string
+  onTheme: () => void
+  onSettings: () => void
+}) {
+  const now = useNow()
+  const { error, busy, run } = useAction()
+  const total = desk.accounts.reduce((n, a) => n + a.equityUsd, 0)
+  const start = desk.accounts.reduce((n, a) => n + a.startUsd, 0)
+  const signedIn = desk.axiom.state === 'signed-in'
+  const next = desk.nextScanAt === null ? null : Math.ceil((desk.nextScanAt - now) / 1000)
+  const begin = (practice: boolean) => {
+    if ('Notification' in window && Notification.permission === 'default')
+      void Notification.requestPermission()
+    void run(() => post('desk/start', { practice }))
+  }
+  return (
+    <header className="flex flex-wrap items-center gap-x-6 gap-y-3 rounded-lg bg-panel px-4 py-3">
+      <div>
+        <h1 className="text-[13px] text-soft">Paper balance</h1>
+        <p className="flex items-baseline gap-2">
+          <b className="text-3xl leading-none font-semibold">{usd(total)}</b>
+          <span className={tone(total - start)}>{signed(total - start)}</span>
+        </p>
+      </div>
+      <div className="min-w-0 flex-1 basis-56">
+        <p className="font-semibold">
+          {MODE[desk.mode]}
+          {desk.running &&
+            desk.mode === 'scanning' &&
+            next !== null &&
+            next > 0 &&
+            `, next look in ${next}s`}
+        </p>
+        <p className="text-soft">{desk.modeDetail}</p>
+        <Problem>{error}</Problem>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {desk.running ? (
+          <Button disabled={busy} onClick={() => void run(() => post('desk/stop'))}>
+            Stop
+          </Button>
+        ) : (
+          <>
+            <Button
+              look="main"
+              disabled={busy || !signedIn}
+              title={signedIn ? '' : 'Sign in to Axiom first'}
+              onClick={() => begin(false)}
+            >
+              Start agents
+            </Button>
+            {!signedIn && (
+              <Button disabled={busy} onClick={() => begin(true)}>
+                Practice without Axiom
+              </Button>
+            )}
+          </>
+        )}
+        {desk.positions.length > 0 && (
+          <Button look="danger" disabled={busy} onClick={() => void run(() => post('desk/kill'))}>
+            Close everything
+          </Button>
+        )}
+        <Button onClick={onTheme}>{theme === 'dark' ? 'Light mode' : 'Dark mode'}</Button>
+        <Button onClick={onSettings}>Settings</Button>
+      </div>
+    </header>
+  )
+}
+
+function App() {
+  const { desk, online } = useDesk()
+  const [theme, setTheme] = useState(document.documentElement.dataset['theme'] ?? 'dark')
+  const [tab, setTab] = useState<Tab | null>(null)
+  useUsageAlerts(desk)
+  if (!desk)
+    return (
+      <p className="p-6">
+        {online ? 'Connecting to the desk.' : 'The desk is not running. Start it with "npm start".'}
+      </p>
+    )
+  const flip = () => {
+    const next = theme === 'dark' ? 'light' : 'dark'
+    document.documentElement.dataset['theme'] = next
+    localStorage['theme'] = next
+    setTheme(next)
+  }
+  return (
+    <main className="mx-auto flex min-h-full max-w-[1800px] flex-col gap-2 p-2 xl:h-full xl:min-h-[760px]">
+      {!online && (
+        <p role="alert" className="rounded-lg bg-down px-4 py-2 font-semibold text-panel">
+          Lost contact with the desk. Figures below are out of date.
+        </p>
+      )}
+      <Bar desk={desk} theme={theme} onTheme={flip} onSettings={() => setTab('Analytics')} />
+      <Usage desk={desk} />
+      <div className="grid min-h-0 flex-1 gap-2 lg:grid-cols-2 xl:grid-cols-[minmax(240px,1fr)_minmax(0,2.6fr)_minmax(280px,1.25fr)] xl:grid-rows-[minmax(0,1.7fr)_minmax(0,1fr)]">
+        <div className="flex min-h-0 *:flex-1 max-xl:max-h-[600px] max-xl:min-h-64 xl:row-span-2">
+          <Coins desk={desk} />
+        </div>
+        <div className="flex min-h-0 *:flex-1 max-xl:order-first lg:max-xl:col-span-2">
+          <View desk={desk} />
+        </div>
+        <div className="flex min-h-0 *:flex-1 max-xl:max-h-[600px] xl:row-span-1">
+          <Judges desk={desk} />
+        </div>
+        <div className="flex min-h-0 *:flex-1 max-xl:max-h-[500px]">
+          <Feed desk={desk} />
+        </div>
+        <div className="flex min-h-0 *:flex-1 max-xl:max-h-[600px]">
+          <Trades desk={desk} />
+        </div>
+      </div>
+      {tab && (
+        <Settings desk={desk} theme={theme} tab={tab} onTab={setTab} onClose={() => setTab(null)} />
+      )}
+    </main>
+  )
+}
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <App />
+  </StrictMode>,
+)

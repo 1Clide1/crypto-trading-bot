@@ -7,9 +7,30 @@
 export type StrategyId = 'scalp' | 'pullback' | 'runner'
 export type ProviderId = 'claude' | 'grok'
 
-export interface Window { priceChangePct: number | null; buyVolumeUsd: number; sellVolumeUsd: number; buys: number; sells: number; traders: number; holderChangePct: number | null }
+export interface Window {
+  priceChangePct: number | null
+  buyVolumeUsd: number
+  sellVolumeUsd: number
+  buys: number
+  sells: number
+  traders: number
+  holderChangePct: number | null
+}
+
+/** Holder figures as shown on Axiom's coin page. null = not shown or not readable. */
+export interface AxiomStats {
+  top10Pct: number | null
+  devPct: number | null
+  snipersPct: number | null
+  insidersPct: number | null
+  bundlersPct: number | null
+  lpBurnedPct: number | null
+}
+
+export type CoinSource = 'pulse' | 'trending' | 'both'
 
 export interface Candidate {
+  axiom?: AxiomStats | null
   mint: string
   symbol: string
   name: string
@@ -38,14 +59,43 @@ export interface Candidate {
   fetchedAt: number
 }
 
-export interface ScorePart { key: string; label: string; points: number; max: number; detail: string }
-export interface Score { total: number; parts: ScorePart[] }
+export interface ScorePart {
+  key: string
+  label: string
+  points: number
+  max: number
+  detail: string
+}
+export interface Score {
+  total: number
+  parts: ScorePart[]
+}
 
-export interface Rejection { mint: string; symbol: string; stage: 'free' | 'facts' | 'signal' | 'judges' | 'risk'; check: string; detail: string; benchMinutes: number; at: number }
-export interface ScoredCandidate { candidate: Candidate; score: Score; signals: EntrySignal[] }
-export interface FunnelResult { survivors: ScoredCandidate[]; rejections: Rejection[] }
+export interface Rejection {
+  mint: string
+  symbol: string
+  stage: 'free' | 'facts' | 'signal' | 'judges' | 'risk'
+  check: string
+  detail: string
+  benchMinutes: number
+  at: number
+}
+export interface ScoredCandidate {
+  candidate: Candidate
+  score: Score
+  signals: EntrySignal[]
+}
+export interface FunnelResult {
+  survivors: ScoredCandidate[]
+  rejections: Rejection[]
+}
 
-export interface EntrySignal { strategy: StrategyId; enter: boolean; strength: number; reason: string }
+export interface EntrySignal {
+  strategy: StrategyId
+  enter: boolean
+  strength: number
+  reason: string
+}
 
 export interface ExitPlan {
   /** Positive numbers. stopPct 10 sells everything at -10%. */
@@ -56,7 +106,12 @@ export interface ExitPlan {
   maxHoldMinutes: number
 }
 
-export interface StrategyInfo { id: StrategyId; name: string; summary: string; exit: ExitPlan }
+export interface StrategyInfo {
+  id: StrategyId
+  name: string
+  summary: string
+  exit: ExitPlan
+}
 
 export interface Position {
   id: string
@@ -83,12 +138,38 @@ export interface Position {
   /** Combined judge probability at entry, 0..1; null if judges did not run. */
   confidence: number | null
   decisionId: string | null
+  /** Who wanted this trade: the strategy's own rule, the agents' pick, or both. */
+  pickedBy?: PickedBy
+}
+export type PickedBy = 'rule' | 'agents' | 'both'
+
+export type ExitReason =
+  | 'stop'
+  | 'take-profit'
+  | 'trail'
+  | 'time'
+  | 'stale-data'
+  | 'usage-limit'
+  | 'manual'
+  | 'kill-switch'
+  | 'daily-loss'
+  | 'shutdown'
+export interface ExitDecision {
+  sellFraction: number
+  reason: ExitReason
+  detail: string
 }
 
-export type ExitReason = 'stop' | 'take-profit' | 'trail' | 'time' | 'stale-data' | 'usage-limit' | 'manual' | 'kill-switch' | 'daily-loss' | 'shutdown'
-export interface ExitDecision { sellFraction: number; reason: ExitReason; detail: string }
-
-export interface Fill { side: 'buy' | 'sell'; price: number; tokens: number; grossUsd: number; netUsd: number; feeUsd: number; impactPct: number; at: number }
+export interface Fill {
+  side: 'buy' | 'sell'
+  price: number
+  tokens: number
+  grossUsd: number
+  netUsd: number
+  feeUsd: number
+  impactPct: number
+  at: number
+}
 
 export interface Trade {
   id: string
@@ -104,14 +185,32 @@ export interface Trade {
   feesUsd: number
   exitReason: ExitReason
   confidence: number | null
+  pickedBy?: PickedBy
 }
 
-export interface PriceTick { mint: string; priceUsd: number; liquidityUsd: number | null; at: number }
+export interface PriceTick {
+  mint: string
+  priceUsd: number
+  liquidityUsd: number | null
+  at: number
+}
 
-export interface Account { strategy: StrategyId; startUsd: number; cashUsd: number; dayStartEquityUsd: number; equityUsd: number }
-export interface RiskVerdict { ok: boolean; sizeUsd: number; veto: string | null; detail: string }
+export interface Account {
+  strategy: StrategyId
+  startUsd: number
+  cashUsd: number
+  dayStartEquityUsd: number
+  equityUsd: number
+}
+export interface RiskVerdict {
+  ok: boolean
+  sizeUsd: number
+  veto: string | null
+  detail: string
+}
 
 export interface Settings {
+  coinSource: CoinSource
   browserId: string | null
   bankPerStrategyUsd: number
   /** Percent of the bank lost if a stop fills exactly at its level. */
@@ -128,6 +227,7 @@ export interface Settings {
   minScore: number
   minConfidence: number
   scanSeconds: number
+  /** 0 = automatic: one agent per model, more only when they disagree or the call is close. */
   agentsPerProvider: number
   claudeModel: string
   grokModel: string
@@ -139,6 +239,7 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
+  coinSource: 'both',
   browserId: null,
   bankPerStrategyUsd: 1000,
   riskPerTradePct: 1,
@@ -153,7 +254,7 @@ export const DEFAULT_SETTINGS: Settings = {
   minScore: 60,
   minConfidence: 0.6,
   scanSeconds: 60,
-  agentsPerProvider: 1,
+  agentsPerProvider: 0,
   claudeModel: 'haiku',
   grokModel: 'grok-4.7',
   usageWarnPct: 75,
@@ -172,11 +273,18 @@ export interface JudgeAnswer {
   pUpFirst: number
   pMoveAlreadySpent: number
   pManipulated: number
+  /** Which strategy this judge thinks suits the coin right now. */
+  bestStrategy: StrategyId | 'none'
   note: string
   latencyMs: number
   tokens: number
 }
-export interface JudgeFailure { provider: ProviderId; seat: string; error: string; latencyMs: number }
+export interface JudgeFailure {
+  provider: ProviderId
+  seat: string
+  error: string
+  latencyMs: number
+}
 
 export interface Decision {
   id: string
@@ -196,7 +304,11 @@ export interface Decision {
   resolvedAt: number | null
 }
 
-export interface EquityPoint { at: number; strategy: StrategyId; equityUsd: number }
+export interface EquityPoint {
+  at: number
+  strategy: StrategyId
+  equityUsd: number
+}
 
 export interface StrategyStats {
   strategy: StrategyId
@@ -217,11 +329,38 @@ export interface StrategyStats {
   confidenceProfitablePct: number | null
   byExit: { reason: ExitReason; count: number; pnlUsd: number }[]
 }
-export interface CalibrationBucket { from: number; to: number; count: number; avgPredicted: number; actualRate: number }
-export interface JudgeStats { provider: ProviderId; resolved: number; brier: number | null; buckets: CalibrationBucket[] }
-export interface ReadinessCheck { key: string; label: string; passed: boolean; detail: string }
-export interface Readiness { strategy: StrategyId | null; ready: boolean; checks: ReadinessCheck[] }
-export interface AnalyticsReport { generatedAt: number; strategies: StrategyStats[]; best: StrategyId | null; judges: JudgeStats[]; equity: EquityPoint[]; readiness: Readiness }
+export interface CalibrationBucket {
+  from: number
+  to: number
+  count: number
+  avgPredicted: number
+  actualRate: number
+}
+export interface JudgeStats {
+  provider: ProviderId
+  resolved: number
+  brier: number | null
+  buckets: CalibrationBucket[]
+}
+export interface ReadinessCheck {
+  key: string
+  label: string
+  passed: boolean
+  detail: string
+}
+export interface Readiness {
+  strategy: StrategyId | null
+  ready: boolean
+  checks: ReadinessCheck[]
+}
+export interface AnalyticsReport {
+  generatedAt: number
+  strategies: StrategyStats[]
+  best: StrategyId | null
+  judges: JudgeStats[]
+  equity: EquityPoint[]
+  readiness: Readiness
+}
 
 export type UsageLevel = 'ok' | 'warn' | 'stop' | 'unknown' | 'off'
 export interface ProviderUsage {
@@ -245,13 +384,30 @@ export interface ProviderUsage {
 }
 
 /** Which models the desk is using. When one runs low the desk moves to the one with more left. */
-export interface Routing { active: ProviderId[]; preferred: ProviderId | null; detail: string }
+export interface Routing {
+  active: ProviderId[]
+  preferred: ProviderId | null
+  detail: string
+}
 
-export interface BrowserInfo { id: string; name: string; engine: 'chromium' | 'firefox'; path: string }
+export interface BrowserInfo {
+  id: string
+  name: string
+  engine: 'chromium' | 'firefox'
+  path: string
+}
 export type AxiomState = 'closed' | 'opening' | 'waiting-for-sign-in' | 'signed-in' | 'error'
-export type DeskMode = 'idle' | 'scanning' | 'judging' | 'holding' | 'paused' | 'halted'
+export type DeskMode =
+  'idle' | 'handed-over' | 'scanning' | 'judging' | 'holding' | 'paused' | 'halted'
 
-export interface FeedEvent { id: number; at: number; who: 'desk' | 'claude' | 'grok' | 'risk' | 'broker' | 'browser'; level: 'info' | 'good' | 'bad' | 'warn'; text: string; mint?: string }
+export interface FeedEvent {
+  id: number
+  at: number
+  who: 'desk' | 'claude' | 'grok' | 'risk' | 'broker' | 'browser'
+  level: 'info' | 'good' | 'bad' | 'warn'
+  text: string
+  mint?: string
+}
 
 export interface DeskSnapshot {
   mode: DeskMode
@@ -259,6 +415,10 @@ export interface DeskSnapshot {
   running: boolean
   /** Running on public data only, without an Axiom window. */
   practice: boolean
+  /** Who controls the Axiom window. While it is the user, the agents do nothing except run stops. */
+  control: 'agents' | 'user'
+  /** Study mode: watch only this coin. */
+  study: { mint: string; symbol: string } | null
   pausedUntil: number | null
   axiom: { state: AxiomState; detail: string; url: string | null; browserId: string | null }
   browsers: (BrowserInfo & { attachCommand: string })[]

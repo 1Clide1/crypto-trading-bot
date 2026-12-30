@@ -3,50 +3,133 @@ import type { Browser, Page } from 'puppeteer-core'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { AxiomState, BrowserInfo } from '../../shared/types.ts'
+import type { AxiomState, AxiomStats, BrowserInfo } from '../../shared/types.ts'
 
 const HOME = 'https://axiom.trade/'
+/** Asks again until there is an answer or the tries run out. */
+async function poll<T>(tries: number, ask: () => Promise<T | null>): Promise<T | null> {
+  const answer = await ask()
+  if (answer !== null || tries <= 1) return answer
+  await wait(500)
+  return poll(tries - 1, ask)
+}
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
-const isAxiom = (url: string) => { try { return /(^|\.)axiom\.trade$/.test(new URL(url).hostname) } catch { return false } }
+const isAxiom = (url: string) => {
+  try {
+    return /(^|\.)axiom\.trade$/.test(new URL(url).hostname)
+  } catch {
+    return false
+  }
+}
 
-export interface PageFacts { title: string; text: string; url: string }
+export interface PageFacts {
+  title: string
+  text: string
+  url: string
+}
 
 /** Decides what the user needs to do, from what the page shows. */
 export function readState(p: PageFacts): { state: AxiomState; detail: string } {
-  if (/just a moment|performing security verification|checking your browser/i.test(`${p.title}\n${p.text.slice(0, 600)}`))
-    return { state: 'waiting-for-sign-in', detail: 'Axiom is checking that you are human. Complete the check in the browser window.' }
+  if (
+    /just a moment|performing security verification|checking your browser/i.test(
+      `${p.title}\n${p.text.slice(0, 600)}`,
+    )
+  )
+    return {
+      state: 'waiting-for-sign-in',
+      detail: 'Axiom is checking that you are human. Complete the check in the browser window.',
+    }
   const lines = p.text.split('\n').map((l) => l.trim().toLowerCase())
-  if (lines.some((l) => l === 'log in' || l === 'login' || l === 'sign up')) return { state: 'waiting-for-sign-in', detail: 'Sign in to Axiom in the browser window.' }
-  if (lines.includes('deposit')) return { state: 'signed-in', detail: 'Signed in. The desk is driving this window.' }
-  return { state: 'waiting-for-sign-in', detail: 'Waiting for Axiom to finish loading. If you are already signed in, confirm it here.' }
+  if (lines.some((l) => l === 'log in' || l === 'login' || l === 'sign up'))
+    return { state: 'waiting-for-sign-in', detail: 'Sign in to Axiom in the browser window.' }
+  if (lines.includes('deposit'))
+    return { state: 'signed-in', detail: 'Signed in. The desk is driving this window.' }
+  return {
+    state: 'waiting-for-sign-in',
+    detail: 'Waiting for Axiom to finish loading. If you are already signed in, confirm it here.',
+  }
 }
 
-const HOLDER_LABEL = /^(top \d+|dev|snipers?|insiders?|bundle(?:rs?|d)?|lp|pro|bots?|fresh|phishing)\b[^%]*$/i
+const HOLDER_LABEL =
+  /^(top \d+|dev|snipers?|insiders?|bundle(?:rs?|d)?|lp|pro|bots?|fresh|phishing)\b[^%]*$/i
+const STATS: Record<keyof AxiomStats, string> = {
+  top10Pct: 'top 10',
+  devPct: 'dev',
+  snipersPct: 'snipers?',
+  insidersPct: 'insiders?',
+  bundlersPct: 'bundle(?:rs?|d)?',
+  lpBurnedPct: 'lp burned',
+}
 const PERCENT = /^<?\s*(\d+(?:\.\d+)?)\s*%$/
 
 /**
- * Finds the bundler share in a page's text. Axiom lists several holder percentages side by side,
+ * Finds one holder share in a page's text. Axiom lists several holder percentages side by side,
  * so the neighbouring number may belong to another label. The start of the list shows whether
  * numbers come before or after their labels; if that is unclear the answer is null.
  */
-export function parseBundlers(text: string): number | null {
-  const lines = text.split(/[\n\t]+/).map((l) => l.trim()).filter(Boolean)
-  const inline = lines.map((l) => /^bundle(?:rs?|d)?\b[^\d%]*(\d+(?:\.\d+)?)\s*%$/i.exec(l) ?? /^(\d+(?:\.\d+)?)\s*%\s*bundle(?:rs?|d)?\b/i.exec(l)).find(Boolean)
-  const valid = (s: string | undefined) => { const n = Number(s); return s !== undefined && n >= 0 && n <= 100 ? n : null }
+const NO_STATS: AxiomStats = {
+  top10Pct: null,
+  devPct: null,
+  snipersPct: null,
+  insidersPct: null,
+  bundlersPct: null,
+  lpBurnedPct: null,
+}
+export const parseBundlers = (text: string) => parseShare(text, STATS.bundlersPct)
+export function parseStats(text: string): AxiomStats {
+  return Object.fromEntries(
+    Object.entries(STATS).map(([k, label]) => [k, parseShare(text, label)]),
+  ) as unknown as AxiomStats
+}
+function parseShare(text: string, label: string): number | null {
+  const lines = text
+    .split(/[\n\t]+/)
+    .map((l) => l.trim())
+    .filter(Boolean)
+  const inline = lines
+    .map(
+      (l) =>
+        new RegExp(`^${label}\\b[^\\d%]*(\\d+(?:\\.\\d+)?)\\s*%$`, 'i').exec(l) ??
+        new RegExp(`^(\\d+(?:\\.\\d+)?)\\s*%\\s*${label}\\b`, 'i').exec(l),
+    )
+    .find(Boolean)
+  const valid = (s: string | undefined) => {
+    const n = Number(s)
+    return s !== undefined && n >= 0 && n <= 100 ? n : null
+  }
   if (inline) return valid(inline[1])
-  const at = lines.findIndex((l) => /^bundle(?:rs?|d)?\b/i.test(l) && HOLDER_LABEL.test(l))
+  const at = lines.findIndex((l) => new RegExp(`^${label}\\b`, 'i').test(l) && HOLDER_LABEL.test(l))
   if (at < 0) return null
   const before = PERCENT.exec(lines[at - 1] ?? '')
   const after = PERCENT.exec(lines[at + 1] ?? '')
   if (!before || !after) return valid((before ?? after)?.[1])
-  let start = at
-  while (start > 0 && (PERCENT.test(lines[start]!) ? HOLDER_LABEL : PERCENT).test(lines[start - 1]!)) start--
-  return valid((PERCENT.test(lines[start]!) ? before : after)[1])
+  const continues = (i: number) =>
+    i > 0 && (PERCENT.test(lines[i]!) ? HOLDER_LABEL : PERCENT).test(lines[i - 1]!)
+  const firstOf = (i: number): number => (continues(i) ? firstOf(i - 1) : i)
+  return valid((PERCENT.test(lines[firstOf(at)]!) ? before : after)[1])
 }
 
+export type UserInput =
+  | { type: 'click'; x: number; y: number }
+  | { type: 'wheel'; x: number; y: number; dy: number }
+  | { type: 'text'; text: string }
+  | {
+      type: 'key'
+      key:
+        | 'Enter'
+        | 'Backspace'
+        | 'Tab'
+        | 'Escape'
+        | 'ArrowUp'
+        | 'ArrowDown'
+        | 'ArrowLeft'
+        | 'ArrowRight'
+    }
+
 /**
- * The one browser window the desk controls. It only ever navigates and reads.
- * There is deliberately no code here that clicks, types or places an order.
+ * The one browser window the desk works in. The agents can only navigate and read:
+ * nothing they call can click, type or place an order. input() passes on the user's own
+ * clicks and keys from the in-app view, and only while the user has taken over.
  */
 export class AxiomWindow {
   state: AxiomState = 'closed'
@@ -57,14 +140,23 @@ export class AxiomWindow {
   #profile: string | null = null
   #ownsBrowser = false
   #confirmed = false
+  control: 'agents' | 'user' = 'agents'
+  #frame: { at: number; data: Uint8Array } | null = null
+  #shooting: Promise<void> | null = null
   #queue: Promise<unknown> = Promise.resolve()
   #timer: NodeJS.Timeout | null = null
   #onChange: () => void
-  constructor(onChange: () => void) { this.#onChange = onChange }
-  get url() { return this.#page?.url() ?? null }
+  constructor(onChange: () => void) {
+    this.#onChange = onChange
+  }
+  get url() {
+    return this.#page?.url() ?? null
+  }
   #set(state: AxiomState, detail: string) {
     if (state === this.state && detail === this.detail) return
-    this.state = state; this.detail = detail; this.#onChange()
+    this.state = state
+    this.detail = detail
+    this.#onChange()
   }
 
   /** Opens the chosen browser with a new, empty profile, so every launch needs a fresh sign-in. */
@@ -75,12 +167,21 @@ export class AxiomWindow {
     try {
       this.#profile = await mkdtemp(join(tmpdir(), 'trading-desk-'))
       this.#ownsBrowser = true
-      const browser = await puppeteer.launch({ browser: b.engine === 'firefox' ? 'firefox' : 'chrome', executablePath: b.path, headless: false, userDataDir: this.#profile, defaultViewport: null, timeout: 45_000 })
+      const browser = await puppeteer.launch({
+        browser: b.engine === 'firefox' ? 'firefox' : 'chrome',
+        executablePath: b.path,
+        headless: false,
+        userDataDir: this.#profile,
+        defaultViewport: null,
+        timeout: 45_000,
+      })
       const page = (await browser.pages())[0] ?? (await browser.newPage())
       this.#adopt(browser, page)
       await page.goto(HOME, { waitUntil: 'domcontentloaded', timeout: 45_000 })
       await this.#check()
-    } catch (e) { await this.#fail(e) }
+    } catch (e) {
+      await this.#fail(e)
+    }
   }
 
   /** Takes over a browser the user already opened with remote control switched on. */
@@ -89,16 +190,30 @@ export class AxiomWindow {
     this.browserId = b.id
     this.#set('opening', `Looking for ${b.name} on port ${port}.`)
     try {
-      const browser = b.engine === 'firefox'
-        ? await puppeteer.connect({ browserWSEndpoint: `ws://127.0.0.1:${port}/session`, protocol: 'webDriverBiDi', defaultViewport: null })
-        : await puppeteer.connect({ browserURL: `http://127.0.0.1:${port}`, defaultViewport: null })
+      const browser =
+        b.engine === 'firefox'
+          ? await puppeteer.connect({
+              browserWSEndpoint: `ws://127.0.0.1:${port}/session`,
+              protocol: 'webDriverBiDi',
+              defaultViewport: null,
+            })
+          : await puppeteer.connect({
+              browserURL: `http://127.0.0.1:${port}`,
+              defaultViewport: null,
+            })
       this.#ownsBrowser = false
-      const page = (await browser.pages()).find((p) => isAxiom(p.url())) ?? (await browser.newPage())
+      const page =
+        (await browser.pages()).find((p) => isAxiom(p.url())) ?? (await browser.newPage())
       this.#adopt(browser, page)
-      if (!isAxiom(page.url())) await page.goto(HOME, { waitUntil: 'domcontentloaded', timeout: 45_000 })
+      if (!isAxiom(page.url()))
+        await page.goto(HOME, { waitUntil: 'domcontentloaded', timeout: 45_000 })
       await this.#check()
     } catch (e) {
-      await this.#fail(new Error(`Could not take over ${b.name}. Close it fully, open it again with the command shown, then try once more. (${(e as Error).message})`))
+      await this.#fail(
+        new Error(
+          `Could not take over ${b.name}. Close it fully, open it again with the command shown, then try once more. (${(e as Error).message})`,
+        ),
+      )
     }
   }
 
@@ -106,7 +221,9 @@ export class AxiomWindow {
     this.#browser = browser
     this.#page = page
     this.#confirmed = false
-    browser.once('disconnected', () => { if (this.#browser === browser) void this.close('The browser was closed.') })
+    browser.once('disconnected', () => {
+      if (this.#browser === browser) void this.close('The browser was closed.')
+    })
     this.#timer = setInterval(() => void this.#check(), 2000)
   }
   async #fail(e: unknown) {
@@ -115,7 +232,15 @@ export class AxiomWindow {
     this.#set('error', msg)
   }
   async #facts(): Promise<PageFacts | null> {
-    try { return await this.#page!.evaluate(() => ({ title: document.title, text: document.body?.innerText ?? '', url: location.href })) } catch { return null }
+    try {
+      return await this.#page!.evaluate(() => ({
+        title: document.title,
+        text: document.body.innerText,
+        url: location.href,
+      }))
+    } catch {
+      return null
+    }
   }
   async #check() {
     if (!this.#page) return
@@ -127,43 +252,142 @@ export class AxiomWindow {
     }
     const f = await this.#facts()
     if (!f) return
-    if (!isAxiom(f.url)) return this.#set('waiting-for-sign-in', 'Finish signing in, then return to Axiom.')
+    if (!isAxiom(f.url))
+      return this.#set('waiting-for-sign-in', 'Finish signing in, then return to Axiom.')
     const r = readState(f)
-    if (this.#confirmed && r.state !== 'signed-in' && !/human/.test(r.detail)) return this.#set('signed-in', 'You confirmed the sign-in. The desk is driving this window.')
+    if (this.#confirmed && r.state !== 'signed-in' && !/human/.test(r.detail))
+      return this.#set('signed-in', 'You confirmed the sign-in. The desk is driving this window.')
     this.#set(r.state, r.detail)
   }
   /** For when Axiom changes its page and the sign-in is not recognised automatically. */
-  confirmSignedIn() { if (this.#page) { this.#confirmed = true; void this.#check() } }
+  confirmSignedIn() {
+    if (this.#page) {
+      this.#confirmed = true
+      void this.#check()
+    }
+  }
 
   /** Shows a coin in the user's window and reads its bundler share. null = could not read it. */
-  showCoin(pairAddress: string): Promise<{ bundlerPct: number | null }> {
+  showCoin(pairAddress: string): Promise<{ axiom: AxiomStats | null }> {
     const next = this.#queue.then(() => this.#readCoin(pairAddress))
     this.#queue = next
     return next
   }
-  async #readCoin(pairAddress: string): Promise<{ bundlerPct: number | null }> {
+  async #readCoin(pairAddress: string): Promise<{ axiom: AxiomStats | null }> {
     const page = this.#page
-    if (!page || this.state !== 'signed-in' || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(pairAddress)) return { bundlerPct: null }
+    if (
+      !page ||
+      this.control === 'user' ||
+      this.state !== 'signed-in' ||
+      !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(pairAddress)
+    )
+      return { axiom: null }
     try {
-      await page.goto(`${HOME}meme/${pairAddress}`, { waitUntil: 'domcontentloaded', timeout: 12_000 })
-      for (let i = 0; i < 12; i++) {
-        await wait(500)
+      if (!page.url().includes(pairAddress))
+        await page.goto(`${HOME}meme/${pairAddress}?chain=sol`, {
+          waitUntil: 'domcontentloaded',
+          timeout: 12_000,
+        })
+      const read = async () => {
         const f = await this.#facts()
-        const pct = f?.url.includes(pairAddress) ? parseBundlers(f.text) : null
-        if (pct !== null) return { bundlerPct: pct }
+        return f?.url.includes(pairAddress) ? parseStats(f.text) : null
       }
-    } catch { /* a slow page is a missing number, not a crash */ }
-    return { bundlerPct: null }
+      const full = await poll(12, async () => {
+        const s = await read()
+        return this.#userHasControl() || s?.bundlersPct != null ? (s ?? NO_STATS) : null
+      })
+      if (this.#userHasControl()) return { axiom: null }
+      const stats = full ?? (await read())
+      return { axiom: stats && Object.values(stats).some((v) => v !== null) ? stats : null }
+    } catch {
+      /* a slow page is a missing number, not a crash */
+    }
+    return { axiom: null }
+  }
+
+  /** Pool addresses of the coins listed on Axiom's Pulse page. */
+  readPulse(): Promise<string[]> {
+    const next = this.#queue
+      .then(async () => {
+        const page = this.#page
+        if (!page || this.control === 'user' || this.state !== 'signed-in') return []
+        if (!/\/pulse/.test(page.url()))
+          await page.goto(`${HOME}pulse?chains=sol`, {
+            waitUntil: 'domcontentloaded',
+            timeout: 15_000,
+          })
+        const found = await poll(12, async () => {
+          const links = await page.evaluate(() =>
+            [...document.querySelectorAll('a[href*="/meme/"]')].map(
+              (a) => a.getAttribute('href') ?? '',
+            ),
+          )
+          const pools = [
+            ...new Set(
+              links.flatMap((h) => /\/meme\/([1-9A-HJ-NP-Za-km-z]{32,44})/.exec(h)?.[1] ?? []),
+            ),
+          ]
+          return pools.length || this.#userHasControl() ? pools : null
+        })
+        return found ?? []
+      })
+      .catch(() => [])
+    this.#queue = next
+    return next
+  }
+
+  /** Latest picture of the window for the in-app view. Several viewers share one capture. */
+  async frame(): Promise<Uint8Array | null> {
+    const page = this.#page
+    if (!page) return null
+    if (this.#frame && Date.now() - this.#frame.at < 250) return this.#frame.data
+    this.#shooting ??= page
+      .screenshot({ type: 'jpeg', quality: 60, captureBeyondViewport: false })
+      .then(
+        (data) => {
+          this.#frame = { at: Date.now(), data }
+        },
+        () => {},
+      )
+      .finally(() => {
+        this.#shooting = null
+      })
+    await this.#shooting
+    return this.#frame?.data ?? null
+  }
+
+  /** x and y are fractions of the picture, 0 to 1. */
+  async input(i: UserInput) {
+    const page = this.#page
+    if (!page || this.control !== 'user') throw new Error('Take over first.')
+    if (i.type === 'text') return page.keyboard.type(i.text)
+    if (i.type === 'key') return page.keyboard.press(i.key)
+    const size = await page.evaluate(() => ({ w: innerWidth, h: innerHeight }))
+    const [x, y] = [i.x * size.w, i.y * size.h]
+    if (i.type === 'click') return page.mouse.click(x, y)
+    await page.mouse.move(x, y)
+    await page.mouse.wheel({ deltaY: i.dy })
+  }
+  #userHasControl() {
+    return this.control === 'user'
+  }
+  async focusWindow() {
+    await this.#page?.bringToFront()
   }
 
   async close(detail = 'Not open.') {
     const browser = this.#browser
     const profile = this.#profile
     if (this.#timer) clearInterval(this.#timer)
-    this.#browser = this.#page = this.#profile = this.#timer = null
-    if (browser) await (this.#ownsBrowser ? browser.close() : browser.disconnect())?.catch?.(() => {})
+    this.#browser = this.#page = this.#profile = this.#timer = this.#frame = null
+    this.control = 'agents'
+    if (browser && this.#ownsBrowser) await browser.close().catch(() => {})
+    else await browser?.disconnect()
     // Only ever deletes the temporary profile created in open().
-    if (profile) await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }).catch(() => {})
+    if (profile)
+      await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }).catch(
+        () => {},
+      )
     this.#set('closed', detail)
   }
 }

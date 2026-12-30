@@ -1,4 +1,21 @@
-import type { Account, AnalyticsReport, Candidate, Decision, EquityPoint, ExitDecision, Fill, FunnelResult, Position, PriceTick, RiskVerdict, Score, Settings, StrategyId, StrategyInfo, Trade } from './types.ts'
+import type {
+  Account,
+  AnalyticsReport,
+  Candidate,
+  Decision,
+  EquityPoint,
+  ExitDecision,
+  Fill,
+  FunnelResult,
+  Position,
+  PriceTick,
+  RiskVerdict,
+  Score,
+  Settings,
+  StrategyId,
+  StrategyInfo,
+  Trade,
+} from './types.ts'
 
 /** What server/engine/index.ts exports as `engine`. Fetchers do I/O; everything else is pure. */
 export interface Engine {
@@ -14,15 +31,42 @@ export interface Engine {
   /** Facts that need enrichment (authorities, bundlers, insiders). null = passes. */
   factCheck(c: Candidate, s: Settings, now: number): FunnelResult['rejections'][number] | null
   /** Sizing plus hard vetoes. */
-  risk(a: { account: Account; strategy: StrategyId; candidate: Candidate; confidence: number; open: Position[]; settings: Settings }): RiskVerdict
-  buy(a: { strategy: StrategyId; candidate: Candidate; sizeUsd: number; confidence: number | null; decisionId: string | null; settings: Settings; now: number; id: string }): { position: Position; fill: Fill }
+  risk(a: {
+    account: Account
+    strategy: StrategyId
+    candidate: Candidate
+    confidence: number
+    open: Position[]
+    settings: Settings
+  }): RiskVerdict
+  buy(a: {
+    strategy: StrategyId
+    candidate: Candidate
+    sizeUsd: number
+    confidence: number | null
+    decisionId: string | null
+    settings: Settings
+    now: number
+    id: string
+  }): { position: Position; fill: Fill }
   /** Updates peak/last price. */
   mark(p: Position, tick: PriceTick): Position
   /** null = keep holding. */
   exit(p: Position, s: Settings, now: number): ExitDecision | null
   /** Returns a Trade when the position is fully closed. */
-  sell(p: Position, d: ExitDecision, s: Settings, now: number): { position: Position; fill: Fill; trade: Trade | null }
+  sell(
+    p: Position,
+    d: ExitDecision,
+    s: Settings,
+    now: number,
+  ): { position: Position; fill: Fill; trade: Trade | null }
   /** Value if sold now, after impact and fees. */
   liquidationValue(p: Position, s: Settings): number
-  analytics(a: { trades: Trade[]; decisions: Decision[]; equity: EquityPoint[]; settings: Settings; now: number }): AnalyticsReport
+  analytics(a: {
+    trades: Trade[]
+    decisions: Decision[]
+    equity: EquityPoint[]
+    settings: Settings
+    now: number
+  }): AnalyticsReport
 }
