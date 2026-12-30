@@ -79,6 +79,18 @@ The Axiom window is shown live inside the app. Press **Take over** and the agent
 keys go to Axiom. Open paper trades keep their stops. Press **Hand back to agents** and they start a
 fresh loop.
 
+## The live feed
+
+Before you sign in to Axiom, and while practising, the main view shows a live market feed with real prices.
+Press a coin to have the agents study it. Once you are signed in, Axiom's own Pulse feed takes its place,
+and the agents return to it after every coin they open.
+
+![The live market feed](docs/live-feed.png)
+
+Agents may adjust the search filters every 15 minutes, and say why. They can be stricter than you about
+safety, never looser, and cannot change stops, trade sizes or loss limits. See or undo their changes in
+**Settings, Trading**.
+
 ## Study one coin
 
 Paste a token address, or press **Study only this coin**. The agents watch that coin alone, choose the

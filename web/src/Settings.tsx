@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import type { DeskSnapshot, ProviderUsage, Settings as Values, SignIn } from '../../shared/types.ts'
+import type {
+  DeskSnapshot,
+  ProviderUsage,
+  SearchSettings,
+  Settings as Values,
+  SignIn,
+} from '../../shared/types.ts'
 import { Analytics } from './Analytics.tsx'
 import { Button, MODEL, Problem, STRATEGY, post, useAction } from './lib.tsx'
 
@@ -255,6 +261,66 @@ function Models({ desk }: { desk: DeskSnapshot }) {
   )
 }
 
+const FILTER_NAMES: Record<keyof SearchSettings, string> = {
+  minMcapUsd: 'Smallest market cap',
+  maxMcapUsd: 'Largest market cap',
+  minLiquidityUsd: 'Smallest liquidity',
+  maxTopHoldersPct: 'Highest top-10 holder share',
+  maxBundlerPct: 'Highest bundler share',
+  minScore: 'Lowest score',
+  scanSeconds: 'Seconds between looks',
+}
+
+function AgentTuning({ desk }: { desk: DeskSnapshot }) {
+  const { error, busy, run } = useAction()
+  const { tuning, settings } = desk
+  const changes = Object.entries(tuning?.changes ?? {}) as [keyof SearchSettings, number][]
+  return (
+    <section>
+      <label className="flex min-h-10 cursor-pointer items-center gap-3 font-medium">
+        <input
+          id="agent-tuning"
+          type="checkbox"
+          className="size-5 accent-violet"
+          checked={settings.agentTuning}
+          disabled={busy}
+          onChange={(event) =>
+            void run(() => post('settings', { agentTuning: event.target.checked }))
+          }
+        />
+        Let the agents adjust the search filters
+      </label>
+      <p className="max-w-prose text-soft">
+        They review the filters every 15 minutes. They can be stricter than you about safety, never
+        looser, and cannot change stops, trade sizes, loss limits or confidence.
+      </p>
+      {changes.length > 0 && tuning && (
+        <div className="mt-3 rounded-2xl bg-well p-4">
+          <p>
+            <b>{MODEL[tuning.provider]}:</b> {tuning.reason}
+          </p>
+          <ul className="mt-2">
+            {changes.map(([key, value]) => (
+              <li key={key}>
+                {FILTER_NAMES[key]}: {settings[key].toLocaleString()} →{' '}
+                <b>{value.toLocaleString()}</b>
+              </li>
+            ))}
+          </ul>
+          <Button
+            className="mt-3"
+            disabled={busy}
+            onClick={() => void run(() => post('desk/reset-tuning'))}
+          >
+            Go back to my filters
+          </Button>
+        </div>
+      )}
+      <Problem>{error}</Problem>
+    </section>
+  )
+}
+
 function Trading({ desk }: { desk: DeskSnapshot }) {
   const { error, busy, run } = useAction()
   const [sure, setSure] = useState(false)
@@ -271,6 +337,7 @@ function Trading({ desk }: { desk: DeskSnapshot }) {
         ]}
         onPick={(coinSource) => void run(() => post('settings', { coinSource }))}
       />
+      <AgentTuning desk={desk} />
       <Numbers fields={TRADING} desk={desk} />
       <div>
         <h3 className="text-lg font-semibold">Strategies being tested</h3>

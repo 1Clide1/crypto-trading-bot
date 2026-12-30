@@ -13,7 +13,8 @@ import { Judges } from './agents/judges.ts'
 import { closeClaude } from './agents/claude.ts'
 import { SignIns } from './agents/signIn.ts'
 import { AxiomWindow, attachCommand } from './browser/axiom.ts'
-import { coinsFromPools, fetchCoins } from './axiomFeed.ts'
+import { coinsFromPools, fetchCoins, trendingCoins } from './axiomFeed.ts'
+import { LiveMarketFeed } from './marketFeed.ts'
 import { detectBrowsers } from './browser/detect.ts'
 import { ConnectionTester } from './connectionTest.ts'
 import { Desk } from './desk.ts'
@@ -24,6 +25,7 @@ const ORIGINS = new Set([`http://localhost:${PORT}`, `http://127.0.0.1:${PORT}`]
 const HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`])
 const built = process.argv.includes('--built')
 
+const clients = new Set<ServerResponse>()
 const screen = { stale: true }
 const changed = () => {
   screen.stale = true
@@ -54,6 +56,12 @@ const signIns = new SignIns({
   announce: (provider, good, text) => desk.say(provider, good ? 'good' : 'warn', text),
 })
 const browsers = await detectBrowsers()
+const marketFeed = new LiveMarketFeed({
+  trending: trendingCoins,
+  isNeeded: () => clients.size > 0 && axiom.state !== 'signed-in',
+  onChange: changed,
+})
+marketFeed.start()
 void signIns.watch()
 
 setInterval(() => desk.startIfReady(tester.result.finishedAt !== null), 1000)
@@ -63,6 +71,7 @@ const model = z.string().regex(/^[\w.-]{2,60}$/)
 const settingsSchema: z.ZodType<Settings> = z
   .object({
     autoStart: z.boolean(),
+    agentTuning: z.boolean(),
     coinSource: z.enum(['pulse', 'trending', 'both']),
     browserId: z.string().nullable(),
     bankPerStrategyUsd: num(20, 1_000_000),
@@ -104,6 +113,7 @@ const snapshot = () => ({
   })),
   attachPort: ATTACH_PORT,
   connection: tester.result,
+  marketFeed: marketFeed.current,
   signIns: signIns.state,
 })
 const provider = z.enum(['claude', 'grok'])
@@ -152,6 +162,7 @@ const actions: Record<string, (body: Body) => unknown> = {
   'view/focus': () => axiom.focusWindow(),
   'desk/take-over': () => desk.takeOver(),
   'desk/hand-back': () => desk.handBack(),
+  'desk/reset-tuning': () => desk.resetTuning(),
   'desk/study': (body) =>
     desk.setStudy(
       body['mint'] === null
@@ -179,7 +190,6 @@ const actions: Record<string, (body: Body) => unknown> = {
   'models/test': (body) => signIns.test(provider.parse(body['provider'])),
 }
 
-const clients = new Set<ServerResponse>()
 setInterval(() => {
   if (!screen.stale || !clients.size) return
   screen.stale = false
@@ -236,6 +246,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' })
       res.write(`data: ${JSON.stringify(snapshot())}\n\n`)
       clients.add(res)
+      void marketFeed.refresh()
       return void req.on('close', () => clients.delete(res))
     }
     if (req.method === 'GET' && name === 'view') {
@@ -293,6 +304,7 @@ async function shutdown() {
   desk.shutdown()
   closeClaude()
   signIns.stop()
+  marketFeed.stop()
   await axiom.close()
   await vite?.close()
   store.close()

@@ -105,16 +105,29 @@ export function parseStats(text: string): AxiomStats {
 }
 export const parseBundlers = (text: string) => parseStats(text).bundlersPct
 
-/** Only the lines around known labels, so a report never carries balances or account details. */
+const PERCENT_LINE = /^<?\s*[\d.,]+\s*%$/
+const MONEY_LINE = /^\$\s*[\d.,]+\s*[kmbt]?$/i
+
+/**
+ * Known labels with the figures beside them, and nothing else, so a report never carries names,
+ * balances or account details. Money only counts after its label: a balance could sit before it.
+ */
 export function excerptOf(text: string): string {
   const lines = linesOf(text)
-  const isLabel = (line: string) =>
-    Object.values(FIELDS).some(({ label }) => new RegExp(`^${label}\\b`, 'i').test(line))
-  const kept = lines.flatMap((line, index) =>
-    isLabel(line) && line.length < 60 ? [index - 1, index, index + 1] : [],
-  )
-  return [...new Set(kept)]
-    .flatMap((index) => lines[index]?.slice(0, 60) ?? [])
-    .slice(0, 40)
+  const labels = Object.values(FIELDS).map(({ label }) => new RegExp(`^${label}\\b`, 'i'))
+  return lines
+    .flatMap((line, index) => {
+      const label = labels.map((known) => known.exec(line)?.[0]).find(Boolean)
+      if (!label) return []
+      const rest = line.slice(label.length).replace(/^[\s:h.]+/i, '')
+      const [before = '', after = ''] = [lines[index - 1], lines[index + 1]]
+      const figures = [
+        PERCENT_LINE.test(before) ? `before ${before}` : '',
+        PERCENT_LINE.test(rest) || MONEY_LINE.test(rest) ? `same line ${rest}` : '',
+        PERCENT_LINE.test(after) || MONEY_LINE.test(after) ? `after ${after}` : '',
+      ].filter(Boolean)
+      return [`${label}: ${figures.join(', ') || 'no figure beside it'}`]
+    })
+    .slice(0, 30)
     .join('\n')
 }

@@ -173,6 +173,22 @@
     animation-delay: 0.4s;
   }
 }
+.tick-up {
+  animation: tick-up 1.6s ease-out;
+}
+.tick-down {
+  animation: tick-down 1.6s ease-out;
+}
+@keyframes tick-up {
+  from {
+    background: color-mix(in srgb, var(--mint) 55%, transparent);
+  }
+}
+@keyframes tick-down {
+  from {
+    background: color-mix(in srgb, var(--pink) 50%, transparent);
+  }
+}
 @keyframes hover {
   0%,
   100% {

@@ -1,6 +1,7 @@
 import type { Candidate } from '../shared/types.ts'
+import { isExcludedToken } from './engine/exclusions.ts'
 import { mapJupiterList } from './engine/map.ts'
-import { asRecord, fetchJson, str } from './engine/http.ts'
+import { asRecord, fetchJson, num, str } from './engine/http.ts'
 
 const ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/
 export const isAddress = (text: string) => ADDRESS.test(text)
@@ -57,4 +58,52 @@ export async function coinsFromPools(pools: string[], signal?: AbortSignal): Pro
     ...coin,
     pairAddress: poolOf.get(coin.mint) ?? coin.pairAddress,
   }))
+}
+
+const LIST_AGE_MS = 60_000
+const trendingList = { at: 0, coins: [] as Candidate[] }
+
+/** Which coins are trending. Asked once a minute, because scans need the same source. */
+async function trendingNow(): Promise<Candidate[]> {
+  if (Date.now() - trendingList.at < LIST_AGE_MS) return trendingList.coins
+  const list = await fetchJson('https://lite-api.jup.ag/tokens/v2/toptrending/5m?limit=60', {
+    minIntervalMs: 1_000,
+    retry429: false,
+  })
+  const coins = mapJupiterList(list, Date.now()).filter((coin) => !isExcludedToken(coin))
+  Object.assign(trendingList, { at: Date.now(), coins: coins.slice(0, 30) })
+  return trendingList.coins
+}
+
+/** Trending coins with prices and trades as of now. */
+export async function trendingCoins(): Promise<Candidate[]> {
+  const coins = await trendingNow()
+  const pairs = await fetchJson(
+    `https://api.dexscreener.com/tokens/v1/solana/${coins.map((coin) => coin.mint).join(',')}`,
+    { timeoutMs: 3_000, retry429: false },
+  )
+  return coins.map((coin) => withLatest(coin, Array.isArray(pairs) ? pairs.map(asRecord) : []))
+}
+
+function withLatest(coin: Candidate, pairs: (Record<string, unknown> | null)[]): Candidate {
+  const depth = (pair: Record<string, unknown> | null) =>
+    num(asRecord(pair?.['liquidity'])?.['usd']) ?? 0
+  const deepest = pairs
+    .filter((pair) => str(asRecord(pair?.['baseToken'])?.['address']) === coin.mint)
+    .toSorted((left, right) => depth(right) - depth(left))[0]
+  const priceUsd = Number(str(deepest?.['priceUsd']) ?? Number.NaN)
+  if (!deepest || !(priceUsd > 0)) return coin
+  const change = asRecord(deepest['priceChange'])
+  const trades = asRecord(asRecord(deepest['txns'])?.['m5'])
+  return {
+    ...coin,
+    priceUsd,
+    m5: {
+      ...coin.m5,
+      priceChangePct: num(change?.['m5']) ?? coin.m5.priceChangePct,
+      buys: num(trades?.['buys']) ?? coin.m5.buys,
+      sells: num(trades?.['sells']) ?? coin.m5.sells,
+    },
+    h1: { ...coin.h1, priceChangePct: num(change?.['h1']) ?? coin.h1.priceChangePct },
+  }
 }

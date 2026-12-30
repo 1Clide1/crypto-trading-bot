@@ -226,7 +226,27 @@ export interface RiskVerdict {
   detail: string
 }
 
+/** The filters agents may adjust. Stops, sizes, loss limits and confidence are not among them. */
+export type SearchSettings = Pick<
+  Settings,
+  | 'minMcapUsd'
+  | 'maxMcapUsd'
+  | 'minLiquidityUsd'
+  | 'maxTopHoldersPct'
+  | 'maxBundlerPct'
+  | 'minScore'
+  | 'scanSeconds'
+>
+export interface Tuning {
+  provider: ProviderId
+  changes: Partial<SearchSettings>
+  reason: string
+  at: number
+}
+
 export interface Settings {
+  /** Let agents adjust the search filters within safe ranges. */
+  agentTuning: boolean
   /** Start the agents by themselves once a model and Axiom are both signed in. */
   autoStart: boolean
   coinSource: CoinSource
@@ -258,6 +278,7 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
+  agentTuning: true,
   autoStart: true,
   coinSource: 'both',
   browserId: null,
@@ -413,6 +434,26 @@ export interface SignIn {
   check: 'testing' | { ok: boolean; detail: string } | null
 }
 
+export interface FeedCoin {
+  mint: string
+  symbol: string
+  name: string
+  priceUsd: number
+  /** Change since the previous refresh. */
+  tickPct: number | null
+  change5mPct: number | null
+  change1hPct: number | null
+  mcapUsd: number
+  liquidityUsd: number
+  buys: number
+  sells: number
+}
+export interface MarketFeed {
+  at: number | null
+  coins: FeedCoin[]
+  error: string | null
+}
+
 export interface ConnectionCheck {
   key: string
   label: string
@@ -492,6 +533,9 @@ export interface DeskSnapshot {
   routing: Routing
   agents: AgentActivity[]
   connection: ConnectionTest
+  marketFeed: MarketFeed
+  /** The agents' current adjustments to the user's settings. */
+  tuning: Tuning | null
   signIns: Record<ProviderId, SignIn>
   accounts: Account[]
   positions: Position[]

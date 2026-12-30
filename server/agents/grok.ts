@@ -1,7 +1,6 @@
 import { mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { ANSWER_SCHEMA } from './judges.ts'
 import type { Ask, Reply } from './judges.ts'
 import type { UsageTracker } from './usage.ts'
 
@@ -64,7 +63,7 @@ export async function askGrok(request: Ask, usage: UsageTracker): Promise<Reply>
   })
   const timeout = new AbortController()
   try {
-    const run = await agent.send(request.prompt, { outputSchema: ANSWER_SCHEMA })
+    const run = await agent.send(request.prompt, { outputSchema: request.schema })
     const late = new Promise<never>((_, no) => {
       const timer = setTimeout(() => {
         void run.cancel().catch(() => {})

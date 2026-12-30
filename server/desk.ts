@@ -17,15 +17,26 @@ import type {
   ScoredCandidate,
   Settings,
   StrategyId,
+  Tuning,
 } from '../shared/types.ts'
 import type { Store } from './store.ts'
 import type { UsageTracker } from './agents/usage.ts'
 import { agreedStrategy, combine } from './agents/judges.ts'
+import type { SearchReview } from './agents/tuning.ts'
 import { projectBalance } from './projection.ts'
 import type { Judges } from './agents/judges.ts'
 import type { AxiomWindow } from './browser/axiom.ts'
 
 const MIN = 60_000
+const REVIEW_EVERY = 15 * MIN
+const emptyReview = (): SearchReview => ({
+  scans: 0,
+  coinsChecked: 0,
+  passedFilters: 0,
+  judged: 0,
+  bought: 0,
+  turnedDownBy: {},
+})
 const OUTCOME_WINDOW = 60 * MIN
 const money = (amount: number) => `${amount < 0 ? '-' : '+'}$${Math.abs(amount).toFixed(2)}`
 const midnight = (now: number) => {
@@ -40,10 +51,10 @@ export interface DeskDeps {
   engine: Engine
   store: Store
   usage: UsageTracker
-  judges: Pick<Judges, 'judge' | 'prepare' | 'activity'>
+  judges: Pick<Judges, 'judge' | 'prepare' | 'activity' | 'tune'>
   axiom: Pick<
     AxiomWindow,
-    'state' | 'detail' | 'url' | 'browserId' | 'showCoin' | 'readPulse' | 'control'
+    'state' | 'detail' | 'url' | 'browserId' | 'showCoin' | 'readPulse' | 'showFeed' | 'control'
   >
   coins: {
     byMint(mints: string[], signal?: AbortSignal): Promise<Candidate[]>
@@ -63,6 +74,11 @@ export class Desk {
   running = false
   /** Keeps automatic start from undoing a Stop. */
   stoppedByUser = false
+  #tuning: Tuning | null = null
+  /** Replaced whenever the user takes back the filters, so a late review is recognised. */
+  #tuningTurn = Symbol()
+  #review: SearchReview = emptyReview()
+  #reviewedAt = 0
   practice = false
   pausedUntil: number | null = null
   study: { mint: string; symbol: string } | null = null
@@ -146,6 +162,7 @@ export class Desk {
     if (route.active.length === 0) throw new Error(route.detail)
     this.running = true
     this.stoppedByUser = false
+    this.#reviewedAt = this.#now()
     this.#deps.judges.prepare(this.settings)
     this.practice = practice
     this.pausedUntil = null
@@ -243,7 +260,36 @@ export class Desk {
     )
     if (this.running && this.#deps.axiom.control === 'agents') this.#schedule(0)
   }
+  /** The user's filters, with the agents' current adjustments on top. */
+  #searchSettings(): Settings {
+    return this.settings.agentTuning
+      ? { ...this.settings, ...this.#tuning?.changes }
+      : this.settings
+  }
+  resetTuning() {
+    this.#tuning = null
+    this.#tuningTurn = Symbol()
+    this.#review = emptyReview()
+    this.#reviewedAt = this.#now()
+    this.say('desk', 'info', 'Search filters are back to your settings.')
+  }
+  async #reviewSearch(signal: AbortSignal) {
+    const { judges } = this.#deps
+    const due = this.#now() - this.#reviewedAt >= REVIEW_EVERY && this.#review.scans >= 5
+    if (!this.settings.agentTuning || !due || !this.checkUsage()) return
+    const turn = this.#tuningTurn
+    const tuning = await judges.tune(this.settings, this.#searchSettings(), this.#review)
+    this.#reviewedAt = this.#now()
+    if (this.#interrupted(signal) || !tuning || turn !== this.#tuningTurn) return
+    this.#review = emptyReview()
+    const same = JSON.stringify(tuning.changes) === JSON.stringify(this.#tuning?.changes ?? {})
+    if (same) return this.say(tuning.provider, 'info', `Kept the search filters. ${tuning.reason}`)
+    this.#tuning = tuning
+    this.say(tuning.provider, 'info', `Adjusted the search filters. ${tuning.reason}`)
+  }
   updateSettings(settings: Settings) {
+    this.#tuning = null
+    this.#tuningTurn = Symbol()
     this.settings = settings
     this.#deps.store.saveSettings(settings)
     this.#deps.onChange?.()
@@ -266,7 +312,7 @@ export class Desk {
     this.#scanTimer = setTimeout(
       () =>
         void this.scan().finally(() => {
-          if (run === this.#abort) this.#schedule(this.settings.scanSeconds * 1000)
+          if (run === this.#abort) this.#schedule(this.#searchSettings().scanSeconds * 1000)
         }),
       ms,
     )
@@ -315,7 +361,7 @@ export class Desk {
     if (this.#scanning === this.#abort || !this.running || this.#deps.axiom.control === 'user')
       return
     this.#scanning = this.#abort
-    const settings = this.settings
+    const settings = this.#searchSettings()
     const { engine, store, axiom } = this.#deps
     const abort = this.#abort
     try {
@@ -339,6 +385,9 @@ export class Desk {
           scored.signals.some((signal) => signal.enter && !busy.has(signal.strategy)),
       )
       this.#candidates = funnel.survivors.slice(0, 12)
+      this.#review.scans++
+      this.#review.coinsChecked += universe.length
+      this.#review.passedFilters += funnel.survivors.length
       this.say(
         'desk',
         'info',
@@ -356,6 +405,8 @@ export class Desk {
         )
         await Promise.all(ready.map((scored) => this.#decide(scored, abort.signal)))
       }
+      if (!this.practice) await axiom.showFeed()
+      await this.#reviewSearch(abort.signal)
       if (!this.#interrupted(abort.signal) && this.pausedUntil === null)
         this.#set(
           this.positions.length ? 'holding' : 'scanning',
@@ -456,11 +507,15 @@ export class Desk {
     const stats =
       !this.practice && facts.pairAddress ? (await axiom.showCoin(facts.pairAddress)).axiom : null
     const coin = this.#withAxiomFigures(facts, stats)
-    const updated = { ...scored, candidate: coin, score: engine.score(coin, this.settings) }
+    const updated = {
+      ...scored,
+      candidate: coin,
+      score: engine.score(coin, this.#searchSettings()),
+    }
     this.#candidates = this.#candidates.map((scored) =>
       scored.candidate.mint === coin.mint ? updated : scored,
     )
-    const fact = engine.factCheck(coin, this.settings, this.#now())
+    const fact = engine.factCheck(coin, this.#searchSettings(), this.#now())
     if (!fact) return updated
     this.#reject(fact)
     return null
@@ -529,6 +584,7 @@ export class Desk {
       })
     if (answers.length && tick) {
       store.saveDecision(decision)
+      this.#review.judged++
       this.#pending.push(decision)
     }
   }
@@ -569,6 +625,8 @@ export class Desk {
   #reject(rejection: Rejection) {
     this.#deps.store.bench(rejection.mint, rejection.at + rejection.benchMinutes * MIN)
     this.#rejections.unshift(rejection)
+    this.#review.turnedDownBy[rejection.check] =
+      (this.#review.turnedDownBy[rejection.check] ?? 0) + 1
     this.#rejections.length = Math.min(this.#rejections.length, 150)
   }
   #buy(
@@ -593,6 +651,7 @@ export class Desk {
     decision.strategies.push(strategy)
     this.positions.push(position)
     this.#bought.add(coin.mint)
+    this.#review.bought++
     this.#deps.store.savePosition(position)
     this.#account(strategy, (account) => ({
       ...account,
@@ -746,7 +805,10 @@ export class Desk {
     })
   }
 
-  snapshot(): Omit<DeskSnapshot, 'browsers' | 'attachPort' | 'connection' | 'signIns'> {
+  snapshot(): Omit<
+    DeskSnapshot,
+    'browsers' | 'attachPort' | 'connection' | 'signIns' | 'marketFeed'
+  > {
     const now = this.#now()
     const { axiom, usage, store, engine } = this.#deps
     return {
@@ -765,6 +827,7 @@ export class Desk {
       },
       usage: usage.all(this.settings, now),
       agents: this.#deps.judges.activity,
+      tuning: this.#tuning,
       routing: usage.routing(this.settings, now),
       accounts: this.accounts,
       positions: this.positions,

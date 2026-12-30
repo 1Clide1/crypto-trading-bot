@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { engine as real } from '../server/engine/index.ts'
+import { allowedChanges } from '../server/agents/tuning.ts'
 import { Store } from '../server/store.ts'
 import { UsageTracker, route } from '../server/agents/usage.ts'
 import {
@@ -133,23 +134,26 @@ function setup(
     control: 'agents' as 'agents' | 'user',
     showCoin: vi.fn(async () => ({ axiom: stats, excerpt: 'Bundlers\n3%' })),
     readPulse: vi.fn(async () => ['P']),
+    showFeed: vi.fn(async () => undefined),
+    feedControls: async () => ['Filter'],
   }
   const coins = { byMint: vi.fn(async () => [coin]), byPool: vi.fn(async () => [coin]) }
   const judge = vi.fn<Judges['judge']>(async () => ({
     answers: options.answers ?? [answer('claude'), answer('grok')],
     failures: [],
   }))
+  const tune = vi.fn<Judges['tune']>(async () => null)
   const desk = new Desk({
     engine,
     store,
     usage,
     axiom,
     coins,
-    judges: { judge, prepare: vi.fn(), activity: [] },
+    judges: { judge, tune, prepare: vi.fn(), activity: [] },
     now: () => market.now,
   })
   open.push(desk)
-  return { market, store, usage, desk, axiom, judge, coins, engine }
+  return { market, store, usage, desk, axiom, judge, coins, engine, tune }
 }
 async function bought(options: Parameters<typeof setup>[0] = {}) {
   const bench = setup(options)
@@ -254,12 +258,14 @@ describe('desk', () => {
         control: 'agents',
         showCoin: async () => ({ axiom: null, excerpt: '' }),
         readPulse: async () => [],
+        showFeed: async () => undefined,
       },
       coins: { byMint: async () => [], byPool: async () => [] },
       judges: {
         judge: async () => ({ answers: [], failures: [] }),
         prepare: vi.fn(),
         activity: [],
+        tune: async () => null,
       },
       now: () => market.now,
     })
@@ -374,6 +380,54 @@ describe('desk', () => {
     expect(store.trades()).toHaveLength(1)
     const account = desk.accounts.find((entry) => entry.strategy === 'scalp')!
     expect(account.cashUsd).toBeCloseTo(account.startUsd + store.trades()[0]!.pnlUsd, 6)
+  })
+  it('returns to the live feed after every look', async () => {
+    const { axiom } = await bought()
+    expect(axiom.showFeed).toHaveBeenCalled()
+    expect(axiom.showFeed.mock.invocationCallOrder[0]).toBeGreaterThan(
+      axiom.showCoin.mock.invocationCallOrder[0]!,
+    )
+  })
+  it('uses an agent adjustment, keeps the user settings, and can go back', async () => {
+    const { desk, market, tune, engine } = setup()
+    const original = engine.funnel.bind(engine)
+    const funnel = vi.fn(original)
+    engine.funnel = funnel
+    tune.mockResolvedValue({
+      provider: 'claude',
+      changes: { minScore: 50 },
+      reason: 'Too strict.',
+      at: 0,
+    })
+    desk.start(false)
+    for (const minute of [1, 2, 3, 4, 20]) {
+      market.now = NOON + minute * MIN
+      await desk.scan()
+      desk.closeAll('manual', '')
+    }
+    expect(tune).toHaveBeenCalledTimes(1)
+    await desk.scan()
+    expect(funnel.mock.lastCall![1].minScore).toBe(50)
+    expect(desk.settings.minScore).toBe(DEFAULT_SETTINGS.minScore)
+    desk.resetTuning()
+    await desk.scan()
+    expect(funnel.mock.lastCall![1].minScore).toBe(DEFAULT_SETTINGS.minScore)
+  })
+  it('drops an agent adjustment that arrives after the user changed the filters', async () => {
+    const { desk, market, tune } = setup()
+    desk.start(false)
+    const mine = { ...DEFAULT_SETTINGS, minLiquidityUsd: 200_000 }
+    tune.mockImplementationOnce(async () => {
+      desk.updateSettings(mine)
+      return { provider: 'claude', changes: { minLiquidityUsd: 100_000 }, reason: '', at: 0 }
+    })
+    for (const minute of [1, 2, 3, 4, 20]) {
+      market.now = NOON + minute * MIN
+      await desk.scan()
+      desk.closeAll('manual', '')
+    }
+    expect(tune).toHaveBeenCalledTimes(1)
+    expect(desk.snapshot()).toMatchObject({ tuning: null, settings: mine })
   })
   it('starts by itself once signed in, but never undoes a Stop', () => {
     const { desk, axiom, usage } = setup({ axiom: 'waiting-for-sign-in' })
@@ -530,6 +584,28 @@ describe('usage', () => {
   })
 })
 
+describe('allowedChanges', () => {
+  it('lets safety filters get stricter, never looser', () => {
+    const loose = { minMcapUsd: 1000, minLiquidityUsd: 1, maxBundlerPct: 90, maxTopHoldersPct: 99 }
+    expect(allowedChanges(DEFAULT_SETTINGS, loose)).toEqual({})
+    expect(allowedChanges(DEFAULT_SETTINGS, { maxBundlerPct: 8, minMcapUsd: 5e6 })).toEqual({
+      maxBundlerPct: 8,
+      minMcapUsd: 5e6,
+    })
+  })
+  it('ignores anything that is not a search filter, or not a number', () => {
+    const sneaky = { hardStopPct: 50, riskPerTradePct: 99, minConfidence: 0, minScore: 'low' }
+    expect(allowedChanges(DEFAULT_SETTINGS, sneaky)).toEqual({})
+    expect(allowedChanges(DEFAULT_SETTINGS, null)).toEqual({})
+  })
+  it('keeps extreme values inside the range', () => {
+    expect(allowedChanges(DEFAULT_SETTINGS, { minScore: 0, scanSeconds: 1 })).toEqual({
+      minScore: 45,
+      scanSeconds: 30,
+    })
+  })
+})
+
 describe('browser', () => {
   it('reads the bundler share in either order, and never invents one', () => {
     expect(parseBundlers('Top 10 H.\n18.2%\nBundlers\n4.35%')).toBe(4.35)
@@ -566,6 +642,9 @@ describe('browser', () => {
     })
     expect(excerptOf(page)).toContain('$4.25M')
     expect(excerptOf(page)).not.toMatch(/9,999|abc/)
+    expect(excerptOf('$9,999\nMC\nMain wallet\nBundlers 4% Someone')).toBe(
+      'MC: no figure beside it\nBundlers: no figure beside it',
+    )
   })
   it('tests the whole connection once the user is signed in', async () => {
     const { axiom } = setup()

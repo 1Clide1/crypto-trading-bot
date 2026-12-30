@@ -99,7 +99,7 @@ class WarmClaude {
   #onMessage: ((message: Message) => void) | null = null
   #onDeath: ((error: Error) => void) | null = null
 
-  constructor(model: string, system: string) {
+  constructor(model: string, system: string, schema: object) {
     this.#process = spawn(
       'claude',
       [
@@ -123,7 +123,7 @@ class WarmClaude {
         '--system-prompt',
         system,
         '--json-schema',
-        JSON.stringify(ANSWER_SCHEMA),
+        JSON.stringify(schema),
       ],
       { cwd: tmpdir(), env: cleanEnv(), windowsHide: true },
     )
@@ -212,18 +212,18 @@ setInterval(() => {
   }
 }, 60_000).unref()
 
-function take(model: string, system: string): WarmClaude {
-  const key = `${model}\n${system}`
+function take(model: string, system: string, schema: object): WarmClaude {
+  const key = `${model}\n${system}\n${JSON.stringify(schema)}`
   const list = (pool.get(key) ?? []).filter((worker) => !worker.dead)
   const idle = list.find((worker) => !worker.busy)
-  const worker = idle ?? new WarmClaude(model, system)
+  const worker = idle ?? new WarmClaude(model, system, schema)
   worker.busy = true
   pool.set(key, idle ? list : [...list, worker])
   return worker
 }
 /** Starts a process ahead of time, so the first coin does not wait for it. */
 export function prepareClaude(model: string, system: string) {
-  take(model, system).busy = false
+  take(model, system, ANSWER_SCHEMA).busy = false
 }
 export function closeClaude() {
   for (const list of pool.values()) for (const worker of list) worker.kill()
@@ -231,7 +231,7 @@ export function closeClaude() {
 }
 
 export async function askClaude(request: Ask, usage: UsageTracker): Promise<Reply> {
-  const message = await take(request.model, request.system).ask(
+  const message = await take(request.model, request.system, request.schema).ask(
     request.prompt,
     request.timeoutMs,
     (message) => {

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, MouseEvent, WheelEvent } from 'react'
 import type { DeskSnapshot } from '../../shared/types.ts'
+import { LiveFeed } from './LiveFeed.tsx'
 import { Button, Problem, post, useAction } from './lib.tsx'
 
 const KEYS = new Set([
@@ -23,14 +24,14 @@ function Connect({ desk }: { desk: DeskSnapshot }) {
   if (!desk.browsers.length)
     return <p className="p-6">No supported browser was found. Install Chrome, Edge or Floorp.</p>
   return (
-    <div className="m-auto w-full max-w-xl p-6">
-      <h2 className="text-2xl leading-tight font-semibold">Open Axiom to begin</h2>
+    <div className="w-full border-b border-line p-5">
+      <h2 className="text-xl leading-tight font-semibold">Open Axiom to begin</h2>
       <p className="mt-1 text-soft">
         You sign in yourself, in the browser window. The desk never sees your password, and each
         launch starts signed out.
       </p>
-      <fieldset className="mt-5">
-        <legend className="mb-2 font-medium">Browser</legend>
+      <fieldset className="mt-3">
+        <legend className="sr-only">Browser</legend>
         <div className="flex flex-wrap gap-2">
           {desk.browsers.map((browser) => (
             <label
@@ -61,7 +62,7 @@ function Connect({ desk }: { desk: DeskSnapshot }) {
       </div>
       <Problem>{error ?? (desk.axiom.state === 'error' ? desk.axiom.detail : null)}</Problem>
       {chosen && (
-        <details className="mt-5">
+        <details className="mt-3">
           <summary className="cursor-pointer font-medium">
             Use a browser I opened myself instead
           </summary>
@@ -194,6 +195,9 @@ export function View({ desk }: { desk: DeskSnapshot }) {
             {yourTurn && (
               <b className="mr-2 rounded-full bg-pink px-2.5 py-0.5 text-on-fill">Your turn</b>
             )}
+            {state === 'signed-in' && !mine && /\/pulse/.test(desk.axiom.url ?? '') && (
+              <b className="mr-2 rounded-full bg-mint px-2.5 py-0.5 text-on-fill">Live feed</b>
+            )}
             {mine ? 'You are in control. The agents have stopped.' : detail}
           </p>
           <Button
@@ -217,7 +221,14 @@ export function View({ desk }: { desk: DeskSnapshot }) {
           <Problem>{error}</Problem>
         </header>
       )}
-      {open ? <Live desk={desk} /> : <Connect desk={desk} />}
+      {open ? (
+        <Live desk={desk} />
+      ) : (
+        <>
+          <Connect desk={desk} />
+          <LiveFeed desk={desk} />
+        </>
+      )}
     </section>
   )
 }

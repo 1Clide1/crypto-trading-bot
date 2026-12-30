@@ -10,6 +10,9 @@ import type { PageFacts } from './reading.ts'
 const HOME = 'https://axiom.trade/'
 /** Wide enough for Axiom's desktop layout, and the shape of the in-app view. */
 const WINDOW = { width: 1560, height: 1000 }
+/** Only these words are collected, so account names and balances are never included. */
+const FEED_CONTROL =
+  /^(filters?|settings?|display|columns?|sort|presets?|new pairs|final stretch|migrated|apply( all)?|reset|protocols?|audit|metrics|socials)\b[^\d$]*$/i
 const NOTHING_READ: CoinReading = { axiom: null, excerpt: '' }
 
 export interface CoinReading {
@@ -237,17 +240,38 @@ export class AxiomWindow {
     }
   }
 
+  /** Goes back to the live feed, where the agents watch between coins. */
+  showFeed(): Promise<void> {
+    const next = this.#queue.then(() => this.#openPulse()).catch(() => {})
+    this.#queue = next
+    return next
+  }
+  async #openPulse() {
+    const page = this.#page
+    if (!page || this.control === 'user' || this.state !== 'signed-in') return
+    if (/\/pulse/.test(page.url())) return
+    await page.goto(`${HOME}pulse?chains=sol`, { waitUntil: 'domcontentloaded', timeout: 15_000 })
+  }
+
+  /** Names of the feed's own filter and display controls, to learn what Axiom offers. */
+  async feedControls(): Promise<string[]> {
+    const names = await this.#page
+      ?.evaluate(() =>
+        [...document.querySelectorAll('button, [role=button], [role=tab]')].map((element) =>
+          (element.getAttribute('aria-label') ?? element.textContent).trim(),
+        ),
+      )
+      .catch(() => [])
+    return [...new Set(names)].filter((name) => name.length < 30 && FEED_CONTROL.test(name))
+  }
+
   /** Pool addresses of the coins listed on Axiom's Pulse page. */
   readPulse(): Promise<string[]> {
     const next = this.#queue
       .then(async () => {
         const page = this.#page
         if (!page || this.control === 'user' || this.state !== 'signed-in') return []
-        if (!/\/pulse/.test(page.url()))
-          await page.goto(`${HOME}pulse?chains=sol`, {
-            waitUntil: 'domcontentloaded',
-            timeout: 15_000,
-          })
+        await this.#openPulse()
         const found = await poll(12, async () => {
           const links = await page.evaluate(() =>
             [...document.querySelectorAll('a[href*="/meme/"]')].map(

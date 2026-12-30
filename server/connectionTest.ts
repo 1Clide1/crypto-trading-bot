@@ -2,7 +2,10 @@ import type { AxiomStats, Candidate, ConnectionCheck, ConnectionTest } from '../
 import type { AxiomWindow } from './browser/axiom.ts'
 
 interface TestDeps {
-  axiom: Pick<AxiomWindow, 'state' | 'detail' | 'control' | 'readPulse' | 'showCoin'>
+  axiom: Pick<
+    AxiomWindow,
+    'state' | 'detail' | 'control' | 'readPulse' | 'showCoin' | 'showFeed' | 'feedControls'
+  >
   coinsByPool: (pools: string[]) => Promise<Candidate[]>
   onChange: () => void
 }
@@ -86,6 +89,7 @@ export class ConnectionTester {
       if (stuck) this.#mark(stuck.key as StepKey, 'fail', (error as Error).message)
     })
     this.result = { ...this.result, running: false, finishedAt: Date.now() }
+    void axiom.showFeed()
     this.#deps.onChange()
   }
 
@@ -95,6 +99,7 @@ export class ConnectionTester {
     const pools = await axiom.readPulse()
     if (!pools.length)
       return this.#mark('pulse', 'fail', 'Pulse opened, but no coins could be read from it.')
+    const controls = (await axiom.feedControls()).join(', ') || 'none recognised'
     this.#mark('pulse', 'pass', `Read ${pools.length} coins.`)
 
     this.#mark('market', 'running', 'Looking them up.')
@@ -110,7 +115,7 @@ export class ConnectionTester {
     const coin = coins.toSorted((left, right) => right.liquidityUsd - left.liquidityUsd)[0]!
     this.#mark('coin', 'running', `Opening ${coin.symbol}.`)
     const { axiom: stats, excerpt } = await axiom.showCoin(coin.pairAddress ?? '')
-    this.result = { ...this.result, report: excerpt }
+    this.result = { ...this.result, report: `${excerpt}\nFeed controls: ${controls}` }
     const found = (Object.keys(STAT_NAMES) as (keyof AxiomStats)[]).flatMap((key) => {
       const value = stats?.[key]
       return value == null ? [] : [describe(key, value)]

@@ -6,8 +6,12 @@ import type {
   ProviderId,
   Settings,
   StrategyId,
+  Tuning,
 } from '../../shared/types.ts'
+import type { SDKAgent } from '@cursor/sdk'
 import type { UsageTracker } from './usage.ts'
+import { TUNING_PROMPT, TUNING_SCHEMA, allowedChanges, tuningRequest } from './tuning.ts'
+import type { SearchReview } from './tuning.ts'
 import { askClaude, prepareClaude } from './claude.ts'
 import { askGrok } from './grok.ts'
 
@@ -34,6 +38,7 @@ interface Subject {
   symbol: string
   prompt: string
 }
+const SEARCH_TOPIC = 'the search filters'
 const PRACTICE_COIN: Subject = {
   symbol: 'a practice coin',
   prompt:
@@ -73,7 +78,12 @@ export const ANSWER_SCHEMA = {
   additionalProperties: false,
 }
 
+export type Schema = Extract<
+  NonNullable<NonNullable<Parameters<SDKAgent['send']>[1]>['outputSchema']>,
+  object
+>
 export interface Ask {
+  schema: Schema
   system: string
   prompt: string
   model: string
@@ -196,6 +206,46 @@ export class Judges {
       prepareClaude(settings.claudeModel, systemPrompt(seat.focus))
   }
 
+  /** Asks the model with the most usage left whether the search filters should change. */
+  async tune(user: Settings, current: Settings, review: SearchReview): Promise<Tuning | null> {
+    const provider = this.#usage.routing(user).preferred
+    if (!provider) return null
+    const startedAt = Date.now()
+    const thinking = (busy: boolean) =>
+      this.#update(provider, SEATS[0], (agent) => ({
+        thinkingAbout: busy
+          ? [...agent.thinkingAbout, SEARCH_TOPIC]
+          : agent.thinkingAbout.filter((topic) => topic !== SEARCH_TOPIC),
+      }))
+    thinking(true)
+    try {
+      const { value, tokens } = await this.#ask[provider](
+        {
+          system: TUNING_PROMPT,
+          prompt: tuningRequest(user, current, review),
+          model: provider === 'claude' ? user.claudeModel : user.grokModel,
+          timeoutMs: 45_000,
+          schema: TUNING_SCHEMA,
+        },
+        this.#usage,
+      )
+      this.#usage.record(provider, { tokens, latencyMs: Date.now() - startedAt })
+      const { reason } = value as { reason?: unknown }
+      return {
+        provider,
+        changes: allowedChanges(user, value),
+        reason: typeof reason === 'string' ? reason.slice(0, 240) : 'No reason given.',
+        at: Date.now(),
+      }
+    } catch (failure) {
+      const error = (failure as Error).message.slice(0, 240)
+      this.#usage.record(provider, { tokens: 0, latencyMs: Date.now() - startedAt, error })
+      return null
+    } finally {
+      thinking(false)
+    }
+  }
+
   /** One small question, to prove the model answers and to learn how much usage is left. */
   async sayHello(
     provider: ProviderId,
@@ -253,7 +303,13 @@ export class Judges {
   ): Promise<JudgeAnswer | JudgeFailure> {
     const startedAt = Date.now()
     const model = provider === 'claude' ? settings.claudeModel : settings.grokModel
-    const ask: Ask = { system: systemPrompt(seat.focus), prompt, model, timeoutMs: 45_000 }
+    const ask: Ask = {
+      system: systemPrompt(seat.focus),
+      prompt,
+      model,
+      timeoutMs: 45_000,
+      schema: ANSWER_SCHEMA,
+    }
     const finished = (agent: AgentActivity) => ({
       thinkingAbout: agent.thinkingAbout.filter((name) => name !== symbol),
     })
