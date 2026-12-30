@@ -90,6 +90,10 @@ No strategy wins 99% of its trades. The analytics tab uses a goal that can be me
 that the average trade makes money after fees, over at least 200 trades and 14 days, plus five other
 checks. Until all of them pass, treat every strategy as unproven.
 
+**First results are negative.** On 35 recent coins, none of 36 simple buy-the-rise rules made money after
+fees, and none beat buying at random moments. The agents and the Axiom holder data were not part of that
+test, so whether they add an edge is what the paper trading is for.
+
 `npm run backtest` replays the strategies on recent prices, and `npm run research` compares rules with
 random entries. Past results do not predict future ones. Most people who trade these coins lose money.
 
