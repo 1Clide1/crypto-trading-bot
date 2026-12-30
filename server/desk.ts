@@ -776,6 +776,9 @@ export class Desk {
   #tryToBuy(scored: ScoredCandidate, decision: Decision, isPractice: boolean): string | null {
     const { candidate: coin, signals } = scored
     if (this.#bought.has(coin.mint)) return 'Already bought once, so it is not bought again.'
+    const costPct = this.#quoted.get(coin.mint)
+    if (costPct !== undefined && costPct > RULES.maxCostPct)
+      return `Buying and selling it costs ${costPct.toFixed(1)}%, more than the ${RULES.maxCostPct}% limit.`
     const byStrength = signals
       .filter((signal) => signal.enter)
       .toSorted((left, right) => right.strength - left.strength)

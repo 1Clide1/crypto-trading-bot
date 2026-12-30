@@ -82,7 +82,8 @@ export const ANSWER_SCHEMA = {
     },
     p_manipulated: {
       type: 'number',
-      description: 'Probability from 0 to 1 that a few linked wallets are driving the price.',
+      description:
+        'Probability from 0 to 1 that a few linked wallets are driving the price. held_by_linked_wallets_pct is measured on the blockchain: under 10 is normal and speaks against it, over 25 is a clear warning.',
     },
     best_strategy: {
       type: 'string',

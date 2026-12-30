@@ -82,6 +82,9 @@ the code enforces the numbers, so the page, the agents and the code cannot drift
   what it takes to come out ahead after costs.
 - **Practice first.** For the first 30 trades of each strategy, 40% is enough, so there are results to learn
   from. These are marked "practice", and real money never copies them.
+- **Skip bundled coins.** When wallets linked to each other hold more than 25% of a coin, it is not bought.
+  RugCheck says which wallets are linked, and the app reads what they hold now from Solana.
+- **Skip expensive coins.** Nothing is bought when getting in and out costs more than 3%.
 - **Learn from every coin.** Each coin a strategy wants is followed with its real stop, targets and costs, bought
   or not. Those results set the odds the agents start from and what the feed looks for.
 - **Sell** by rule: the stop sells everything, profits are taken in slices, and every trade has a time limit.
@@ -105,7 +108,7 @@ The feed also keeps score of itself. It records what every listed coin would hav
 costs, whether or not it was bought. If "Ready" does not beat the rest, the order is not worth following.
 
 **The agents decide what comes first.** Every 10 minutes Grok reviews what each strategy has really made and
-what the market offers, then chooses a strategy to look for and up to three traits that count extra, such as
+what the market offers, then chooses a strategy to look for, the launchpad with the best results and up to three traits that count extra, such as
 growing holders or deep liquidity. The line above the feed always says what it is looking for and why. It can
 also make the filters stricter than yours about safety, never looser, and cannot change stops, trade sizes or
 loss limits. See or undo its changes in **Settings, Trading**.
@@ -172,7 +175,8 @@ cap, 10% from $1M to $10M and 4% above $10M, so the minimum stays at $1M.
 `npm run backtest` replays the strategies on recent prices, and `npm run research` compares rules with
 random entries. Past results do not predict future ones. Most people who trade these coins lose money.
 
-Analytics also projects each strategy forward: what $100 could become in 7, 30 and 90 days if results
+Analytics also charts every trade, compares launchpads and coins with many linked wallets, and shows which
+multiple would have been best to sell at, from 1.05× to 2×. It projects each strategy forward: what $100 could become in 7, 30 and 90 days if results
 stay the same, with a range instead of a single promise. It stays blank until a strategy has 20 trades.
 
 ## Dark and light

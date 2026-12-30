@@ -58,12 +58,12 @@ function summaryOf(label: string, own: Tryout[]): GroupRecord {
 export class Tryouts {
   #deps: TryoutDeps
   #all: Tryout[]
-  #pricedAt = new Map<string, number>()
   constructor(deps: TryoutDeps) {
     this.#deps = deps
     this.#all = deps.store.tryouts()
-    // Nobody watched the price while the app was closed, so these cannot be measured.
-    for (const tryout of this.#open()) this.#finish(tryout, 'missed')
+    // After a quick restart nothing was missed. After a longer one the price in between is unknown.
+    for (const tryout of this.#open())
+      if (this.#now() - (tryout.checkedAt ?? 0) >= LONGEST_GAP_MS) this.#finish(tryout, 'missed')
   }
   #now = () => (this.#deps.now ?? Date.now)()
   #open() {
@@ -71,7 +71,6 @@ export class Tryouts {
   }
   #finish(tryout: Tryout, status: 'done' | 'missed') {
     Object.assign(tryout, { status, position: null })
-    this.#pricedAt.delete(tryout.id)
     this.#deps.store.saveTryout(tryout)
   }
 
@@ -140,8 +139,8 @@ export class Tryouts {
     const prices = new Map(ticks.map((tick) => [tick.mint, tick]))
     for (const tryout of this.#open()) {
       const tick = prices.get(tryout.mint)
-      if (tick) this.#pricedAt.set(tryout.id, now)
-      if (now - (this.#pricedAt.get(tryout.id) ?? tryout.at) >= LONGEST_GAP_MS) {
+      if (tick) tryout.checkedAt = now
+      if (now - (tryout.checkedAt ?? tryout.at) >= LONGEST_GAP_MS) {
         this.#finish(tryout, 'missed')
         continue
       }
@@ -165,6 +164,7 @@ export class Tryouts {
       }
       if (!tryout.position && tryout.upFirst !== 'pending' && tryout.endPct !== null)
         this.#finish(tryout, 'done')
+      else this.#deps.store.saveTryout(tryout)
     }
   }
   #planOf(strategy: StrategyId) {

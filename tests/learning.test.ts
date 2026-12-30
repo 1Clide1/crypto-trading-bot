@@ -31,8 +31,8 @@ const wanted = (
   why: '',
 })
 
-function following(store = new Store(':memory:'), settings = free) {
-  const clock = { now: NOON }
+function following(store = new Store(':memory:'), settings = free, now = NOON) {
+  const clock = { now }
   const tryouts = new Tryouts({
     engine: real,
     store,
@@ -94,8 +94,17 @@ describe('Tryouts', () => {
     tryouts.onPrices([])
     expect(record('scalp')).toMatchObject({ measured: 0, missed: 1, avgPct: null, graded: 0 })
     tryouts.note([wanted('B', ['scalp'])])
-    const reopened = following(store)
+    const reopened = following(store, free, clock.now + 5 * MIN)
     expect(reopened.record('scalp')).toMatchObject({ measured: 0, following: 0, missed: 2 })
+  })
+  it('keeps following through a quick restart', () => {
+    const { tryouts, tick, clock, store } = following()
+    tryouts.note([wanted('A', ['scalp'])])
+    tick('A', 1.03)
+    const reopened = following(store, free, clock.now + 20_000)
+    expect(reopened.record('scalp')).toMatchObject({ following: 1, missed: 0 })
+    reopened.tick('A', 0.93)
+    expect(reopened.record('scalp').measured).toBe(1)
   })
   it('finds the multiple that would have paid best, with the same stop', () => {
     const { tryouts, tick } = following()
@@ -216,7 +225,7 @@ describe('what the agents are told', () => {
 const open: Desk[] = []
 afterEach(() => open.splice(0).forEach((desk) => desk.shutdown()))
 
-function trader(odds: number, more: Partial<JudgeAnswer> = {}, changes = {}) {
+function trader(odds: number, more: Partial<JudgeAnswer> = {}, changes = {}, costPct = 1) {
   const market = { now: NOON }
   const store = new Store(':memory:')
   store.saveSettings({ ...DEFAULT_SETTINGS, ...changes })
@@ -255,6 +264,7 @@ function trader(odds: number, more: Partial<JudgeAnswer> = {}, changes = {}) {
     store,
     usage,
     live,
+    costPct: async () => costPct,
     now: () => market.now,
     engine: {
       ...real,
@@ -308,6 +318,11 @@ describe('practice trades', () => {
     world.desk.closeAll('manual', '')
     expect(world.store.trades()[0]!.isPractice).toBe(true)
     expect(world.desk.analytics().readiness.checks[0]).toMatchObject({ detail: '0 so far' })
+  })
+  it('leaves a coin alone that is too expensive to trade', async () => {
+    const world = trader(0.7, {}, {}, 5)
+    expect(await scan(world)).toEqual([])
+    expect(world.store.decisions()[0]!.reason).toMatch(/costs 5.0%/)
   })
   it('copies only full-confidence trades to real money', async () => {
     const world = trader(0.7)

@@ -487,6 +487,8 @@ export interface Tryout {
   launchpad?: string | null
   bundledPct?: number | null
   /** The best gain before the stop or the time limit, and where the price stood then. */
+  /** When its price was last seen. */
+  checkedAt?: number
   peakPct?: number
   endPct?: number | null
 }

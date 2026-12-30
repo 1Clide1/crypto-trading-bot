@@ -7,6 +7,8 @@ export const RULES = {
   maxMoveSpent: 0.7,
   /** The most a price may move while the judges are thinking. */
   maxDriftPct: 5,
+  /** Buying and selling again may cost at most this much of the trade. */
+  maxCostPct: 3,
   practiceTrades: 30,
   practiceConfidence: 0.4,
   minutesPerFeedPlan: 10,
@@ -75,6 +77,7 @@ export function playbook(settings: Settings): { title: string; rules: string[] }
               `Practice: for the first ${RULES.practiceTrades} trades of each strategy, ${share(RULES.practiceConfidence)} is enough, so there are results to learn from. Real money never copies these.`,
             ]
           : []),
+        `Never when buying and selling the coin costs more than ${RULES.maxCostPct}% together, by live quotes.`,
         `At most ${settings.maxPositionPct}% of the balance per trade, one open trade per strategy, and each coin only once, ever.`,
       ],
     },
