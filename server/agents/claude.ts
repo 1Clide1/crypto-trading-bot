@@ -221,6 +221,10 @@ function take(model: string, system: string): WarmClaude {
   pool.set(key, idle ? list : [...list, worker])
   return worker
 }
+/** Starts a process ahead of time, so the first coin does not wait for it. */
+export function prepareClaude(model: string, system: string) {
+  take(model, system).busy = false
+}
 export function closeClaude() {
   for (const list of pool.values()) for (const worker of list) worker.kill()
   pool.clear()

@@ -127,7 +127,7 @@ function projectionRow(projection: Projection) {
   const waiting = `needs ${tradesNeeded - trades} more trades`
   const balanceAfter = (days: number) => {
     const balance = balances.find((entry) => entry.days === days)
-    if (!balance) return waiting
+    if (!balance) return 'not yet'
     return (
       <span key={days}>
         <b>{usd(balance.middleUsd)}</b>
@@ -144,7 +144,7 @@ function projectionRow(projection: Projection) {
       STRATEGY[strategy],
       tradesPerDay === null ? waiting : tradesPerDay.toFixed(1),
       ...[7, 30, 90].map(balanceAfter),
-      balances.length ? doubling : waiting,
+      balances.length ? doubling : 'not yet',
     ],
   }
 }

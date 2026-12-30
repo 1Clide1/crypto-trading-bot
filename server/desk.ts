@@ -39,7 +39,7 @@ export interface DeskDeps {
   engine: Engine
   store: Store
   usage: UsageTracker
-  judges: Pick<Judges, 'judge'>
+  judges: Pick<Judges, 'judge' | 'prepare'>
   axiom: Pick<
     AxiomWindow,
     'state' | 'detail' | 'url' | 'browserId' | 'showCoin' | 'readPulse' | 'control'
@@ -139,6 +139,7 @@ export class Desk {
     const route = this.#deps.usage.routing(this.settings)
     if (route.active.length === 0) throw new Error(route.detail)
     this.running = true
+    this.#deps.judges.prepare(this.settings)
     this.practice = practice
     this.pausedUntil = null
     this.#abort = new AbortController()

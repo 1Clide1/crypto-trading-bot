@@ -7,7 +7,7 @@ import type {
   StrategyId,
 } from '../../shared/types.ts'
 import type { UsageTracker } from './usage.ts'
-import { askClaude, claudeSignedIn } from './claude.ts'
+import { askClaude, claudeSignedIn, prepareClaude } from './claude.ts'
 import { askGrok, grokSignedIn } from './grok.ts'
 
 /** What each seat concentrates on. Every seat answers the same questions so answers can be compared. */
@@ -154,6 +154,12 @@ export class Judges {
   ) {
     this.#usage = usage
     this.#ask = ask
+  }
+
+  prepare(settings: Settings) {
+    if (!this.#usage.routing(settings).active.includes('claude')) return
+    for (const seat of SEATS.slice(0, Math.max(1, settings.agentsPerProvider)))
+      prepareClaude(settings.claudeModel, systemPrompt(seat.focus))
   }
 
   async refreshSignIns() {

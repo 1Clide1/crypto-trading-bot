@@ -141,7 +141,7 @@ function setup(
     usage,
     axiom,
     coins,
-    judges: { judge },
+    judges: { judge, prepare: vi.fn() },
     now: () => market.now,
   })
   open.push(desk)
@@ -252,7 +252,7 @@ describe('desk', () => {
         readPulse: async () => [],
       },
       coins: { byMint: async () => [], byPool: async () => [] },
-      judges: { judge: async () => ({ answers: [], failures: [] }) },
+      judges: { judge: async () => ({ answers: [], failures: [] }), prepare: vi.fn() },
       now: () => market.now,
     })
     expect(again.positions).toEqual(desk.positions)

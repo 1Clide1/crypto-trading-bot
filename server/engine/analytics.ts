@@ -249,63 +249,61 @@ function readinessFor(
   const checks: ReadinessCheck[] = [
     {
       key: 'trades',
-      label: 'At least 200 closed trades',
+      label: 'At least 200 finished trades',
       passed: (stats?.trades ?? 0) >= 200,
-      detail: `${stats?.trades ?? 0} closed trades`,
+      detail: `${stats?.trades ?? 0} so far`,
     },
     {
       key: 'days',
-      label: 'At least 14 days of sample',
+      label: 'At least 14 days of trading',
       passed: sampleDays(rows) >= 14,
-      detail: `${sampleDays(rows).toFixed(2)} days`,
+      detail: `${sampleDays(rows).toFixed(1)} days so far`,
     },
     {
       key: 'confidence',
-      label: 'Confidence mean trade is profitable ≥ 99%',
+      label: '99% sure the average trade is profitable',
       passed: (stats?.confidenceProfitablePct ?? 0) >= 99,
       detail:
         stats?.confidenceProfitablePct == null
-          ? 'confidence unknown (need 20 trades)'
-          : `${stats.confidenceProfitablePct.toFixed(2)}%`,
+          ? 'Known after 20 trades'
+          : `${stats.confidenceProfitablePct.toFixed(1)}% sure`,
     },
     {
       key: 'profit-factor',
-      label: 'Profit factor ≥ 1.3',
+      label: 'Wins at least 1.3 times what it loses',
       passed: (stats?.profitFactor ?? 0) >= 1.3,
       detail:
         stats?.profitFactor == null
-          ? 'profit factor unknown (no losses yet)'
-          : stats.profitFactor.toFixed(3),
+          ? 'Known after the first loss'
+          : `${stats.profitFactor.toFixed(2)} times`,
     },
     {
       key: 'drawdown',
-      label: 'Max drawdown ≤ 15%',
+      label: 'Never falls more than 15% from its peak',
       passed: (stats?.maxDrawdownPct ?? 100) <= 15,
-      detail: `${(stats?.maxDrawdownPct ?? 0).toFixed(2)}%`,
+      detail: `Worst fall so far ${(stats?.maxDrawdownPct ?? 0).toFixed(1)}%`,
     },
     {
       key: 'best3',
       label: 'Still profitable with the best 3 trades removed',
       passed: stillProfitableWithoutBest3(rows),
-      detail: stillProfitableWithoutBest3(rows)
-        ? 'still profitable'
-        : 'edge depends on the best 3 trades or sample is too small',
+      detail: stillProfitableWithoutBest3(rows) ? 'Yes' : 'Not shown yet',
     },
     {
       key: 'calibration',
-      label: 'At least one judge calibrated (Brier < 0.25 over ≥ 100 resolved)',
+      label: 'An agent beats guessing over 100 graded calls',
       passed: calibrated,
       detail: judges
         .map(
           (judge) =>
-            `${judge.provider}: n=${judge.resolved} brier=${judge.brier == null ? 'null' : judge.brier.toFixed(3)}`,
+            `${judge.provider === 'claude' ? 'Claude' : 'Grok'}: ${judge.resolved} graded${judge.brier === null ? '' : `, error ${judge.brier.toFixed(2)}`}`,
         )
         .join('; '),
     },
   ]
   return {
     strategy: stats?.strategy ?? null,
-    ready: checks.every((coeff) => coeff.passed),
+    ready: checks.every((check) => check.passed),
     checks,
   }
 }
