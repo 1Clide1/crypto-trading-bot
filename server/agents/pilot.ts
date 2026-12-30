@@ -90,7 +90,7 @@ export function readCommand(answer: unknown, seen: PilotView): PilotCommand | st
         : 'Unknown scroll direction'
     case 'switch_tab': {
       const tab = seen.view.tabs.find((known) => known.toLowerCase() === name.toLowerCase())
-      return tab ? { action: 'switch_tab', tab: tab as FeedTab } : 'That tab is not on the page'
+      return tab ? { action: 'switch_tab', tab } : 'That tab is not on the page'
     }
     case 'open_coin': {
       const coin = seen.view.coins[pick]
@@ -139,7 +139,8 @@ export interface PilotHands {
 }
 
 interface PilotDeps {
-  hands: PilotHands
+  /** Asked for each time: agents may be on the app's own screen or in Axiom. */
+  hands: () => PilotHands
   positions: () => Position[]
   ask: (request: string) => Promise<{ provider: ProviderId; value: unknown } | null>
   /** False as soon as the user takes over or stops the desk. */
@@ -160,7 +161,7 @@ export class Pilot {
   /** One command, or a few in a row while a coin the agent opened is still on screen. */
   async turn(followUps = 2): Promise<void> {
     const { hands, positions, ask, mayAct } = this.#deps
-    const view = mayAct() ? await hands.look() : null
+    const view = mayAct() ? await hands().look() : null
     if (!view) return
     const seen = { view, positions: positions(), recent: this.steps.slice(0, 6).toReversed() }
     const answer = await ask(pilotRequest(seen))
@@ -188,7 +189,7 @@ export class Pilot {
   }
 
   async #carryOut(command: PilotCommand, reason: string): Promise<string> {
-    const { hands } = this.#deps
+    const hands = this.#deps.hands()
     try {
       switch (command.action) {
         case 'open_feed':

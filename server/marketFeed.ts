@@ -29,9 +29,10 @@ export class LiveMarketFeed {
     if (this.#timer) clearInterval(this.#timer)
   }
 
-  async refresh() {
-    const isFresh = Date.now() - this.#askedAt < REFRESH_MS - 500
-    if (this.#busy || isFresh || !this.#deps.isNeeded()) return
+  /** Forced when another tab is opened. */
+  async refresh(force = false) {
+    const isFresh = !force && Date.now() - this.#askedAt < REFRESH_MS - 500
+    if ((this.#busy && !force) || isFresh || !this.#deps.isNeeded()) return
     this.#busy = true
     this.#askedAt = Date.now()
     const before = new Map(this.current.coins.map((coin) => [coin.mint, coin.priceUsd]))

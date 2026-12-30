@@ -13,7 +13,8 @@ import { Judges } from './agents/judges.ts'
 import { closeClaude } from './agents/claude.ts'
 import { SignIns } from './agents/signIn.ts'
 import { AxiomWindow, attachCommand } from './browser/axiom.ts'
-import { coinsFromPools, fetchCoins, trendingCoins } from './axiomFeed.ts'
+import { coinsFromPools, coinsInTab, fetchCoins, minuteBars } from './axiomFeed.ts'
+import { TERMINAL_TABS, Terminal } from './terminal.ts'
 import { LiveMarketFeed } from './marketFeed.ts'
 import { detectBrowsers } from './browser/detect.ts'
 import { ConnectionTester } from './connectionTest.ts'
@@ -39,7 +40,19 @@ const axiom = new AxiomWindow(() => {
   changed()
 })
 const tester = new ConnectionTester({ axiom, coinsByPool: coinsFromPools, onChange: changed })
+const terminal: Terminal = new Terminal({
+  rows: () => marketFeed.current.coins,
+  onTab: () => marketFeed.refresh(true),
+  coin: async (mint) => {
+    const coin = (await fetchCoins([mint]))[0]
+    return coin ? engine.enrich(coin) : null
+  },
+  bars: minuteBars,
+  mayAct: () => axiom.control === 'agents',
+  onChange: changed,
+})
 const desk = new Desk({
+  terminal,
   engine,
   store,
   usage,
@@ -56,8 +69,8 @@ const signIns = new SignIns({
   announce: (provider, good, text) => desk.say(provider, good ? 'good' : 'warn', text),
 })
 const browsers = await detectBrowsers()
-const marketFeed = new LiveMarketFeed({
-  trending: trendingCoins,
+const marketFeed: LiveMarketFeed = new LiveMarketFeed({
+  trending: () => coinsInTab(terminal.state.tab),
   isNeeded: () => clients.size > 0,
   onChange: changed,
 })
@@ -68,6 +81,7 @@ setInterval(() => {
   if (tester.result.finishedAt === null) tester.follow()
   desk.startIfReady(tester.result.finishedAt !== null)
   void desk.pilotTurn()
+  void terminal.refreshCoin()
 }, 1000)
 
 // An unexpected background error must not stop the price checks on open trades.
@@ -126,6 +140,7 @@ const snapshot = () => ({
   attachPort: ATTACH_PORT,
   connection: tester.result,
   marketFeed: marketFeed.current,
+  terminal: terminal.state,
   signIns: signIns.state,
 })
 const provider = z.enum(['claude', 'grok'])
@@ -148,6 +163,10 @@ const inputSchema = z.discriminatedUnion('type', [
     ]),
   }),
 ])
+const terminalSchema = z.object({
+  action: z.enum(['feed', 'tab', 'open']),
+  target: z.string().max(60),
+})
 type Body = Record<string, unknown>
 function choose(body: Body) {
   const browser = browsers.find((browser) => browser.id === body['browserId'])
@@ -170,6 +189,14 @@ const actions: Record<string, (body: Body) => unknown> = {
   'axiom/close': () => axiom.close(),
   'view/input': (body) => axiom.input(inputSchema.parse(body)),
   'view/focus': () => axiom.focusWindow(),
+  'terminal/act': async (body) => {
+    const { action, target } = terminalSchema.parse(body)
+    if (desk.running && axiom.control === 'agents') throw new Error('Press Take over first.')
+    if (action === 'feed') terminal.showFeed()
+    else if (action === 'tab')
+      await terminal.showTab(TERMINAL_TABS.find((tab) => tab === target) ?? 'Rising')
+    else if (!(await terminal.showCoin(target))) throw new Error('No data for that coin.')
+  },
   'desk/take-over': () => desk.takeOver(),
   'desk/hand-back': () => desk.handBack(),
   'desk/reset-tuning': () => desk.resetTuning(),

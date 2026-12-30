@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { engine as real } from '../server/engine/index.ts'
 import { allowedChanges } from '../server/agents/tuning.ts'
 import { readCommand } from '../server/agents/pilot.ts'
+import { Terminal } from '../server/terminal.ts'
 import type { PageView } from '../server/browser/commands.ts'
 import { Store } from '../server/store.ts'
 import { UsageTracker, route } from '../server/agents/usage.ts'
@@ -20,7 +21,7 @@ import { toBrowser } from '../server/browser/detect.ts'
 import { Desk } from '../server/desk.ts'
 import type { Engine } from '../shared/engine.ts'
 import { DEFAULT_SETTINGS } from '../shared/types.ts'
-import type { Candidate, JudgeAnswer, PriceTick, ProviderId } from '../shared/types.ts'
+import type { Candidate, FeedCoin, JudgeAnswer, PriceTick, ProviderId } from '../shared/types.ts'
 
 const FEED: PageView = {
   page: 'feed',
@@ -63,6 +64,19 @@ const coin: Candidate = {
   lpLockedPct: 100,
   rugRisks: [],
   fetchedAt: NOON,
+}
+const feedCoin: FeedCoin = {
+  mint: 'M',
+  symbol: 'COIN',
+  name: 'Coin',
+  priceUsd: 1,
+  tickPct: null,
+  change5mPct: 5,
+  change1hPct: 5,
+  mcapUsd: 5e6,
+  liquidityUsd: 5e5,
+  buys: 90,
+  sells: 30,
 }
 const answer = (
   provider: ProviderId,
@@ -152,6 +166,15 @@ function setup(
     pointAtOrder: vi.fn(async () => 'Buy COIN'),
     readFilterOptions: async () => ['Liquidity'],
   }
+  const terminal = new Terminal({
+    rows: () => [feedCoin],
+    onTab: async () => undefined,
+    coin: async () => coin,
+    bars: async () => [],
+    mayAct: () => axiom.control === 'agents',
+    onChange: vi.fn(),
+    gestureMs: 0,
+  })
   const coins = {
     byMint: vi.fn(async () => [coin]),
     byPool: vi.fn<(pools: string[]) => Promise<Candidate[]>>(async () => [coin]),
@@ -167,12 +190,13 @@ function setup(
     store,
     usage,
     axiom,
+    terminal,
     coins,
     judges: { judge, tune, steer, prepare: vi.fn(), activity: [] },
     now: () => market.now,
   })
   open.push(desk)
-  return { market, store, usage, desk, axiom, judge, coins, engine, tune, steer }
+  return { market, store, usage, desk, axiom, judge, coins, engine, tune, steer, terminal }
 }
 async function bought(options: Parameters<typeof setup>[0] = {}) {
   const bench = setup(options)
@@ -287,6 +311,7 @@ describe('desk', () => {
         pointAtOrder: async () => null,
       },
       coins: { byMint: async () => [], byPool: async () => [] },
+      terminal: setup().terminal,
       judges: {
         judge: async () => ({ answers: [], failures: [] }),
         prepare: vi.fn(),
@@ -706,6 +731,38 @@ describe('steering the browser', () => {
     await desk.pilotTurn()
     expect(desk.positions).toHaveLength(1)
     expect(axiom.openCoin).not.toHaveBeenCalled()
+  })
+  it("works the app's own screen when Axiom is not used", async () => {
+    const world = setup({ axiom: 'waiting-for-sign-in' })
+    const { desk, engine, steer, terminal, market, judge } = world
+    const funnel = engine.funnel.bind(engine)
+    engine.fetchUniverse = async () => []
+    engine.funnel = (found, ...rest) =>
+      found.length ? funnel(found, ...rest) : { survivors: [], rejections: [] }
+    desk.start(true)
+    await desk.scan()
+    market.now += MIN
+    steer
+      .mockResolvedValueOnce(says('open_coin', '1'))
+      .mockResolvedValueOnce(says('consider_buying'))
+    await desk.pilotTurn()
+    expect(terminal.state).toMatchObject({ page: 'coin', pointer: { target: 'buy' } })
+    expect(judge).toHaveBeenCalledTimes(1)
+    expect(desk.positions.map((position) => position.symbol)).toEqual(['COIN'])
+  })
+  it('leaves the screen alone once the user takes over', async () => {
+    const { desk, steer, terminal, market, engine } = setup({ axiom: 'waiting-for-sign-in' })
+    engine.fetchUniverse = async () => []
+    engine.funnel = () => ({ survivors: [], rejections: [] })
+    desk.start(true)
+    await desk.scan()
+    market.now += MIN
+    steer.mockImplementation(async () => {
+      desk.takeOver()
+      return says('open_coin', '1')
+    })
+    await desk.pilotTurn()
+    expect(terminal.state).toMatchObject({ page: 'feed', pointer: null })
   })
   it('refuses anything that is not a known command on something it can see', () => {
     const seen = { view: FEED, positions: [], recent: [] }

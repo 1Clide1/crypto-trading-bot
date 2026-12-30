@@ -28,6 +28,8 @@ import type { SearchReview } from './agents/tuning.ts'
 import { projectBalance } from './projection.ts'
 import type { Judges } from './agents/judges.ts'
 import type { AxiomWindow } from './browser/axiom.ts'
+import { TERMINAL_TABS } from './terminal.ts'
+import type { Terminal } from './terminal.ts'
 
 const MIN = 60_000
 const REVIEW_EVERY = 15 * MIN
@@ -75,6 +77,11 @@ export interface DeskDeps {
     | 'pointAtOrder'
     | 'openPool'
     | 'pointer'
+  >
+  /** The app's own screen, used whenever Axiom is not. */
+  terminal: Pick<
+    Terminal,
+    'state' | 'look' | 'gesture' | 'showFeed' | 'showTab' | 'scroll' | 'showCoin'
   >
   coins: {
     byMint(mints: string[], signal?: AbortSignal): Promise<Candidate[]>
@@ -136,7 +143,7 @@ export class Desk {
   constructor(deps: DeskDeps) {
     this.#deps = deps
     this.#pilot = new Pilot({
-      hands: this.#hands(),
+      hands: () => (this.practice ? this.#terminalHands() : this.#axiomHands()),
       positions: () => this.positions,
       ask: (request) => this.#deps.judges.steer(request, this.settings),
       mayAct: () => this.#mayPilot(),
@@ -202,7 +209,7 @@ export class Desk {
       'desk',
       'info',
       practice
-        ? 'Started in practice mode on public market data. Bundler share is unknown without Axiom.'
+        ? 'Started on live market data. Paper money only.'
         : 'Started. The desk is driving the Axiom window. Paper money only.',
     )
     this.#schedule(0)
@@ -210,9 +217,10 @@ export class Desk {
   /** Starts by itself once Axiom and a model are signed in, unless the user pressed Stop. */
   startIfReady(axiomTested: boolean) {
     const { axiom, usage } = this.#deps
-    if (this.running || this.stoppedByUser || !this.settings.autoStart || !axiomTested) return
-    if (axiom.state !== 'signed-in' || axiom.control === 'user') return
-    if (usage.routing(this.settings).active.length > 0) this.start(false)
+    if (this.running || this.stoppedByUser || !this.settings.autoStart) return
+    if (axiom.control === 'user' || usage.routing(this.settings).active.length === 0) return
+    if (axiom.state === 'signed-in' && axiomTested) this.start(false)
+    else if (axiom.state === 'closed' || axiom.state === 'error') this.start(true)
   }
   /** Stops looking for new coins. Open positions keep their stops. */
   stop() {
@@ -244,7 +252,49 @@ export class Desk {
   }
   /** The user takes the window. Anything the agents were in the middle of is dropped. */
   /** The browser commands an agent may give, each ending in a plain sentence it can learn from. */
-  #hands(): PilotHands {
+  #terminalHands(): PilotHands {
+    const { terminal } = this.#deps
+    const TAKEN = 'The user took over'
+    return {
+      look: () => Promise.resolve(terminal.look()),
+      openFeed: async () => {
+        if (!(await terminal.gesture('feed'))) return TAKEN
+        terminal.showFeed()
+        return 'The feed is open'
+      },
+      switchTab: async (name) => {
+        const tab = TERMINAL_TABS.find((known) => known === name)
+        if (!tab) return 'Tab not found'
+        if (!(await terminal.gesture(`tab:${tab}`))) return TAKEN
+        await terminal.showTab(tab)
+        return `Showing ${tab}`
+      },
+      scroll: (direction) => {
+        terminal.scroll(direction)
+        return Promise.resolve('Scrolled')
+      },
+      openCoin: async (mint) => {
+        if (!(await terminal.gesture(`coin:${mint}`))) return TAKEN
+        const shown = await terminal.showCoin(mint)
+        return shown ? `Its page is open: ${shown}` : 'It did not open'
+      },
+      considerBuying: async () =>
+        (await terminal.gesture('buy')) ? this.#considerOpenCoin(this.#abort.signal) : TAKEN,
+      sell: async (positionId, reason) =>
+        (await terminal.gesture('sell')) ? this.#sellForAgent(positionId, reason) : TAKEN,
+    }
+  }
+  #sellForAgent(positionId: string, reason: string): string {
+    const position = this.positions.find((open) => open.id === positionId)
+    if (!position) return 'It was already closed'
+    this.#sell(position, {
+      sellFraction: 1,
+      reason: 'agent',
+      detail: `An agent sold it: ${reason}`,
+    })
+    return 'Sold on paper'
+  }
+  #axiomHands(): PilotHands {
     const { axiom } = this.#deps
     return {
       look: () => axiom.look(),
@@ -264,24 +314,20 @@ export class Desk {
       considerBuying: () => this.#considerOpenCoin(this.#abort.signal),
       sell: async (positionId, reason) => {
         const position = this.positions.find((open) => open.id === positionId)
-        if (!position) return 'It was already closed'
-        if (position.pairAddress) await axiom.pointAtOrder('sell', position.pairAddress)
-        const current = this.positions.find((open) => open.id === positionId)
-        if (!current) return 'It was already closed'
-        this.#sell(current, {
-          sellFraction: 1,
-          reason: 'agent',
-          detail: `An agent sold it: ${reason}`,
-        })
-        return 'Sold on paper'
+        if (position?.pairAddress) await axiom.pointAtOrder('sell', position.pairAddress)
+        return this.#sellForAgent(positionId, reason)
       },
     }
   }
   /** Puts the coin on screen through the same filters, judges and limits as any other. */
   async #considerOpenCoin(signal: AbortSignal): Promise<string> {
-    const { axiom, coins, engine, store } = this.#deps
+    const { axiom, coins, engine, store, terminal } = this.#deps
     const pool = axiom.openPool
-    const coin = pool ? (await coins.byPool([pool], signal))[0] : undefined
+    const mint = terminal.state.coin?.details.mint
+    const found = this.practice
+      ? await coins.byMint(mint ? [mint] : [], signal)
+      : await coins.byPool(pool ? [pool] : [], signal)
+    const coin = found[0]
     if (!coin) return 'No market data for this coin yet'
     if (this.#bought.has(coin.mint)) return 'Already bought once'
     if (store.benched(this.#now()).has(coin.mint)) return 'It was turned down recently'
@@ -305,11 +351,10 @@ export class Desk {
     const { axiom } = this.#deps
     return (
       this.running &&
-      !this.practice &&
       !this.study &&
       this.settings.agentPilot &&
       axiom.control === 'agents' &&
-      axiom.state === 'signed-in' &&
+      (this.practice || axiom.state === 'signed-in') &&
       this.pausedUntil === null
     )
   }
@@ -937,7 +982,7 @@ export class Desk {
 
   snapshot(): Omit<
     DeskSnapshot,
-    'browsers' | 'attachPort' | 'connection' | 'signIns' | 'marketFeed'
+    'browsers' | 'attachPort' | 'connection' | 'signIns' | 'marketFeed' | 'terminal'
   > {
     const now = this.#now()
     const { axiom, usage, store, engine } = this.#deps

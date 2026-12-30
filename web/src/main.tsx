@@ -4,7 +4,6 @@ import type { DeskMode, DeskSnapshot } from '../../shared/types.ts'
 import { AgentTeam } from './Agents.tsx'
 import { Connection } from './Connection.tsx'
 import { Coins, Feed, Judges, Trades } from './Desk.tsx'
-import { LiveFeed } from './LiveFeed.tsx'
 import { Settings } from './Settings.tsx'
 import type { Tab } from './Settings.tsx'
 import { Usage } from './Usage.tsx'
@@ -120,19 +119,9 @@ function Bar({
           </Button>
         ) : (
           <>
-            <Button
-              look="main"
-              disabled={busy || !signedIn}
-              title={signedIn ? '' : 'Sign in to Axiom first'}
-              onClick={() => begin(false)}
-            >
+            <Button look="main" disabled={busy} onClick={() => begin(!signedIn)}>
               Start agents
             </Button>
-            {!signedIn && (
-              <Button disabled={busy} onClick={() => begin(true)}>
-                Practice without Axiom
-              </Button>
-            )}
           </>
         )}
         {desk.positions.length > 0 && (
@@ -178,17 +167,16 @@ function App() {
       <div className="grid gap-3 xl:grid-cols-[13.5rem_minmax(0,1fr)_13.5rem]">
         <AgentTeam provider="claude" desk={desk} />
         <div className="flex min-w-0 max-xl:order-first">
-          <View desk={desk} />
+          <View desk={desk} theme={theme} />
         </div>
         <AgentTeam provider="grok" desk={desk} />
       </div>
       {connected && <Connection desk={desk} />}
-      <div className="grid gap-3 *:max-h-[34rem] *:min-h-72 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-5">
+      <div className="grid gap-3 *:max-h-[34rem] *:min-h-72 md:grid-cols-2 2xl:grid-cols-4">
         <Coins desk={desk} />
         <Judges desk={desk} />
         <Trades desk={desk} />
         <Feed desk={desk} />
-        <LiveFeed desk={desk} />
       </div>
       {tab && (
         <Settings desk={desk} theme={theme} tab={tab} onTab={setTab} onClose={() => setTab(null)} />

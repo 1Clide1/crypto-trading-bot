@@ -8,6 +8,7 @@ import type {
   SignIn,
 } from '../../shared/types.ts'
 import { Analytics } from './Analytics.tsx'
+import { Connect } from './View.tsx'
 import { Button, MODEL, Problem, STRATEGY, post, useAction } from './lib.tsx'
 
 type NumberKey = { [Key in keyof Values]: Values[Key] extends number ? Key : never }[keyof Values]
@@ -296,11 +297,10 @@ function AgentPilot({ desk }: { desk: DeskSnapshot }) {
             void run(() => post('settings', { agentPilot: event.target.checked }))
           }
         />
-        Let the agents steer the Axiom window
+        Let the agents work the screen
       </label>
       <p className="max-w-prose text-soft">
-        They switch feed tabs, scroll, click coins, and ask to buy or sell with paper money. They
-        never press Axiom’s own buy or sell buttons.
+        They switch tabs, scroll, open coins, and ask to buy or sell with paper money.
       </p>
       {desk.pilotSteps.length > 0 && (
         <ol className="mt-3 max-h-64 space-y-1 overflow-y-auto rounded-2xl bg-well p-4 text-[13px]">
@@ -430,7 +430,7 @@ function Trading({ desk }: { desk: DeskSnapshot }) {
   )
 }
 
-const TABS = ['Analytics', 'Trading', 'Agents and usage'] as const
+const TABS = ['Analytics', 'Trading', 'Agents and usage', 'Axiom'] as const
 export type Tab = (typeof TABS)[number]
 
 export function Settings(props: {
@@ -446,6 +446,16 @@ export function Settings(props: {
     Analytics: <Analytics desk={props.desk} theme={props.theme} />,
     Trading: <Trading desk={props.desk} />,
     'Agents and usage': <Models desk={props.desk} />,
+    Axiom: (
+      <div>
+        <p className="max-w-prose">
+          On December 30 Axiom kept asking for a human check whenever this app controlled its
+          window, so agents cannot work there. The desk does not try to get around that. If Axiom
+          gives you permission, connect it here.
+        </p>
+        <Connect desk={props.desk} />
+      </div>
+    ),
   }
   return (
     <dialog

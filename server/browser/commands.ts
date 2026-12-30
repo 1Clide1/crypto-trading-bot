@@ -2,7 +2,7 @@ import type { Page } from 'puppeteer-core'
 import type { Pointer } from '../../shared/types.ts'
 
 const FEED_TABS = ['New Pairs', 'Final Stretch', 'Migrated'] as const
-export type FeedTab = (typeof FEED_TABS)[number]
+export type FeedTab = string
 
 export interface PageView {
   page: 'feed' | 'coin' | 'other'

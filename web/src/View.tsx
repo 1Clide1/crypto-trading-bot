@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, MouseEvent, WheelEvent } from 'react'
 import type { DeskSnapshot } from '../../shared/types.ts'
+import { Terminal } from './Terminal.tsx'
 import { Button, MODEL, Problem, post, useAction } from './lib.tsx'
 
 const KEYS = new Set([
@@ -15,7 +16,7 @@ const KEYS = new Set([
 ])
 
 /** Choosing a browser and opening Axiom in it. */
-function Connect({ desk }: { desk: DeskSnapshot }) {
+export function Connect({ desk }: { desk: DeskSnapshot }) {
   const [id, setId] = useState(desk.settings.browserId ?? desk.browsers[0]?.id ?? '')
   const [copied, setCopied] = useState(false)
   const { error, busy, run } = useAction()
@@ -208,15 +209,16 @@ function Live({ desk }: { desk: DeskSnapshot }) {
   )
 }
 
-export function View({ desk }: { desk: DeskSnapshot }) {
+export function View({ desk, theme }: { desk: DeskSnapshot; theme: string }) {
   const { error, busy, run } = useAction()
   const { state, detail } = desk.axiom
   const open = state === 'waiting-for-sign-in' || state === 'signed-in'
+  const connecting = state === 'opening' || state === 'signing-in'
   const mine = desk.control === 'user'
   const yourTurn = state === 'waiting-for-sign-in' && !mine
   return (
     <section
-      aria-label="Axiom"
+      aria-label="Trading screen"
       className="glass flex min-h-[26rem] w-full min-w-0 flex-col overflow-hidden rounded-3xl"
     >
       {open && (
@@ -263,8 +265,36 @@ export function View({ desk }: { desk: DeskSnapshot }) {
           <Problem>{error}</Problem>
         </header>
       )}
-      {open ? <Live desk={desk} /> : <Connect desk={desk} />}
-      {open && desk.pilotSteps[0] && (
+      {!open && !connecting && (
+        <header
+          className={`flex flex-wrap items-center gap-2 px-4 py-2 ${mine ? 'bg-pink text-on-fill' : ''}`}
+        >
+          <p className="min-w-0 flex-1 basis-60 font-medium">
+            {mine
+              ? 'You are in control. The agents have stopped.'
+              : desk.running
+                ? 'The agents are working this screen.'
+                : 'Live market. Start the agents to watch them work.'}
+          </p>
+          <Button
+            look={mine ? 'plain' : 'main'}
+            disabled={busy || !desk.running}
+            className={mine ? 'bg-panel text-ink' : ''}
+            onClick={() => void run(() => post(mine ? 'desk/hand-back' : 'desk/take-over'))}
+          >
+            {mine ? 'Hand back to agents' : 'Take over'}
+          </Button>
+          <Problem>{error}</Problem>
+        </header>
+      )}
+      {open ? (
+        <Live desk={desk} />
+      ) : connecting ? (
+        <Connect desk={desk} />
+      ) : (
+        <Terminal desk={desk} theme={theme} />
+      )}
+      {desk.pilotSteps[0] && (
         <p className="border-t border-line px-4 py-2 text-[13px]" aria-live="polite">
           <b className={desk.pilotSteps[0].provider === 'claude' ? 'text-claude' : 'text-grok'}>
             {MODEL[desk.pilotSteps[0].provider]}

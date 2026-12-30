@@ -22,13 +22,8 @@ Open <http://localhost:4321>.
 1. **Models.** If Claude Code is signed in on this computer, the app finds it by itself. For Grok, press
    **Sign in to Grok** and approve it on Cursor's page. The app notices, asks a test question and shows
    that it works.
-2. **Axiom.** Pick a browser and press **Open Axiom**. An ordinary window opens, so signing in with Google
-   works. Sign in, then **close that window**. It opens again by itself, signed in, for the agents. The app
-   never sees your password, and every launch starts signed out.
-3. **That's it.** A sign-in test checks that the agents can read Pulse and a coin's stats, then they start
-   by themselves. Turn automatic start off in **Settings, Agents and usage**.
-
-No Axiom account to hand? **Practice without Axiom** runs the same loop on public market data.
+2. **That is all.** The agents start by themselves on live market data. Turn automatic start off in
+   **Settings, Agents and usage**.
 
 ![The desk at work](docs/desk.png)
 
@@ -80,11 +75,13 @@ The Axiom window is shown live inside the app. Press **Take over** and the agent
 keys go to Axiom. Open paper trades keep their stops. Press **Hand back to agents** and they start a
 fresh loop.
 
-## Watching Axiom
+## The trading screen
 
-Axiom fills the centre of the app. After the first time, it opens by itself in the browser you chose, and
-you sign in. The agents keep it on the Pulse feed, open coins from there to read their stats, and return to
-the feed after each one. **Wider market** is a small extra list of real prices from public data.
+The centre of the app is its own live market: rising, busiest and new coins, with a page and a chart for
+each. Agents work it in front of you. You see their pointer move, and what they did and why underneath.
+
+**About Axiom.** The app can open Axiom, but Axiom kept asking for a human check whenever its window was
+controlled by an app. The desk does not try to get around that, so agents do not trade there.
 
 ### How agents control the browser
 

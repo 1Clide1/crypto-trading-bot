@@ -454,6 +454,29 @@ export interface FeedCoin {
   buys: number
   sells: number
 }
+export type TerminalTab = 'Rising' | 'Busiest' | 'New'
+export interface Bar {
+  time: number
+  open: number
+  high: number
+  low: number
+  close: number
+}
+export interface TerminalCoin {
+  details: Candidate
+  bars: Bar[]
+  barsAt: number
+}
+/** What the app's own trading screen shows. */
+export interface TerminalState {
+  page: 'feed' | 'coin'
+  tab: TerminalTab
+  /** First visible row of the feed. */
+  scroll: number
+  coin: TerminalCoin | null
+  /** What the agents' hand is on, by name. */
+  pointer: { target: string; at: number } | null
+}
 export interface MarketFeed {
   at: number | null
   coins: FeedCoin[]
@@ -559,6 +582,7 @@ export interface DeskSnapshot {
   pilotSteps: PilotStep[]
   pointer: Pointer | null
   marketFeed: MarketFeed
+  terminal: TerminalState
   /** The agents' current adjustments to the user's settings. */
   tuning: Tuning | null
   signIns: Record<ProviderId, SignIn>

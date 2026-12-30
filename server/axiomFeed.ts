@@ -1,7 +1,8 @@
-import type { Candidate } from '../shared/types.ts'
+import type { Bar, Candidate, TerminalTab } from '../shared/types.ts'
+import { parseOhlcv } from './engine/backtest.ts'
 import { isExcludedToken } from './engine/exclusions.ts'
 import { mapJupiterList, mapPriceResponse } from './engine/map.ts'
-import { asRecord, fetchJson, str } from './engine/http.ts'
+import { asRecord, fetchJson, num, str } from './engine/http.ts'
 import { isWatchingPrices } from './engine/universe.ts'
 
 const ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/
@@ -62,23 +63,37 @@ export async function coinsFromPools(pools: string[], signal?: AbortSignal): Pro
 }
 
 const LIST_AGE_MS = 60_000
-const trendingList = { at: 0, coins: [] as Candidate[] }
+/** Prices in the list refresh less often while open trades need the same source. */
+const SHARED_PRICE_AGE_MS = 24_000
+const LISTS: Record<TerminalTab, string> = {
+  Rising: 'toptrending/5m?limit=60',
+  Busiest: 'toptraded/1h?limit=60',
+  New: 'recent',
+}
+const lists = new Map<TerminalTab, { at: number; coins: Candidate[] }>()
+const prices = { at: 0 }
 
-/** Which coins are trending. Asked once a minute, because scans need the same source. */
-async function trendingNow(): Promise<Candidate[]> {
-  if (Date.now() - trendingList.at < LIST_AGE_MS) return trendingList.coins
-  const list = await fetchJson('https://lite-api.jup.ag/tokens/v2/toptrending/5m?limit=60', {
+/** The coins in a tab. Asked once a minute, because scans need the same source. */
+async function listFor(tab: TerminalTab): Promise<Candidate[]> {
+  const known = lists.get(tab)
+  if (known && Date.now() - known.at < LIST_AGE_MS) return known.coins
+  const raw = await fetchJson(`https://lite-api.jup.ag/tokens/v2/${LISTS[tab]}`, {
     minIntervalMs: 1_000,
   })
-  const coins = mapJupiterList(list, Date.now()).filter((coin) => !isExcludedToken(coin))
-  Object.assign(trendingList, { at: Date.now(), coins: coins.slice(0, 30) })
-  return trendingList.coins
+  const coins = mapJupiterList(raw, Date.now())
+    .filter((coin) => !isExcludedToken(coin))
+    .slice(0, 40)
+  lists.set(tab, { at: Date.now(), coins })
+  return coins
 }
 
-/** Trending coins at live prices, or null while open trades need the price source more. */
-export async function trendingCoins(): Promise<Candidate[] | null> {
-  if (isWatchingPrices()) return null
-  const coins = await trendingNow()
+/** A tab's coins at live prices, or null when it is too soon to ask again. */
+export async function coinsInTab(tab: TerminalTab): Promise<Candidate[] | null> {
+  const isNew = !lists.has(tab)
+  if (!isNew && isWatchingPrices() && Date.now() - prices.at < SHARED_PRICE_AGE_MS) return null
+  const coins = await listFor(tab)
+  if (!coins.length) return []
+  prices.at = Date.now()
   const raw = await fetchJson(
     `https://lite-api.jup.ag/price/v3?ids=${coins.map((coin) => coin.mint).join(',')}`,
     { timeoutMs: 3_000, minIntervalMs: 1_000 },
@@ -87,4 +102,32 @@ export async function trendingCoins(): Promise<Candidate[] | null> {
     mapPriceResponse(raw, Date.now()).map((tick) => [tick.mint, tick.priceUsd]),
   )
   return coins.map((coin) => ({ ...coin, priceUsd: priceOf.get(coin.mint) ?? coin.priceUsd }))
+}
+
+const depthOf = (pair: unknown) => num(asRecord(asRecord(pair)?.['liquidity'])?.['usd']) ?? 0
+
+/** Two hours of one-minute candles from the coin's deepest pool. Empty when there are none. */
+export async function minuteBars(mint: string): Promise<Bar[]> {
+  try {
+    const raw = await fetchJson(`https://api.dexscreener.com/tokens/v1/solana/${mint}`, {
+      timeoutMs: 4_000,
+    })
+    const pairs: unknown[] = Array.isArray(raw) ? raw : []
+    const deepest = pairs.toSorted((left, right) => depthOf(right) - depthOf(left))[0]
+    const pool = str(asRecord(deepest)?.['pairAddress'])
+    if (!pool) return []
+    const history = await fetchJson(
+      `https://api.geckoterminal.com/api/v2/networks/solana/pools/${pool}/ohlcv/minute?aggregate=1&limit=120&currency=usd`,
+      { timeoutMs: 6_000, minIntervalMs: 2_000 },
+    )
+    return parseOhlcv(history).map((candle) => ({
+      time: candle.t,
+      open: candle.o,
+      high: candle.h,
+      low: candle.l,
+      close: candle.c,
+    }))
+  } catch {
+    return []
+  }
 }

@@ -1,0 +1,294 @@
+import { CandlestickSeries, createChart } from 'lightweight-charts'
+import type { IChartApi, ISeriesApi, UTCTimestamp } from 'lightweight-charts'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { Bar, DeskSnapshot, FeedCoin, TerminalCoin } from '../../shared/types.ts'
+import {
+  Button,
+  Problem,
+  STRATEGY,
+  big,
+  pct,
+  post,
+  price,
+  share,
+  tone,
+  usd,
+  useAction,
+  useNow,
+} from './lib.tsx'
+
+const TABS = [
+  ['Rising', 'Gaining most in 5 minutes'],
+  ['Busiest', 'Most traded this hour'],
+  ['New', 'Just launched'],
+] as const
+type Act = (action: string, target?: string) => void
+
+/** The agents' hand: glides to whatever they are about to press, then ripples. */
+function Pointer({ desk }: { desk: DeskSnapshot }) {
+  const self = useRef<HTMLDivElement>(null)
+  const [spot, setSpot] = useState<{ left: number; top: number } | null>(null)
+  const { pointer } = desk.terminal
+  const target = pointer?.target
+  const at = pointer?.at
+  useLayoutEffect(() => {
+    const frame = self.current?.parentElement
+    if (!target || !frame) return
+    const wanted = [...frame.querySelectorAll<HTMLElement>('[data-target]')].find(
+      (element) => element.dataset['target'] === target,
+    )
+    if (!wanted) return
+    wanted.scrollIntoView({ block: 'nearest' })
+    const [box, around] = [wanted.getBoundingClientRect(), frame.getBoundingClientRect()]
+    setSpot({
+      left: box.left - around.left + Math.min(box.width / 2, 120),
+      top: box.top - around.top + box.height / 2,
+    })
+  }, [target, at])
+  const isShown = spot !== null && desk.control === 'agents' && desk.running
+  return (
+    <div
+      ref={self}
+      aria-hidden="true"
+      className={`pointer-events-none absolute z-10 transition-all duration-500 ease-out ${isShown ? '' : 'opacity-0'}`}
+      style={spot ?? { left: '50%', top: '50%' }}
+    >
+      <span key={at} className="ripple absolute -top-4 -left-4 size-8 rounded-full" />
+      <svg viewBox="0 0 24 24" className="size-7 fill-pink stroke-on-fill drop-shadow-lg">
+        <path
+          d="M4 2 L4 19 L8.5 15 L11.5 21.5 L14.5 20 L11.5 13.8 L17.5 13.5 Z"
+          strokeWidth="1.4"
+        />
+      </svg>
+    </div>
+  )
+}
+
+function Row({ coin, act }: { coin: FeedCoin; act: Act }) {
+  const trades = coin.buys + coin.sells
+  const moved = coin.tickPct ? (coin.tickPct > 0 ? 'tick-up' : 'tick-down') : ''
+  return (
+    <li>
+      <button
+        type="button"
+        data-target={`coin:${coin.mint}`}
+        onClick={() => act('open', coin.mint)}
+        className="grid h-13 w-full grid-cols-[minmax(0,1.5fr)_repeat(3,minmax(0,1fr))] items-center gap-x-4 border-t border-line px-5 text-left hover:bg-well md:grid-cols-[minmax(0,1.6fr)_repeat(4,minmax(0,1fr))_minmax(0,1.3fr)]"
+      >
+        <span className="min-w-0">
+          <b className="block truncate text-[15px] leading-tight">{coin.symbol}</b>
+          <span className="block truncate text-[13px] leading-tight text-soft">{coin.name}</span>
+        </span>
+        <span className="text-right">{big(coin.mcapUsd)}</span>
+        <span className="text-right max-md:hidden">{big(coin.liquidityUsd)}</span>
+        {/* A new key restarts the flash each time the price changes. */}
+        <span key={coin.priceUsd} className={`rounded-md px-1 text-right ${moved}`}>
+          {price(coin.priceUsd)}
+        </span>
+        <b className={`text-right ${tone(coin.change5mPct ?? 0)}`}>{pct(coin.change5mPct)}</b>
+        <span className="max-md:hidden">
+          <span
+            className={`flex h-2 overflow-hidden rounded-full ${trades ? 'bg-pink' : 'bg-well'}`}
+          >
+            <span
+              className="bg-mint"
+              style={{ width: `${trades ? (coin.buys / trades) * 100 : 0}%` }}
+            />
+          </span>
+          <span className="flex justify-between text-[13px] leading-tight text-soft">
+            <span>{coin.buys} buys</span>
+            <span>{coin.sells} sells</span>
+          </span>
+        </span>
+      </button>
+    </li>
+  )
+}
+
+function Feed({ desk, act }: { desk: DeskSnapshot; act: Act }) {
+  const list = useRef<HTMLUListElement>(null)
+  const { scroll, tab } = desk.terminal
+  useEffect(() => {
+    const row = list.current?.children[scroll] as HTMLElement | undefined
+    if (row) list.current?.scrollTo({ top: row.offsetTop - list.current.offsetTop })
+  }, [scroll, tab])
+  return (
+    <>
+      <div className="grid grid-cols-[minmax(0,1.5fr)_repeat(3,minmax(0,1fr))] gap-x-4 px-5 pt-3 pb-1 text-[13px] text-soft md:grid-cols-[minmax(0,1.6fr)_repeat(4,minmax(0,1fr))_minmax(0,1.3fr)]">
+        <span>Coin</span>
+        <span className="text-right">Market cap</span>
+        <span className="text-right max-md:hidden">Liquidity</span>
+        <span className="text-right">Price</span>
+        <span className="text-right">5 minutes</span>
+        <span className="max-md:hidden">Trades in 5 minutes</span>
+      </div>
+      <ul ref={list} className="h-[60vh] overflow-y-auto">
+        {desk.marketFeed.coins.map((coin) => (
+          <Row key={coin.mint} coin={coin} act={act} />
+        ))}
+        {!desk.marketFeed.coins.length && (
+          <li className="p-10 text-center text-soft">
+            {desk.marketFeed.error ?? 'Loading real coins.'}
+          </li>
+        )}
+      </ul>
+    </>
+  )
+}
+
+function Candles({ bars, theme }: { bars: Bar[]; theme: string }) {
+  const box = useRef<HTMLDivElement>(null)
+  const drawn = useRef<{ chart: IChartApi; series: ISeriesApi<'Candlestick'> } | null>(null)
+  useEffect(() => {
+    if (!box.current) return
+    const css = getComputedStyle(document.documentElement)
+    const color = (name: string) => css.getPropertyValue(name).trim()
+    const chart = createChart(box.current, {
+      autoSize: true,
+      layout: {
+        background: { color: 'transparent' },
+        textColor: theme === 'dark' ? '#b5aec4' : '#544c66',
+        fontFamily: 'Archivo Variable',
+      },
+      grid: { vertLines: { visible: false }, horzLines: { color: color('--c-line') } },
+      rightPriceScale: { borderVisible: false },
+      timeScale: { borderVisible: false, timeVisible: true },
+    })
+    const series = chart.addSeries(CandlestickSeries, {
+      upColor: color('--mint'),
+      wickUpColor: color('--mint'),
+      downColor: color('--pink'),
+      wickDownColor: color('--pink'),
+      borderVisible: false,
+      priceFormat: { type: 'custom', minMove: 1e-12, formatter: price },
+    })
+    drawn.current = { chart, series }
+    return () => {
+      drawn.current = null
+      chart.remove()
+    }
+  }, [theme])
+  useEffect(() => {
+    const zone = new Date().getTimezoneOffset() * 60
+    drawn.current?.series.setData(
+      bars.map(({ time, ...bar }) => ({ ...bar, time: (time / 1000 - zone) as UTCTimestamp })),
+    )
+  }, [bars, theme])
+  return <div ref={box} className="h-[42vh] min-h-72 w-full" />
+}
+
+function CoinPage({
+  desk,
+  coin,
+  theme,
+}: {
+  desk: DeskSnapshot
+  coin: TerminalCoin
+  theme: string
+}) {
+  const { details, bars } = coin
+  const live = desk.marketFeed.coins.find((entry) => entry.mint === details.mint)
+  const held = desk.positions.filter((position) => position.mint === details.mint)
+  const holdings = held.map((position) => {
+    const gain = (position.lastPrice / position.entryPrice - 1) * 100
+    return `${STRATEGY[position.strategy]} holds ${usd(position.costUsd)}, ${pct(gain)}`
+  })
+  const facts: [string, string][] = [
+    ['Market cap', big(details.mcapUsd)],
+    ['Liquidity', big(details.liquidityUsd)],
+    ['Holders', details.holderCount?.toLocaleString() ?? 'unknown'],
+    ['Top holders own', share(details.topHoldersPct)],
+    ['Developer owns', share(details.devPct)],
+    ['Linked insider wallets', details.insiderWallets?.toLocaleString() ?? 'unknown'],
+    ['1 hour', pct(details.h1.priceChangePct)],
+    ['24 hours', pct(details.h24.priceChangePct)],
+  ]
+  return (
+    <div className="px-5 pb-4">
+      <div className="flex flex-wrap items-baseline gap-x-4 pt-3">
+        <h2 className="text-3xl leading-none font-semibold">{details.symbol}</h2>
+        <b className="text-xl leading-none">{price(live?.priceUsd ?? details.priceUsd)}</b>
+        <b className={tone(details.m5.priceChangePct ?? 0)}>
+          {pct(details.m5.priceChangePct)} in 5 minutes
+        </b>
+      </div>
+      {bars.length ? (
+        <Candles bars={bars} theme={theme} />
+      ) : (
+        <p className="grid h-[42vh] min-h-72 place-items-center text-soft">
+          No price history for this coin yet.
+        </p>
+      )}
+      <dl className="mt-2 grid grid-cols-2 gap-x-6 gap-y-2 sm:grid-cols-4">
+        {facts.map(([name, value]) => (
+          <div key={name}>
+            <dt className="text-[13px] text-soft">{name}</dt>
+            <dd className="font-semibold">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <div className="mt-3 flex flex-wrap items-center gap-3">
+        <span
+          data-target="buy"
+          className="rounded-full bg-mint px-5 py-2 font-semibold text-on-fill"
+        >
+          Paper buy
+        </span>
+        <span
+          data-target="sell"
+          className="rounded-full bg-pink px-5 py-2 font-semibold text-on-fill"
+        >
+          Paper sell
+        </span>
+        <p className="min-w-0 flex-1 text-soft">
+          {holdings.length ? holdings.join('. ') : 'The agents press these. No real money.'}
+        </p>
+      </div>
+    </div>
+  )
+}
+
+/** The main view: a live market the agents work in front of you. */
+export function Terminal({ desk, theme }: { desk: DeskSnapshot; theme: string }) {
+  const now = useNow()
+  const { error, run } = useAction()
+  const { page, tab, coin } = desk.terminal
+  const { at } = desk.marketFeed
+  const act: Act = (action, target = '') => void run(() => post('terminal/act', { action, target }))
+  return (
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      <nav aria-label="Market" className="flex flex-wrap items-center gap-2 px-4 pt-3">
+        {page === 'coin' && (
+          <Button data-target="feed" onClick={() => act('feed')}>
+            Back to feed
+          </Button>
+        )}
+        {TABS.map(([name, meaning]) => (
+          <button
+            key={name}
+            type="button"
+            title={meaning}
+            data-target={`tab:${name}`}
+            aria-pressed={page === 'feed' && tab === name}
+            onClick={() => act('tab', name)}
+            className={`min-h-9 rounded-full px-4 font-medium ${page === 'feed' && tab === name ? 'bg-violet text-on-fill' : 'text-soft hover:bg-well'}`}
+          >
+            {name}
+          </button>
+        ))}
+        <span className="ml-auto text-[13px] text-soft">
+          {at === null ? '' : `Real prices, ${Math.max(0, Math.round((now - at) / 1000))}s ago`}
+        </span>
+      </nav>
+      <div className="px-5">
+        <Problem>{error}</Problem>
+      </div>
+      {page === 'coin' && coin ? (
+        <CoinPage desk={desk} coin={coin} theme={theme} />
+      ) : (
+        <Feed desk={desk} act={act} />
+      )}
+      <Pointer desk={desk} />
+    </div>
+  )
+}
