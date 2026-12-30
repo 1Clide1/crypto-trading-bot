@@ -45,6 +45,12 @@ const TRADING: Field[] = [
   { key: 'maxMcapUsd', label: 'Largest market cap', unit: '$' },
   { key: 'minLiquidityUsd', label: 'Smallest liquidity', unit: '$' },
   { key: 'maxTopHoldersPct', label: 'Highest top-10 holder share', unit: '%' },
+  {
+    key: 'maxBundledPct',
+    label: 'Most held by linked wallets',
+    unit: '%',
+    help: 'Wallets that sent the coin to each other, as on a bubble map.',
+  },
   { key: 'minScore', label: 'Lowest score to consider', unit: 'of 100' },
   { key: 'pilotSeconds', label: 'Agents steer every', unit: 'seconds' },
   { key: 'scanSeconds', label: 'Look for coins every', unit: 'seconds' },
@@ -277,6 +283,7 @@ const FILTER_NAMES: Record<keyof SearchSettings, string> = {
   maxMcapUsd: 'Largest market cap',
   minLiquidityUsd: 'Smallest liquidity',
   maxTopHoldersPct: 'Highest top-10 holder share',
+  maxBundledPct: 'Most held by linked wallets',
   minScore: 'Lowest score',
   scanSeconds: 'Seconds between looks',
 }

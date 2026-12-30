@@ -137,6 +137,8 @@ export function candidateAt(meta: PoolMeta, candles: Candle[], index: number): C
     topHoldersPct: null,
     devPct: null,
     insiderWallets: null,
+    bundledPct: null,
+    launchpad: null,
     mintAuthorityDisabled: true,
     freezeAuthorityDisabled: true,
     lpLockedPct: null,

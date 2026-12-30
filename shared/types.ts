@@ -37,6 +37,10 @@ export interface Candidate {
   devPct: number | null
   /** RugCheck's count of linked insider wallets. */
   insiderWallets: number | null
+  /** Share of the coin that linked wallets hold now, read from Solana. */
+  bundledPct: number | null
+  /** Where the coin was created. null: Jupiter does not know, usually an older coin. */
+  launchpad: string | null
   mintAuthorityDisabled: boolean | null
   freezeAuthorityDisabled: boolean | null
   lpLockedPct: number | null
@@ -218,7 +222,13 @@ export interface RiskVerdict {
 /** The filters agents may adjust. Stops, sizes, loss limits and confidence are not among them. */
 export type SearchSettings = Pick<
   Settings,
-  'minMcapUsd' | 'maxMcapUsd' | 'minLiquidityUsd' | 'maxTopHoldersPct' | 'minScore' | 'scanSeconds'
+  | 'minMcapUsd'
+  | 'maxMcapUsd'
+  | 'minLiquidityUsd'
+  | 'maxTopHoldersPct'
+  | 'maxBundledPct'
+  | 'minScore'
+  | 'scanSeconds'
 >
 /** What the agents changed about the feed: the order and the filters. */
 export interface Tuning extends FeedPlan {
@@ -249,6 +259,8 @@ export interface Settings {
   maxMcapUsd: number
   minLiquidityUsd: number
   maxTopHoldersPct: number
+  /** The most that wallets linked to each other may hold together. */
+  maxBundledPct: number
   minScore: number
   minConfidence: number
   scanSeconds: number
@@ -278,6 +290,7 @@ export const DEFAULT_SETTINGS: Settings = {
   maxMcapUsd: 500_000_000,
   minLiquidityUsd: 75_000,
   maxTopHoldersPct: 35,
+  maxBundledPct: 25,
   minScore: 60,
   minConfidence: 0.6,
   scanSeconds: 60,
@@ -433,6 +446,7 @@ export interface FeedCoin {
   liquidityUsd: number
   buys: number
   sells: number
+  launchpad: string | null
   /** 0 to 100. The feed is sorted by it. */
   priority: number
   status: FeedStatus
@@ -454,6 +468,8 @@ export type FeedTrait =
 export interface FeedPlan {
   style: StrategyId | 'any'
   prefer: FeedTrait[]
+  /** Coins from this launchpad come first. null: all count the same. */
+  launchpad: string | null
 }
 /** One coin followed with a strategy's own rules, without using any balance. */
 export interface Tryout {
@@ -468,6 +484,29 @@ export interface Tryout {
   resultPct: number | null
   /** Whether it gained 10% before it lost 10%, within an hour. */
   upFirst: 'pending' | 'yes' | 'no' | 'neither'
+  launchpad?: string | null
+  bundledPct?: number | null
+  /** The best gain before the stop or the time limit, and where the price stood then. */
+  peakPct?: number
+  endPct?: number | null
+}
+/** What selling everything at one target would have made on average, after costs. */
+export interface TargetRecord {
+  strategy: StrategyId
+  coins: number
+  results: { atPct: number; avgPct: number; reachedPct: number }[]
+}
+/** Followed coins that have something in common, and what they made after costs. */
+export interface GroupRecord {
+  label: string
+  measured: number
+  following: number
+  avgPct: number | null
+  wonPct: number | null
+}
+export interface OriginRecord {
+  launchpads: GroupRecord[]
+  bundles: GroupRecord[]
 }
 /** What a strategy makes on every coin it wants, bought or not, after costs. */
 export interface StrategyRecord {
@@ -635,6 +674,8 @@ export interface DeskSnapshot {
   terminal: TerminalState
   live: LiveState
   strategyRecord: StrategyRecord[]
+  originRecord: OriginRecord
+  targetRecord: TargetRecord[]
   /** The agents' current adjustments to the user's settings. */
   tuning: Tuning | null
   signIns: Record<ProviderId, SignIn>

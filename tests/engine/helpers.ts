@@ -41,6 +41,8 @@ export function candidate(over: Partial<Candidate> = {}): Candidate {
     topHoldersPct: 20,
     devPct: 1,
     insiderWallets: null,
+    bundledPct: 5,
+    launchpad: null,
     mintAuthorityDisabled: true,
     freezeAuthorityDisabled: true,
     lpLockedPct: 90,

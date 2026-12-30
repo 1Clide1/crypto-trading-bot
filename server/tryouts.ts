@@ -1,11 +1,15 @@
 import { randomUUID } from 'node:crypto'
 import type { Engine } from '../shared/engine.ts'
 import type {
+  Candidate,
+  GroupRecord,
+  OriginRecord,
   PriceTick,
   RankedCoin,
   Settings,
   StrategyId,
   StrategyRecord,
+  TargetRecord,
   Tryout,
 } from '../shared/types.ts'
 import type { Store } from './store.ts'
@@ -13,7 +17,10 @@ import type { Store } from './store.ts'
 const HOUR = 60 * 60_000
 const AGAIN_MS = 6 * HOUR
 /** Keeps every price check within one request. */
-const MOST_OPEN = 40
+const MOST_COINS = 45
+/** Without a price for this long, what happened in between is unknown. */
+const LONGEST_GAP_MS = 60_000
+const TARGETS_PCT = [5, 8, 10, 15, 20, 30, 50, 75, 100]
 /** With no results yet, a coin is as likely to gain 10% first as to lose 10% first. */
 const EVEN_ODDS_WEIGHT = 20
 
@@ -21,11 +28,28 @@ interface TryoutDeps {
   engine: Pick<Engine, 'strategies' | 'buy' | 'mark' | 'exit' | 'sell'>
   store: Store
   settings: () => Settings
+  /** Looked up for every coin, also those too bundled to buy, to see whether that rule pays. */
+  bundledPct: (coin: Candidate) => Promise<number | null>
   now?: () => number
 }
 
 const mean = (values: number[]) =>
   values.length ? values.reduce((total, value) => total + value, 0) / values.length : null
+
+const BANDS = ['under 10%', '10% to 25%', 'over 25%', 'unknown'] as const
+const bandOf = (share: number | null): (typeof BANDS)[number] =>
+  share === null ? 'unknown' : share < 10 ? 'under 10%' : share <= 25 ? '10% to 25%' : 'over 25%'
+
+function summaryOf(label: string, own: Tryout[]): GroupRecord {
+  const results = own.flatMap(({ resultPct }) => (resultPct === null ? [] : [resultPct]))
+  return {
+    label,
+    measured: results.length,
+    following: own.filter(({ position }) => position !== null).length,
+    avgPct: mean(results),
+    wonPct: mean(results.map((result) => (result > 0 ? 100 : 0))),
+  }
+}
 
 /**
  * Follows every coin a strategy wants, bought or not, with that strategy's own stop, targets and
@@ -34,6 +58,7 @@ const mean = (values: number[]) =>
 export class Tryouts {
   #deps: TryoutDeps
   #all: Tryout[]
+  #pricedAt = new Map<string, number>()
   constructor(deps: TryoutDeps) {
     this.#deps = deps
     this.#all = deps.store.tryouts()
@@ -46,6 +71,7 @@ export class Tryouts {
   }
   #finish(tryout: Tryout, status: 'done' | 'missed') {
     Object.assign(tryout, { status, position: null })
+    this.#pricedAt.delete(tryout.id)
     this.#deps.store.saveTryout(tryout)
   }
 
@@ -64,7 +90,7 @@ export class Tryouts {
         .filter((tryout) => now - tryout.at < AGAIN_MS)
         .map((tryout) => `${tryout.strategy}:${tryout.mint}`),
     )
-    const room = MOST_OPEN - this.#open().length
+    const room = MOST_COINS - this.mints.length
     const found = ranked
       .flatMap(({ coin, wantedBy }) => wantedBy.map((strategy) => ({ coin, strategy })))
       .filter(({ coin, strategy }) => !recent.has(`${strategy}:${coin.mint}`))
@@ -91,10 +117,20 @@ export class Tryouts {
         position,
         resultPct: null,
         upFirst: 'pending',
+        launchpad: coin.launchpad,
+        bundledPct: null,
+        peakPct: 0,
+        endPct: null,
       }
       this.#all.push(tryout)
       store.saveTryout(tryout)
+      void this.#addBundledPct(tryout, coin)
     }
+  }
+
+  async #addBundledPct(tryout: Tryout, coin: Candidate) {
+    tryout.bundledPct = await this.#deps.bundledPct(coin).catch(() => null)
+    if (this.#all.includes(tryout)) this.#deps.store.saveTryout(tryout)
   }
 
   onPrices(ticks: PriceTick[]) {
@@ -104,29 +140,79 @@ export class Tryouts {
     const prices = new Map(ticks.map((tick) => [tick.mint, tick]))
     for (const tryout of this.#open()) {
       const tick = prices.get(tryout.mint)
-      if (tick && tryout.upFirst === 'pending') {
-        const move = tick.priceUsd / tryout.priceUsd - 1
-        const isOver = now - tryout.at >= HOUR
-        tryout.upFirst = move >= 0.1 ? 'yes' : move <= -0.1 ? 'no' : isOver ? 'neither' : 'pending'
+      if (tick) this.#pricedAt.set(tryout.id, now)
+      if (now - (this.#pricedAt.get(tryout.id) ?? tryout.at) >= LONGEST_GAP_MS) {
+        this.#finish(tryout, 'missed')
+        continue
+      }
+      if (!tick) continue
+      const age = now - tryout.at
+      const gain = (tick.priceUsd / tryout.priceUsd - 1) * 100
+      if (tryout.upFirst === 'pending')
+        tryout.upFirst =
+          gain >= 10 ? 'yes' : gain <= -10 ? 'no' : age >= HOUR ? 'neither' : 'pending'
+      if (tryout.endPct === null) {
+        const { stopPct, maxHoldMinutes } = this.#planOf(tryout.strategy)
+        tryout.peakPct = Math.max(tryout.peakPct ?? 0, gain)
+        if (gain <= -stopPct || age >= maxHoldMinutes * 60_000) tryout.endPct = gain
       }
       if (tryout.position) {
-        const marked = tick ? engine.mark(tryout.position, tick) : tryout.position
+        const marked = engine.mark(tryout.position, tick)
         const exit = engine.exit(marked, settings, now)
-        if (exit?.reason === 'stale-data') {
-          this.#finish(tryout, 'missed')
-          continue
-        }
         const sale = exit && engine.sell(marked, exit, settings, now)
         tryout.position = sale?.trade ? null : (sale?.position ?? marked)
         if (sale?.trade) tryout.resultPct = sale.trade.pnlPct
-      } else if (now - tryout.at > 2 * HOUR) this.#finish(tryout, 'missed')
-      if (!tryout.position && tryout.upFirst !== 'pending' && tryout.status === 'open')
+      }
+      if (!tryout.position && tryout.upFirst !== 'pending' && tryout.endPct !== null)
         this.#finish(tryout, 'done')
     }
+  }
+  #planOf(strategy: StrategyId) {
+    const { exit } = this.#deps.engine.strategies.find(({ id }) => id === strategy)!
+    return { ...exit, stopPct: Math.min(exit.stopPct, this.#deps.settings().hardStopPct) }
+  }
+
+  /** Which single target would have paid best. The stop and the time limit stay the same. */
+  get targets(): TargetRecord[] {
+    const { feePct, fixedFeeUsd, bankPerStrategyUsd, maxPositionPct } = this.#deps.settings()
+    const costPct =
+      2 * (feePct + (fixedFeeUsd / ((bankPerStrategyUsd * maxPositionPct) / 100)) * 100)
+    return this.#deps.engine.strategies.map(({ id }) => {
+      const paths = this.#all.flatMap(({ strategy, peakPct = 0, endPct }) =>
+        strategy === id && typeof endPct === 'number' ? [{ peakPct, endPct }] : [],
+      )
+      return {
+        strategy: id,
+        coins: paths.length,
+        results: paths.length
+          ? TARGETS_PCT.map((atPct) => ({
+              atPct,
+              avgPct:
+                mean(paths.map((path) => (path.peakPct >= atPct ? atPct : path.endPct)))! - costPct,
+              reachedPct: mean(paths.map((path) => (path.peakPct >= atPct ? 100 : 0)))!,
+            }))
+          : [],
+      }
+    })
   }
 
   clear() {
     this.#all = []
+  }
+
+  /** Whether it matters where a coin comes from and how much linked wallets hold. */
+  get origins(): OriginRecord {
+    const launchpads = Map.groupBy(this.#all, ({ launchpad }) => launchpad ?? 'unknown')
+    const bundles = Map.groupBy(this.#all, ({ bundledPct }) => bandOf(bundledPct ?? null))
+    return {
+      launchpads: [...launchpads]
+        .map(([label, own]) => summaryOf(label, own))
+        .toSorted((left, right) => right.measured - left.measured),
+      bundles: BANDS.flatMap((label) => {
+        const own = bundles.get(label)
+        return own ? [summaryOf(label, own)] : []
+      }),
+    }
   }
 
   get record(): StrategyRecord[] {

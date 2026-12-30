@@ -60,7 +60,12 @@ const live = new LiveBroker({
   notProven: (strategy) => notProven(desk.analytics().readiness, strategy),
   onChange: changed,
 })
-const tryouts: Tryouts = new Tryouts({ engine, store, settings: () => desk.settings })
+const tryouts: Tryouts = new Tryouts({
+  engine,
+  store,
+  settings: () => desk.settings,
+  bundledPct: async (coin) => (await engine.enrich(coin)).bundledPct,
+})
 const desk: Desk = new Desk({
   live,
   tryouts,
@@ -147,6 +152,7 @@ const settingsSchema: z.ZodType<Settings> = z
     maxMcapUsd: num(100_000, 1e12),
     minLiquidityUsd: num(10_000, 1e9),
     maxTopHoldersPct: num(5, 100),
+    maxBundledPct: num(1, 100),
     minScore: num(0, 100),
     minConfidence: num(0.5, 0.95),
     scanSeconds: num(30, 900),

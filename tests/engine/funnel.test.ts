@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { funnel } from '../../server/engine/funnel.ts'
+import { factCheck, funnel } from '../../server/engine/funnel.ts'
 import { signalsFor } from '../../server/engine/strategies.ts'
 import { candidate, settings, win } from './helpers.ts'
 
@@ -71,5 +71,12 @@ describe('funnel and signals', () => {
     })
     const run = signalsFor(coin).find((signal) => signal.strategy === 'runner')
     expect(run?.enter).toBe(true)
+  })
+  it('turns down a coin when linked wallets hold too much, and only then', () => {
+    const check = (bundledPct: number | null) =>
+      factCheck(candidate({ bundledPct }), { ...settings, maxBundledPct: 25 }, 0)?.check
+    expect(check(54)).toBe('bundled')
+    expect(check(25)).toBeUndefined()
+    expect(check(null)).toBeUndefined()
   })
 })

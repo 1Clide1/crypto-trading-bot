@@ -148,7 +148,8 @@ export function judgeState(coin: Candidate) {
     organic_score_0_to_100: rounded(coin.organicScore),
     top_10_holders_pct: rounded(coin.topHoldersPct),
     developer_pct: rounded(coin.devPct),
-    linked_insider_wallets: coin.insiderWallets,
+    held_by_linked_wallets_pct: rounded(coin.bundledPct),
+    launchpad: coin.launchpad,
     liquidity_locked_pct: rounded(coin.lpLockedPct),
   }
 }
@@ -255,7 +256,7 @@ export class Judges {
     const ask = async (provider: ProviderId | undefined): Promise<Tuning | null> => {
       const value = provider ? await this.#consult(provider, 'the feed', user, question) : null
       return provider && value !== null
-        ? { ...readTuning(user, value), provider, at: Date.now() }
+        ? { ...readTuning(user, value, Object.keys(feed.launchpadsNow)), provider, at: Date.now() }
         : null
     }
     const [helper, lead] = [helperOf(active), leadOf(active)]

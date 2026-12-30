@@ -68,7 +68,7 @@ Three Claude and three Grok characters hover beside the trading screen and say w
 - **Claude buys and sells.** It answers in about 3 seconds, so it runs the screen and decides every trade.
   When a decision is close, two more Claude agents join.
 - **Grok runs the feed and checks for tricks.** It takes 2 to 10 seconds, so it works alongside. It decides
-  what the feed looks for, and can block a coin it thinks is manipulated. After 8 seconds Claude goes ahead
+  what the feed looks for, and can block a coin it thinks is manipulated. After 11 seconds Claude goes ahead
   on paper without it, and the coin is sold again if Grok then objects.
 - **They cover for each other.** If Grok gets stuck, Claude looks after the feed too. If either runs out of
   usage, the other does both jobs.

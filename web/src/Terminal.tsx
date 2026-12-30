@@ -86,6 +86,9 @@ function Row({ coin, act }: { coin: FeedCoin; act: Act }) {
                 Ready
               </b>
             )}
+            {coin.launchpad && (
+              <span className="shrink-0 text-[13px] leading-tight text-soft">{coin.launchpad}</span>
+            )}
           </span>
           <span className="block truncate text-[13px] leading-tight text-soft" title={coin.why}>
             {coin.why}
@@ -242,7 +245,8 @@ function CoinPage({
     ['Holders', details.holderCount?.toLocaleString() ?? 'unknown'],
     ['Top holders own', share(details.topHoldersPct)],
     ['Developer owns', share(details.devPct)],
-    ['Linked insider wallets', details.insiderWallets?.toLocaleString() ?? 'unknown'],
+    ['Held by linked wallets', share(details.bundledPct)],
+    ['Launchpad', details.launchpad ?? 'unknown'],
     ['1 hour', pct(details.h1.priceChangePct)],
     ['24 hours', pct(details.h24.priceChangePct)],
   ]

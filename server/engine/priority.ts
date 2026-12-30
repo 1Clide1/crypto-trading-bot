@@ -11,7 +11,9 @@ import { funnel, preEnrichFacts } from './funnel.ts'
 import { scoreCandidate } from './score.ts'
 import { signalsFor, strategyById } from './strategies.ts'
 
-const NO_PLAN: FeedPlan = { style: 'any', prefer: [] }
+const NO_PLAN: FeedPlan = { style: 'any', prefer: [], launchpad: null }
+/** Points for coming from the launchpad the agents ask for. */
+const LAUNCHPAD_POINTS = 10
 /** How much more a trait counts when the agents ask for it. */
 const PREFERRED_WEIGHT = 3
 
@@ -40,15 +42,16 @@ function bestSignal({ signals }: Pick<ScoredCandidate, 'signals'>, { style }: Fe
  * up to 20 for how strong the signal is. Any other coin gets half its quality, so at most 50.
  * While the agents look for one strategy, coins only the others want get at most 50 too.
  */
-export function priorityOf(
-  scored: Pick<ScoredCandidate, 'score' | 'signals'>,
-  plan: FeedPlan = NO_PLAN,
-): number {
+export function priorityOf(scored: ScoredCandidate, plan: FeedPlan = NO_PLAN): number {
+  const { launchpad } = scored.candidate
+  const extra = launchpad !== null && launchpad === plan.launchpad ? LAUNCHPAD_POINTS : 0
   const quality = qualityFor(scored.score, plan)
   const signal = bestSignal(scored, plan)
-  if (!signal) return quality * 0.5
+  if (!signal) return Math.min(50, quality * 0.5 + extra)
   const earned = quality * 0.3 + signal.strength * 20
-  return plan.style === 'any' || plan.style === signal.strategy ? 50 + earned : earned
+  return plan.style === 'any' || plan.style === signal.strategy
+    ? Math.min(100, 50 + earned + extra)
+    : Math.min(50, earned + extra)
 }
 
 export interface Known {
@@ -74,7 +77,11 @@ export function rankCoins(
       const { survivors, rejections } = funnel([coin], settings, new Set(), now)
       const check = rejections[0]?.check
       if (!survivors.length && check !== 'no-entry' && check !== 'min-score') return []
-      const scored = { score: scoreCandidate(coin, settings), signals: signalsFor(coin) }
+      const scored = {
+        candidate: coin,
+        score: scoreCandidate(coin, settings),
+        signals: signalsFor(coin),
+      }
       const quality = scored.score.total
       const signal = survivors.length ? bestSignal(scored, plan) : undefined
       const wantedBy = signal
@@ -102,7 +109,7 @@ export function rankCoins(
           coin,
           status: 'waiting',
           wantedBy,
-          priority: qualityFor(scored.score, plan) * 0.5,
+          priority: priorityOf({ ...scored, signals: [] }, plan),
           why:
             check === 'min-score'
               ? `Quality ${Math.round(quality)}, needs ${settings.minScore}`

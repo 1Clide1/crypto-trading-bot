@@ -136,6 +136,8 @@ function dummyCandidate(meta: PoolMeta, price: number, at: number): Candidate {
     topHoldersPct: null,
     devPct: null,
     insiderWallets: null,
+    bundledPct: null,
+    launchpad: null,
     mintAuthorityDisabled: true,
     freezeAuthorityDisabled: true,
     lpLockedPct: null,

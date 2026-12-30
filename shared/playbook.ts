@@ -11,7 +11,7 @@ export const RULES = {
   practiceConfidence: 0.4,
   minutesPerFeedPlan: 10,
   /** How long the second model may take before the first goes ahead without it. */
-  secondOpinionSeconds: 8,
+  secondOpinionSeconds: 11,
   /** Below this many measured coins, a difference is mostly luck. */
   enoughCoins: 20,
 } as const
@@ -33,8 +33,12 @@ const STYLES: Record<FeedPlan['style'], string> = {
   runner: 'long climbs (Runner)',
 }
 
-export const describePlan = ({ style, prefer }: FeedPlan) =>
-  [STYLES[style], ...prefer.map((trait) => TRAITS[trait].name)].join(', ')
+export const describePlan = ({ style, prefer, launchpad }: FeedPlan) =>
+  [
+    STYLES[style],
+    ...prefer.map((trait) => TRAITS[trait].name),
+    ...(launchpad ? [`from ${launchpad}`] : []),
+  ].join(', ')
 
 const usd = (value: number) => `$${value.toLocaleString('en-US')}`
 const share = (fraction: number) => `${Math.round(fraction * 100)}%`
@@ -55,7 +59,7 @@ export function playbook(settings: Settings): { title: string; rules: string[] }
       title: 'Choosing a coin',
       rules: [
         'Work the one feed from the top. Ready coins first: a strategy already wants to buy those.',
-        `The feed puts first whatever is working: the strategy with the best measured results, and the traits that matter now. It is reviewed every ${RULES.minutesPerFeedPlan} minutes, so each choice gets a fair try.`,
+        `The feed puts first whatever is working: the strategy and the launchpad with the best measured results, and the traits that matter now. It is reviewed every ${RULES.minutesPerFeedPlan} minutes, so each choice gets a fair try.`,
         `Ignore a difference measured on fewer than ${RULES.enoughCoins} coins. That is luck.`,
       ],
     },
@@ -63,6 +67,7 @@ export function playbook(settings: Settings): { title: string; rules: string[] }
       title: 'Buying',
       rules: [
         `Only coins worth ${usd(settings.minMcapUsd)} to ${usd(settings.maxMcapUsd)}, with at least ${usd(settings.minLiquidityUsd)} of liquidity, top holders under ${settings.maxTopHoldersPct}%, and no way for the maker to create or freeze coins.`,
+        `Never when wallets linked to each other hold more than ${settings.maxBundledPct}% of the coin together. One person may be behind them, and can sell on everyone else. The balances are read from Solana.`,
         `Never when either model sees more than ${share(RULES.maxManipulated)} risk of manipulation, when the move looks more than ${share(RULES.maxMoveSpent)} likely to be over, or when the price moves more than ${RULES.maxDriftPct}% during the check.`,
         `Buy when Claude gives at least ${share(settings.minConfidence)} for +10% coming before -10%. That is about what it takes to come out ahead after costs.`,
         ...(settings.practiceBuys

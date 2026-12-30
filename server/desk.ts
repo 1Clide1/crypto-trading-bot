@@ -76,7 +76,10 @@ export interface DeskDeps {
     byMint(mints: string[], signal?: AbortSignal): Promise<Candidate[]>
   }
   /** Follows every coin a strategy wants, to learn what works. */
-  tryouts?: Pick<Tryouts, 'note' | 'mints' | 'onPrices' | 'record' | 'clear'>
+  tryouts?: Pick<
+    Tryouts,
+    'note' | 'mints' | 'onPrices' | 'record' | 'origins' | 'targets' | 'clear'
+  >
   /** Repeats trades with real money when the user has turned that on. */
   live?: Pick<LiveBroker, 'paperBought' | 'paperSold'>
   /** What a round trip in this coin costs right now, in percent. null = could not be priced. */
@@ -387,6 +390,9 @@ export class Desk {
   #feedPlan() {
     return this.settings.agentTuning ? this.#tuning : null
   }
+  #origins() {
+    return this.#deps.tryouts?.origins ?? { launchpads: [], bundles: [] }
+  }
   #record() {
     return this.#deps.tryouts?.record ?? []
   }
@@ -411,6 +417,15 @@ export class Desk {
     return {
       plan: this.#feedPlan(),
       record: this.#record(),
+      origins: this.#origins(),
+      launchpadsNow: Object.fromEntries(
+        [
+          ...Map.groupBy(
+            this.#ranked.flatMap(({ coin }) => coin.launchpad ?? []),
+            (launchpad) => launchpad,
+          ),
+        ].map(([name, coins]) => [name, coins.length]),
+      ),
       readyNow: Object.fromEntries(
         [...Map.groupBy(ready, (strategy) => strategy)].map(([name, coins]) => [
           name,
@@ -437,7 +452,8 @@ export class Desk {
     const before = this.#tuning
     this.#tuning = tuning
     const isSame =
-      describePlan(tuning) === describePlan(before ?? { style: 'any', prefer: [] }) &&
+      describePlan(tuning) ===
+        describePlan(before ?? { style: 'any', prefer: [], launchpad: null }) &&
       JSON.stringify(tuning.changes) === JSON.stringify(before?.changes ?? {})
     this.say(
       tuning.provider,
@@ -713,6 +729,8 @@ export class Desk {
     if (ok) {
       const outcome = this.#tryToBuy({ ...scored, candidate: coin }, decision, isPractice)
       if (outcome) decision.reason = outcome
+      else if (isPractice)
+        decision.reason = `Practice trade at ${Math.round((verdict.confidence ?? 0) * 100)}% confidence.`
     }
     // Asking about the same coin again in a minute would only use up usage.
     if (decision.action === 'skip' && answers.length && !this.study)
@@ -831,8 +849,9 @@ export class Desk {
     this.#bought.add(coin.mint)
     this.#review.bought++
     const checkedBy = new Set(decision.answers.map(({ provider }) => provider))
-    // Real money is never spent on one model's word.
-    if (!isPractice && checkedBy.size > 1) void this.#deps.live?.paperBought(position)
+    // Real money is never spent on one model's word, or when linked wallets could not be checked.
+    if (!isPractice && checkedBy.size > 1 && coin.bundledPct !== null)
+      void this.#deps.live?.paperBought(position)
     this.#deps.store.savePosition(position)
     this.#account(strategy, (account) => ({
       ...account,
@@ -1031,6 +1050,8 @@ export class Desk {
       agents: this.#deps.judges.activity,
       tuning: this.#tuning,
       strategyRecord: this.#record(),
+      originRecord: this.#origins(),
+      targetRecord: this.#deps.tryouts?.targets ?? [],
       pilotSteps: this.#pilot.steps,
       routing: usage.routing(this.settings, now),
       accounts: this.accounts,

@@ -73,14 +73,15 @@ export class Terminal {
     const [details, bars] = await Promise.all([this.#deps.coin(mint), this.#deps.bars(mint)])
     if (!details) return null
     this.#update({ page: 'coin', coin: { details, bars, barsAt: Date.now() } })
-    const { mcapUsd, liquidityUsd, topHoldersPct, insiderWallets, m5, h1 } = details
+    const { mcapUsd, liquidityUsd, topHoldersPct, bundledPct, launchpad, m5, h1 } = details
     return [
       `market cap ${dollars(mcapUsd)}`,
       `liquidity ${dollars(liquidityUsd)}`,
       `5m ${percent(m5.priceChangePct)}`,
       `1h ${percent(h1.priceChangePct)}`,
       `top holders ${percent(topHoldersPct)}`,
-      `linked insider wallets ${insiderWallets ?? 'unknown'}`,
+      `held by linked wallets ${percent(bundledPct)}`,
+      `launchpad ${launchpad ?? 'unknown'}`,
     ].join(', ')
   }
 

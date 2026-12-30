@@ -37,6 +37,7 @@ function following(store = new Store(':memory:'), settings = free) {
     engine: real,
     store,
     settings: () => settings,
+    bundledPct: async (coin) => coin.bundledPct,
     now: () => clock.now,
   })
   const tick = (mint: string, priceUsd: number, seconds = 10) => {
@@ -96,6 +97,41 @@ describe('Tryouts', () => {
     const reopened = following(store)
     expect(reopened.record('scalp')).toMatchObject({ measured: 0, following: 0, missed: 2 })
   })
+  it('finds the multiple that would have paid best, with the same stop', () => {
+    const { tryouts, tick } = following()
+    tryouts.note([wanted('UP', ['scalp']), wanted('DOWN', ['scalp'])])
+    const both = (up: number, down: number) => {
+      tick('UP', up, 5)
+      tick('DOWN', down, 5)
+    }
+    both(1.16, 1.06)
+    both(0.9, 0.9)
+    const { coins, results } = tryouts.targets.find(({ strategy }) => strategy === 'scalp')!
+    const at = (atPct: number) => results.find((result) => result.atPct === atPct)!
+    expect(coins).toBe(2)
+    expect(at(5)).toMatchObject({ avgPct: 5, reachedPct: 100 })
+    expect(at(15).reachedPct).toBe(50)
+    expect(at(15).avgPct).toBeCloseTo((15 - 10) / 2)
+    expect(at(20).avgPct).toBeCloseTo(-10)
+  })
+  it('compares launchpads and the share linked wallets hold, and keeps unknown apart', async () => {
+    const { tryouts, tick } = following()
+    tryouts.note([
+      wanted('A', ['scalp'], { launchpad: 'pump.fun', bundledPct: 54 }),
+      wanted('B', ['scalp'], { launchpad: null, bundledPct: null }),
+    ])
+    await vi.waitFor(() => expect(tryouts.origins.bundles).toHaveLength(2))
+    tick('A', 0.93, 5)
+    const { launchpads, bundles } = tryouts.origins
+    expect(launchpads).toMatchObject([
+      { label: 'pump.fun', measured: 1 },
+      { label: 'unknown', measured: 0, avgPct: null, following: 1 },
+    ])
+    expect(bundles.map(({ label, measured }) => [label, measured])).toEqual([
+      ['over 25%', 1],
+      ['unknown', 0],
+    ])
+  })
   it('starts from even odds and lets results move them only slowly', () => {
     const { tryouts, tick, record } = following()
     expect(record('scalp').startingOdds).toBe(0.5)
@@ -119,29 +155,39 @@ describe('a feed the agents point', () => {
 
   it('puts the strategy the agents look for first', () => {
     expect(order()).toEqual(['SCALP', 'DIP'])
-    expect(order({ style: 'pullback', prefer: [] })).toEqual(['DIP', 'SCALP'])
+    expect(order({ style: 'pullback', prefer: [], launchpad: null })).toEqual(['DIP', 'SCALP'])
   })
   it('weighs the traits they ask for, but never lets an unsafe coin in', () => {
-    const score = real.score(candidate({ organicScore: 100, holderCount: 1 }), settings)
-    const scored = { score, signals: [] }
-    expect(priorityOf(scored, { style: 'any', prefer: ['organic'] })).toBeGreaterThan(
-      priorityOf(scored, { style: 'any', prefer: ['holders'] }),
+    const coin = candidate({ organicScore: 100, holderCount: 1 })
+    const scored = { candidate: coin, score: real.score(coin, settings), signals: [] }
+    const any = { style: 'any' as const, launchpad: null }
+    expect(priorityOf(scored, { ...any, prefer: ['organic'] })).toBeGreaterThan(
+      priorityOf(scored, { ...any, prefer: ['holders'] }),
     )
     const unsafe = candidate({ topHoldersPct: 90, organicScore: 100 })
-    const plan = { style: 'any' as const, prefer: ['organic' as const] }
+    const plan = { ...any, prefer: ['organic' as const] }
     expect(rankCoins([unsafe], settings, known, NOON, plan)).toEqual([])
   })
+  it('puts the launchpad the agents ask for first, but never above a coin that is ready', () => {
+    const quiet = (mint: string, launchpad: string | null) =>
+      candidate({ mint, launchpad, m5: win(), h1: win() })
+    const plan = { style: 'any' as const, prefer: [], launchpad: 'pump.fun' }
+    const coins = [quiet('OTHER', 'stonkfun'), quiet('PUMP', 'pump.fun'), quiet('OLD', null)]
+    const ranked = rankCoins([...coins, scalp], settings, known, NOON, plan)
+    expect(ranked.map(({ coin }) => coin.mint).slice(0, 2)).toEqual(['SCALP', 'PUMP'])
+  })
   it('accepts one known strategy and up to three known traits, and drops the rest', () => {
-    expect(allowedPlan({ look_for: 'pullback', prefer: ['buyers', 'rug', 'size'] })).toEqual({
-      style: 'pullback',
-      prefer: ['buyers', 'size'],
-    })
-    expect(allowedPlan({ look_for: 'everything', prefer: 'toString' })).toEqual({
+    const read = (answer: object) => allowedPlan(answer, ['pump.fun', 'stonkfun'])
+    expect(
+      read({ look_for: 'pullback', prefer: ['buyers', 'rug', 'size'], launchpad: 'pump.fun' }),
+    ).toEqual({ style: 'pullback', prefer: ['buyers', 'size'], launchpad: 'pump.fun' })
+    expect(read({ look_for: 'everything', prefer: 'toString', launchpad: 'scam.fun' })).toEqual({
       style: 'any',
       prefer: [],
+      launchpad: null,
     })
     const all = { look_for: 'any', prefer: ['rising', 'buyers', 'organic', 'holders', 'size'] }
-    expect(allowedPlan(all).prefer).toHaveLength(3)
+    expect(read(all).prefer).toHaveLength(3)
   })
 })
 
@@ -313,6 +359,7 @@ describe('the desk and the feed', () => {
       provider: 'grok',
       style: 'pullback',
       prefer: ['buyers'],
+      launchpad: null,
       changes: {},
       reason: 'Dips pay.',
       at: NOON,

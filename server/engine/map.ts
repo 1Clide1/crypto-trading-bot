@@ -88,6 +88,8 @@ export function mapJupiterToken(raw: unknown, now: number): Candidate | null {
     topHoldersPct: num(audit?.topHoldersPercentage),
     devPct: num(audit?.devBalancePercentage),
     insiderWallets: null,
+    bundledPct: null,
+    launchpad: str(token.launchpad),
     mintAuthorityDisabled: bool(audit?.mintAuthorityDisabled),
     freezeAuthorityDisabled: bool(audit?.freezeAuthorityDisabled),
     lpLockedPct: null,

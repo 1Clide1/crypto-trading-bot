@@ -16,6 +16,7 @@ import {
 import { readLimits } from '../server/agents/claude.ts'
 import { Desk } from '../server/desk.ts'
 import type { Engine } from '../shared/engine.ts'
+import { RULES } from '../shared/playbook.ts'
 import { DEFAULT_SETTINGS } from '../shared/types.ts'
 import type { Candidate, FeedCoin, JudgeAnswer, PriceTick, ProviderId } from '../shared/types.ts'
 
@@ -53,6 +54,8 @@ const coin: Candidate = {
   topHoldersPct: 15,
   devPct: 0,
   insiderWallets: 0,
+  bundledPct: 5,
+  launchpad: null,
   mintAuthorityDisabled: true,
   freezeAuthorityDisabled: true,
   lpLockedPct: 100,
@@ -71,6 +74,7 @@ const feedCoin: FeedCoin = {
   liquidityUsd: 5e5,
   buys: 90,
   sells: 30,
+  launchpad: 'pump.fun',
   priority: 80,
   status: 'ready',
   why: 'Scalp',
@@ -95,6 +99,7 @@ const answer = (
 
 const open: Desk[] = []
 afterEach(() => {
+  vi.useRealTimers()
   open.splice(0).forEach((desk) => desk.shutdown())
   vi.restoreAllMocks()
 })
@@ -380,6 +385,7 @@ describe('desk', () => {
       changes: { minScore: 50 },
       style: 'any',
       prefer: [],
+      launchpad: null,
       reason: 'Too strict.',
       at: 0,
     })
@@ -408,6 +414,7 @@ describe('desk', () => {
         changes: { minLiquidityUsd: 100_000 },
         style: 'any',
         prefer: [],
+        launchpad: null,
         reason: '',
         at: 0,
       }
@@ -505,7 +512,7 @@ describe('judges', () => {
   it('goes ahead without the second model when it takes too long, and hears it later', async () => {
     vi.useFakeTimers()
     const judging = judged(0.9, { afterMs: 20_000, manipulated: 0.9 })
-    await vi.advanceTimersByTimeAsync(8_000)
+    await vi.advanceTimersByTimeAsync(RULES.secondOpinionSeconds * 1000)
     const { answers, late } = await judging
     expect(answers).toHaveLength(1)
     await vi.advanceTimersByTimeAsync(12_000)
@@ -530,7 +537,14 @@ describe('judges', () => {
         DEFAULT_SETTINGS,
         DEFAULT_SETTINGS,
         { ...review, turnedDownBy: {} },
-        { plan: null, record: [], readyNow: {}, risingLastHourPct: null },
+        {
+          plan: null,
+          record: [],
+          origins: { launchpads: [], bundles: [] },
+          launchpadsNow: {},
+          readyNow: {},
+          risingLastHourPct: null,
+        },
       )
     expect(await tune()).toMatchObject({ provider: 'grok', style: 'pullback' })
     expect(claude).not.toHaveBeenCalled()

@@ -64,6 +64,7 @@ export class LiveMarketFeed {
           liquidityUsd: coin.liquidityUsd,
           buys: coin.m5.buys,
           sells: coin.m5.sells,
+          launchpad: coin.launchpad,
           priority,
           status,
           why,

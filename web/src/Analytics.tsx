@@ -6,13 +6,16 @@ import type {
   DeskReport,
   DeskSnapshot,
   EquityPoint,
+  GroupRecord,
   PickGroup,
   PickedBy,
   Projection,
   StrategyId,
+  TargetRecord,
   Trade,
 } from '../../shared/types.ts'
-import { Button, EXIT, MODEL, STRATEGY, get, pct, share, signed, tone, usd } from './lib.tsx'
+import { LINE, ResultBars, TargetLines } from './Charts.tsx'
+import { Button, EXIT, MODEL, STRATEGY, get, pct, share, signed, tone, usd, when } from './lib.tsx'
 
 interface Backtest {
   generatedAt: number
@@ -25,12 +28,6 @@ interface Backtest {
     avgPnlPct: number
     netPnlUsd: number
   }[]
-}
-
-const LINE: Record<StrategyId, { light: string; dark: string }> = {
-  scalp: { light: '#0c6350', dark: '#96e4d1' },
-  pullback: { light: '#1c5a8c', dark: '#8abde5' },
-  runner: { light: '#a3138a', dark: '#ff7ae3' },
 }
 
 function EquityChart({ points, theme }: { points: EquityPoint[]; theme: string }) {
@@ -150,6 +147,23 @@ function projectionRow(projection: Projection) {
   }
 }
 
+const groupRow = ({ label, measured, wonPct, avgPct, following }: GroupRecord) => ({
+  key: label,
+  cells: [
+    label,
+    measured,
+    wonPct === null ? 'none yet' : share(wonPct),
+    avgPct === null ? (
+      'none yet'
+    ) : (
+      <span key="average" className={tone(avgPct)}>
+        {pct(avgPct, 2)}
+      </span>
+    ),
+    following,
+  ],
+})
+
 const PLACE: Record<PickGroup, string> = {
   ready: 'Ready: a strategy wanted it',
   top: 'Top 10, not ready',
@@ -224,6 +238,51 @@ function download(trades: Trade[]) {
   URL.revokeObjectURL(url)
 }
 
+/** The few numbers that say whether trading pays. */
+function Totals({ report }: { report: DeskReport }) {
+  const total = (field: 'trades' | 'wins' | 'netPnlUsd' | 'feesUsd') =>
+    report.strategies.reduce((sum, stats) => sum + stats[field], 0)
+  const [trades, net] = [total('trades'), total('netPnlUsd')]
+  const tiles: [string, string, string][] = [
+    ['Profit after costs', signed(net), tone(net)],
+    ['Finished trades', String(trades), ''],
+    ['Won', trades ? share((total('wins') / trades) * 100) : 'none yet', ''],
+    ['Average per trade', trades ? signed(net / trades) : 'none yet', tone(trades ? net : 0)],
+    ['Paid in costs', signed(-total('feesUsd')), ''],
+  ]
+  return (
+    <dl className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-5">
+      {tiles.map(([name, value, look]) => (
+        <div key={name} className="rounded-2xl bg-well px-4 py-3">
+          <dt className="text-[13px] text-soft">{name}</dt>
+          <dd className={`text-xl leading-tight font-semibold ${look}`}>{value}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
+/** The best single selling point of each strategy so far. */
+function targetRow({ strategy, coins, results }: TargetRecord) {
+  const best = results.toSorted((left, right) => right.avgPct - left.avgPct)[0]
+  return {
+    key: strategy,
+    cells: [
+      STRATEGY[strategy],
+      coins,
+      best ? `${(1 + best.atPct / 100).toFixed(2)}×` : 'none yet',
+      best ? (
+        <span key="result" className={tone(best.avgPct)}>
+          {pct(best.avgPct, 2)}
+        </span>
+      ) : (
+        'none yet'
+      ),
+      best ? share(best.reachedPct) : 'none yet',
+    ],
+  }
+}
+
 function headline(report: DeskReport): string {
   const closed = report.strategies.reduce((total, stats) => total + stats.trades, 0)
   if (!closed) return 'No finished trades yet'
@@ -256,6 +315,24 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
   return (
     <div>
       <h2 className="text-2xl leading-tight font-semibold">{headline(report)}</h2>
+      <Totals report={report} />
+      {desk.trades.length > 0 && (
+        <Section title="Every trade" note="How much each one made or lost, after costs.">
+          <ResultBars trades={desk.trades} />
+        </Section>
+      )}
+      <Section
+        title="Which multiple to sell at"
+        note="What each strategy would have made on every coin it followed by selling everything at one price multiple, with the same stop and time limit. 1.10× means a 10% gain. Under 20 coins, the best one is mostly luck."
+      >
+        {desk.targetRecord.some((record) => record.coins > 0) && (
+          <TargetLines targets={desk.targetRecord} theme={theme} />
+        )}
+        <Table
+          head={['Strategy', 'Coins', 'Best multiple', 'Average at it', 'Coins that reached it']}
+          rows={desk.targetRecord.map(targetRow)}
+        />
+      </Section>
       <Section
         title={
           readiness.ready
@@ -346,6 +423,21 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
             ],
           }))}
         />
+      </Section>
+      <Section
+        title="Does it matter where a coin comes from?"
+        note="The same followed coins, split by launchpad and by how much linked wallets hold. Coins above your limit are never bought, but they are still followed, to see whether that rule helps."
+      >
+        <Table
+          head={['Launchpad', 'Coins', 'Made money', 'Average', 'Being followed']}
+          rows={desk.originRecord.launchpads.map(groupRow)}
+        />
+        <div className="mt-4">
+          <Table
+            head={['Held by linked wallets', 'Coins', 'Made money', 'Average', 'Being followed']}
+            rows={desk.originRecord.bundles.map(groupRow)}
+          />
+        </div>
       </Section>
       <Section
         title="If results stay the same"
@@ -481,18 +573,32 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
           />
         </Section>
       )}
-      <Section title="Latest trades">
+      <Section title="Buys and sells">
         {desk.trades.length ? (
           <>
             <Table
-              head={['Coin', 'Strategy', 'Closed because', 'Held', 'Result']}
+              head={[
+                'Coin',
+                'Strategy',
+                'Bought',
+                'Sold',
+                'Paid',
+                'Got back',
+                'Multiple',
+                'Sold because',
+                'Result',
+              ]}
               rows={desk.trades.map((trade) => ({
                 key: trade.id,
                 cells: [
                   trade.symbol,
                   `${STRATEGY[trade.strategy]}${trade.isPractice ? ', practice' : ''}`,
+                  when(trade.openedAt),
+                  when(trade.closedAt),
+                  usd(trade.costUsd),
+                  usd(trade.proceedsUsd),
+                  `${(trade.proceedsUsd / trade.costUsd).toFixed(2)}×`,
                   EXIT[trade.exitReason],
-                  `${Math.max(1, Math.round((trade.closedAt - trade.openedAt) / 60_000))}m`,
                   <span key="net" className={tone(trade.pnlUsd)}>
                     {signed(trade.pnlUsd)} ({pct(trade.pnlPct)})
                   </span>,
