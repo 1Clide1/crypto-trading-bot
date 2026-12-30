@@ -61,6 +61,7 @@ export const EXIT: Record<string, string> = {
   'kill-switch': 'Close everything',
   'daily-loss': 'Daily loss limit',
   shutdown: 'App closed',
+  agent: 'Sold by an agent',
 }
 
 export const usd = (amount: number, digits = 2) =>

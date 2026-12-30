@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, MouseEvent, WheelEvent } from 'react'
 import type { DeskSnapshot } from '../../shared/types.ts'
-import { Button, Problem, post, useAction } from './lib.tsx'
+import { Button, MODEL, Problem, post, useAction } from './lib.tsx'
 
 const KEYS = new Set([
   'Enter',
@@ -168,6 +168,19 @@ function Live({ desk }: { desk: DeskSnapshot }) {
         ) : (
           <p className="p-10 text-center text-soft">Waiting for the first picture of Axiom.</p>
         )}
+        {src && !mine && desk.pointer && (
+          <svg
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+            className="pointer-events-none absolute size-7 fill-pink stroke-on-fill drop-shadow-lg transition-all duration-500"
+            style={{ left: `${desk.pointer.x * 100}%`, top: `${desk.pointer.y * 100}%` }}
+          >
+            <path
+              d="M4 2 L4 19 L8.5 15 L11.5 21.5 L14.5 20 L11.5 13.8 L17.5 13.5 Z"
+              strokeWidth="1.4"
+            />
+          </svg>
+        )}
       </div>
       <Problem>{error}</Problem>
     </div>
@@ -221,6 +234,15 @@ export function View({ desk }: { desk: DeskSnapshot }) {
         </header>
       )}
       {open ? <Live desk={desk} /> : <Connect desk={desk} />}
+      {open && desk.pilotSteps[0] && (
+        <p className="border-t border-line px-4 py-2 text-[13px]" aria-live="polite">
+          <b className={desk.pilotSteps[0].provider === 'claude' ? 'text-claude' : 'text-grok'}>
+            {MODEL[desk.pilotSteps[0].provider]}
+          </b>{' '}
+          <b>{desk.pilotSteps[0].text}.</b> {desk.pilotSteps[0].reason}{' '}
+          <span className="text-soft">{desk.pilotSteps[0].result}.</span>
+        </p>
+      )}
     </section>
   )
 }

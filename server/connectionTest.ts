@@ -12,6 +12,8 @@ interface TestDeps {
     | 'showFeed'
     | 'feedControls'
     | 'readFilterOptions'
+    | 'openCoin'
+    | 'look'
   >
   coinsByPool: (pools: string[]) => Promise<Candidate[]>
   onChange: () => void
@@ -23,8 +25,10 @@ const STEPS = [
   ['sign-in', 'You are signed in'],
   ['pulse', 'Agents can read the Pulse list'],
   ['market', 'Pulse coins match market data'],
+  ['click', 'Agents can click a coin'],
   ['coin', 'Agents can read a coin’s stats'],
   ['agree', 'Axiom and public data agree'],
+  ['back', 'Agents can go back to the feed'],
 ] as const
 type StepKey = (typeof STEPS)[number][0]
 
@@ -90,13 +94,17 @@ export class ConnectionTester {
     if (axiom.control === 'user') throw new Error('Hand control back to the agents first.')
     this.result = { ...this.result, running: true, report: null }
     this.#markWindow()
-    for (const key of ['pulse', 'market', 'coin', 'agree'] as const) this.#mark(key, 'waiting', '')
+    for (const key of ['pulse', 'market', 'click', 'coin', 'agree', 'back'] as const)
+      this.#mark(key, 'waiting', '')
     await this.#readSteps().catch((error: unknown) => {
       const stuck = this.result.checks.find((check) => check.status === 'running')
       if (stuck) this.#mark(stuck.key as StepKey, 'fail', (error as Error).message)
     })
+    this.#mark('back', 'running', 'Returning to Pulse.')
+    await axiom.showFeed()
+    const isBack = (await axiom.look().catch(() => null))?.page === 'feed'
+    this.#mark('back', isBack ? 'pass' : 'fail', isBack ? 'Pulse is open.' : 'Pulse did not open.')
     this.result = { ...this.result, running: false, finishedAt: Date.now() }
-    void axiom.showFeed()
     this.#deps.onChange()
   }
 
@@ -121,8 +129,21 @@ export class ConnectionTester {
     )
 
     const coin = coins.toSorted((left, right) => right.liquidityUsd - left.liquidityUsd)[0]!
-    this.#mark('coin', 'running', `Opening ${coin.symbol}.`)
-    const { axiom: stats, excerpt } = await axiom.showCoin(coin.pairAddress ?? '')
+    const pool = coin.pairAddress ?? ''
+    this.#mark('click', 'running', `Clicking ${coin.symbol}.`)
+    const opened = await axiom.openCoin(pool)
+    if (opened === null)
+      return this.#mark('click', 'fail', `${coin.symbol} did not open when it was clicked.`)
+    this.#mark(
+      'click',
+      opened === 'clicked' ? 'pass' : 'warn',
+      opened === 'clicked'
+        ? `Clicked ${coin.symbol} and its page opened.`
+        : `${coin.symbol} could not be clicked safely, so its page was opened directly.`,
+    )
+
+    this.#mark('coin', 'running', `Reading ${coin.symbol}.`)
+    const { axiom: stats, excerpt } = await axiom.showCoin(pool)
     this.result = {
       ...this.result,
       report: `${excerpt}\nFeed controls: ${controls}\nFilter options: ${options}`,

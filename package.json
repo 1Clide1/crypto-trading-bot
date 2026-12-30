@@ -17,7 +17,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "research": "node server/engine/research.ts",
-    "check": "npm run typecheck && npm run lint && npm run format:check && npm test"
+    "check": "npm run typecheck && npm run lint && npm run format:check && npm test",
+    "test:browser": "node tests/commands.browser.ts"
   },
   "dependencies": {
     "@cursor/sdk": "^1.7.0",

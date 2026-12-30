@@ -45,6 +45,7 @@ const TRADING: Field[] = [
   { key: 'maxBundlerPct', label: 'Highest bundler share', unit: '%' },
   { key: 'maxTopHoldersPct', label: 'Highest top-10 holder share', unit: '%' },
   { key: 'minScore', label: 'Lowest score to consider', unit: 'of 100' },
+  { key: 'pilotSeconds', label: 'Agents steer every', unit: 'seconds' },
   { key: 'scanSeconds', label: 'Look for coins every', unit: 'seconds' },
   { key: 'feePct', label: 'Assumed fee each way', unit: '%' },
   { key: 'fixedFeeUsd', label: 'Assumed network cost each way', unit: '$' },
@@ -271,6 +272,44 @@ const FILTER_NAMES: Record<keyof SearchSettings, string> = {
   scanSeconds: 'Seconds between looks',
 }
 
+function AgentPilot({ desk }: { desk: DeskSnapshot }) {
+  const { error, busy, run } = useAction()
+  return (
+    <section>
+      <label className="flex min-h-10 cursor-pointer items-center gap-3 font-medium">
+        <input
+          id="agent-pilot"
+          type="checkbox"
+          className="size-5 accent-violet"
+          checked={desk.settings.agentPilot}
+          disabled={busy}
+          onChange={(event) =>
+            void run(() => post('settings', { agentPilot: event.target.checked }))
+          }
+        />
+        Let the agents steer the Axiom window
+      </label>
+      <p className="max-w-prose text-soft">
+        They switch feed tabs, scroll, click coins, and ask to buy or sell with paper money. They
+        never press Axiom’s own buy or sell buttons.
+      </p>
+      {desk.pilotSteps.length > 0 && (
+        <ol className="mt-3 max-h-64 space-y-1 overflow-y-auto rounded-2xl bg-well p-4 text-[13px]">
+          {desk.pilotSteps.map((step) => (
+            <li key={step.at}>
+              <b>
+                {MODEL[step.provider]}: {step.text}.
+              </b>{' '}
+              {step.reason} <span className="text-soft">{step.result}.</span>
+            </li>
+          ))}
+        </ol>
+      )}
+      <Problem>{error}</Problem>
+    </section>
+  )
+}
+
 function AgentTuning({ desk }: { desk: DeskSnapshot }) {
   const { error, busy, run } = useAction()
   const { tuning, settings } = desk
@@ -337,6 +376,7 @@ function Trading({ desk }: { desk: DeskSnapshot }) {
         ]}
         onPick={(coinSource) => void run(() => post('settings', { coinSource }))}
       />
+      <AgentPilot desk={desk} />
       <AgentTuning desk={desk} />
       <Numbers fields={TRADING} desk={desk} />
       <div>

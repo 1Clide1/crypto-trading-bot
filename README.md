@@ -85,6 +85,16 @@ Axiom fills the centre of the app. After the first time, it opens by itself in t
 you sign in. The agents keep it on the Pulse feed, open coins from there to read their stats, and return to
 the feed after each one. **Wider market** is a small extra list of real prices from public data.
 
+### How agents control the browser
+
+An agent looks at the page and gives one command at a time: open the feed, switch tab, scroll, open a
+coin, consider buying, sell, or wait. A script checks the command and carries it out, and the result goes
+back to the agent, so it learns from each step. You see its mouse move, and its command and reason under the
+view. Buying and selling use paper money: the script can point at Axiom's order buttons but never presses
+them. Turn steering off in **Settings, Trading**.
+
+`npm run test:browser` checks the script against a page full of traps in a real browser.
+
 Agents may adjust the search filters every 15 minutes, and say why. They can be stricter than you about
 safety, never looser, and cannot change stops, trade sizes or loss limits. See or undo their changes in
 **Settings, Trading**.

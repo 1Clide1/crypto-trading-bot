@@ -22,6 +22,8 @@ import type {
 import type { Store } from './store.ts'
 import type { UsageTracker } from './agents/usage.ts'
 import { agreedStrategy, combine } from './agents/judges.ts'
+import { Pilot } from './agents/pilot.ts'
+import type { PilotHands } from './agents/pilot.ts'
 import type { SearchReview } from './agents/tuning.ts'
 import { projectBalance } from './projection.ts'
 import type { Judges } from './agents/judges.ts'
@@ -37,6 +39,9 @@ const emptyReview = (): SearchReview => ({
   bought: 0,
   turnedDownBy: {},
 })
+/** How long a scan lets an agent finish what it is doing in the window. */
+const PILOT_PATIENCE_MS = 15_000
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 const FRESH_PRICE_MS = 10_000
 const OUTCOME_WINDOW = 60 * MIN
 const money = (amount: number) => `${amount < 0 ? '-' : '+'}$${Math.abs(amount).toFixed(2)}`
@@ -52,10 +57,24 @@ export interface DeskDeps {
   engine: Engine
   store: Store
   usage: UsageTracker
-  judges: Pick<Judges, 'judge' | 'prepare' | 'activity' | 'tune'>
+  judges: Pick<Judges, 'judge' | 'prepare' | 'activity' | 'tune' | 'steer'>
   axiom: Pick<
     AxiomWindow,
-    'state' | 'detail' | 'url' | 'browserId' | 'showCoin' | 'readPulse' | 'showFeed' | 'control'
+    | 'state'
+    | 'detail'
+    | 'url'
+    | 'browserId'
+    | 'showCoin'
+    | 'readPulse'
+    | 'showFeed'
+    | 'control'
+    | 'look'
+    | 'switchTab'
+    | 'scroll'
+    | 'openCoin'
+    | 'pointAtOrder'
+    | 'openPool'
+    | 'pointer'
   >
   coins: {
     byMint(mints: string[], signal?: AbortSignal): Promise<Candidate[]>
@@ -80,6 +99,9 @@ export class Desk {
   #tuningTurn = Symbol()
   #review: SearchReview = emptyReview()
   #reviewedAt = 0
+  #piloting: Promise<void> | null = null
+  #pilotedAt = 0
+  #pilot: Pilot
   practice = false
   pausedUntil: number | null = null
   study: { mint: string; symbol: string } | null = null
@@ -113,6 +135,13 @@ export class Desk {
 
   constructor(deps: DeskDeps) {
     this.#deps = deps
+    this.#pilot = new Pilot({
+      hands: this.#hands(),
+      positions: () => this.positions,
+      ask: (request) => this.#deps.judges.steer(request, this.settings),
+      mayAct: () => this.#mayPilot(),
+      onStep: () => this.#deps.onChange?.(),
+    })
     this.#now = deps.now ?? Date.now
     this.settings = deps.store.settings()
     this.positions = deps.store.positions()
@@ -214,6 +243,91 @@ export class Desk {
       this.#sell(position, { sellFraction: 1, reason: 'manual', detail: 'You closed it.' })
   }
   /** The user takes the window. Anything the agents were in the middle of is dropped. */
+  /** The browser commands an agent may give, each ending in a plain sentence it can learn from. */
+  #hands(): PilotHands {
+    const { axiom } = this.#deps
+    return {
+      look: () => axiom.look(),
+      openFeed: () => axiom.showFeed().then(() => 'The feed is open'),
+      switchTab: async (tab) => ((await axiom.switchTab(tab)) ? `Showing ${tab}` : 'Tab not found'),
+      scroll: (direction) => axiom.scroll(direction).then(() => 'Scrolled'),
+      openCoin: async (pool) => {
+        if (!(await axiom.openCoin(pool))) return 'It did not open'
+        const { axiom: stats } = await axiom.showCoin(pool)
+        const share = (name: string, value: number | null | undefined) =>
+          value == null ? `${name} unknown` : `${name} ${value}%`
+        const cap = stats?.mcapUsd
+          ? `$${Math.round(stats.mcapUsd).toLocaleString('en-US')}`
+          : 'unknown'
+        return `Its page is open: market cap ${cap}, ${share('bundlers', stats?.bundlersPct)}, ${share('top 10', stats?.top10Pct)}`
+      },
+      considerBuying: () => this.#considerOpenCoin(this.#abort.signal),
+      sell: async (positionId, reason) => {
+        const position = this.positions.find((open) => open.id === positionId)
+        if (!position) return 'It was already closed'
+        if (position.pairAddress) await axiom.pointAtOrder('sell', position.pairAddress)
+        const current = this.positions.find((open) => open.id === positionId)
+        if (!current) return 'It was already closed'
+        this.#sell(current, {
+          sellFraction: 1,
+          reason: 'agent',
+          detail: `An agent sold it: ${reason}`,
+        })
+        return 'Sold on paper'
+      },
+    }
+  }
+  /** Puts the coin on screen through the same filters, judges and limits as any other. */
+  async #considerOpenCoin(signal: AbortSignal): Promise<string> {
+    const { axiom, coins, engine, store } = this.#deps
+    const pool = axiom.openPool
+    const coin = pool ? (await coins.byPool([pool], signal))[0] : undefined
+    if (!coin) return 'No market data for this coin yet'
+    if (this.#bought.has(coin.mint)) return 'Already bought once'
+    if (store.benched(this.#now()).has(coin.mint)) return 'It was turned down recently'
+    const { survivors, rejections } = engine.funnel(
+      [coin],
+      this.#searchSettings(),
+      new Set(),
+      this.#now(),
+    )
+    const passed = survivors[0]
+    if (!passed) return `Turned down: ${rejections[0]?.detail ?? 'filters'}`
+    const inspected = await this.#inspect(passed, signal)
+    if (!inspected) return 'Turned down by a safety check'
+    await this.#decide(inspected, signal)
+    const decision = this.#pending.findLast((entry) => entry.mint === coin.mint)
+    return decision?.action === 'buy'
+      ? 'Bought on paper'
+      : `Not bought: ${decision?.reason ?? 'no answer'}`
+  }
+  #mayPilot() {
+    const { axiom } = this.#deps
+    return (
+      this.running &&
+      !this.practice &&
+      !this.study &&
+      this.settings.agentPilot &&
+      axiom.control === 'agents' &&
+      axiom.state === 'signed-in' &&
+      this.pausedUntil === null
+    )
+  }
+  /** One agent command. Skipped while a scan is using the window. */
+  async pilotTurn() {
+    if (this.#piloting || this.#scanning === this.#abort || !this.#mayPilot()) return
+    if (
+      this.#now() - this.#pilotedAt < this.settings.pilotSeconds * 1000 * this.#pilot.patience ||
+      !this.checkUsage()
+    )
+      return
+    // A step that fails is skipped; it must never hold up the next scan.
+    this.#piloting = this.#pilot.turn().catch(() => {})
+    await this.#piloting
+    this.#piloting = null
+    this.#pilotedAt = this.#now()
+  }
+
   takeOver() {
     if (this.#deps.axiom.control === 'user') return
     this.#deps.axiom.control = 'user'
@@ -362,6 +476,8 @@ export class Desk {
     if (this.#scanning === this.#abort || !this.running || this.#deps.axiom.control === 'user')
       return
     this.#scanning = this.#abort
+    await Promise.race([this.#piloting, sleep(PILOT_PATIENCE_MS)])
+    if (this.#interrupted(this.#scanning.signal)) return
     const settings = this.#searchSettings()
     const { engine, store, axiom } = this.#deps
     const abort = this.#abort
@@ -660,11 +776,23 @@ export class Desk {
       cashUsd: account.cashUsd - position.costUsd,
     }))
     this.#revalue()
+    if (coin.pairAddress && !this.practice) void this.#rehearseOrder(coin.symbol, coin.pairAddress)
     this.say(
       'broker',
       'info',
       `Paper buy ${coin.symbol} for $${position.costUsd.toFixed(2)} (${strategy}). Price impact ${fill.impactPct.toFixed(2)}%.`,
       coin.mint,
+    )
+  }
+  /** Checks that the script could find Axiom's real button, without pressing it. */
+  async #rehearseOrder(symbol: string, pool: string) {
+    const label = await this.#deps.axiom.pointAtOrder('buy', pool).catch(() => null)
+    this.say(
+      'browser',
+      label ? 'info' : 'warn',
+      label
+        ? `Found Axiom's "${label}" button for ${symbol}. Not pressed: this is paper money.`
+        : `Could not find Axiom's buy button for ${symbol}.`,
     )
   }
   #sell(position: Position, exit: ExitDecision) {
@@ -830,6 +958,8 @@ export class Desk {
       usage: usage.all(this.settings, now),
       agents: this.#deps.judges.activity,
       tuning: this.#tuning,
+      pilotSteps: this.#pilot.steps,
+      pointer: axiom.pointer,
       routing: usage.routing(this.settings, now),
       accounts: this.accounts,
       positions: this.positions,

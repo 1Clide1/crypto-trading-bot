@@ -169,6 +169,7 @@ export type ExitReason =
   | 'kill-switch'
   | 'daily-loss'
   | 'shutdown'
+  | 'agent'
 export interface ExitDecision {
   sellFraction: number
   reason: ExitReason
@@ -247,6 +248,9 @@ export interface Tuning {
 export interface Settings {
   /** Let agents adjust the search filters within safe ranges. */
   agentTuning: boolean
+  /** Let agents steer the Axiom window: tabs, scrolling, opening coins. */
+  agentPilot: boolean
+  pilotSeconds: number
   /** Start the agents by themselves once a model and Axiom are both signed in. */
   autoStart: boolean
   coinSource: CoinSource
@@ -279,6 +283,8 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   agentTuning: true,
+  agentPilot: true,
+  pilotSeconds: 30,
   autoStart: true,
   coinSource: 'both',
   browserId: null,
@@ -454,6 +460,21 @@ export interface MarketFeed {
   error: string | null
 }
 
+/** One command an agent gave the browser script, and what came of it. */
+export interface PilotStep {
+  at: number
+  provider: ProviderId
+  text: string
+  reason: string
+  result: string
+}
+/** Where the script's mouse is, as fractions of the Axiom view. */
+export interface Pointer {
+  x: number
+  y: number
+  at: number
+}
+
 export interface ConnectionCheck {
   key: string
   label: string
@@ -533,6 +554,8 @@ export interface DeskSnapshot {
   routing: Routing
   agents: AgentActivity[]
   connection: ConnectionTest
+  pilotSteps: PilotStep[]
+  pointer: Pointer | null
   marketFeed: MarketFeed
   /** The agents' current adjustments to the user's settings. */
   tuning: Tuning | null

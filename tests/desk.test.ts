@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { engine as real } from '../server/engine/index.ts'
 import { allowedChanges } from '../server/agents/tuning.ts'
+import { readCommand } from '../server/agents/pilot.ts'
+import type { PageView } from '../server/browser/commands.ts'
 import { Store } from '../server/store.ts'
 import { UsageTracker, route } from '../server/agents/usage.ts'
 import {
@@ -20,6 +22,11 @@ import type { Engine } from '../shared/engine.ts'
 import { DEFAULT_SETTINGS } from '../shared/types.ts'
 import type { Candidate, JudgeAnswer, PriceTick, ProviderId } from '../shared/types.ts'
 
+const FEED: PageView = {
+  page: 'feed',
+  tabs: ['Migrated'],
+  coins: [{ pool: 'P', text: 'COIN $5M' }],
+}
 const NOON = new Date(2026, 11, 30, 12).getTime()
 const MIN = 60_000
 const activity = {
@@ -136,13 +143,24 @@ function setup(
     readPulse: vi.fn(async () => ['P']),
     showFeed: vi.fn(async () => undefined),
     feedControls: async () => ['Filter'],
+    pointer: null,
+    openPool: 'P' as string | null,
+    look: vi.fn(async (): Promise<PageView | null> => FEED),
+    switchTab: vi.fn(async () => true),
+    scroll: vi.fn(async () => undefined),
+    openCoin: vi.fn(async (): Promise<'clicked' | 'opened' | null> => 'clicked'),
+    pointAtOrder: vi.fn(async () => 'Buy COIN'),
     readFilterOptions: async () => ['Liquidity'],
   }
-  const coins = { byMint: vi.fn(async () => [coin]), byPool: vi.fn(async () => [coin]) }
+  const coins = {
+    byMint: vi.fn(async () => [coin]),
+    byPool: vi.fn<(pools: string[]) => Promise<Candidate[]>>(async () => [coin]),
+  }
   const judge = vi.fn<Judges['judge']>(async () => ({
     answers: options.answers ?? [answer('claude'), answer('grok')],
     failures: [],
   }))
+  const steer = vi.fn<Judges['steer']>(async () => null)
   const tune = vi.fn<Judges['tune']>(async () => null)
   const desk = new Desk({
     engine,
@@ -150,11 +168,11 @@ function setup(
     usage,
     axiom,
     coins,
-    judges: { judge, tune, prepare: vi.fn(), activity: [] },
+    judges: { judge, tune, steer, prepare: vi.fn(), activity: [] },
     now: () => market.now,
   })
   open.push(desk)
-  return { market, store, usage, desk, axiom, judge, coins, engine, tune }
+  return { market, store, usage, desk, axiom, judge, coins, engine, tune, steer }
 }
 async function bought(options: Parameters<typeof setup>[0] = {}) {
   const bench = setup(options)
@@ -260,6 +278,13 @@ describe('desk', () => {
         showCoin: async () => ({ axiom: null, excerpt: '' }),
         readPulse: async () => [],
         showFeed: async () => undefined,
+        pointer: null,
+        openPool: null,
+        look: async () => null,
+        switchTab: async () => false,
+        scroll: async () => undefined,
+        openCoin: async () => null,
+        pointAtOrder: async () => null,
       },
       coins: { byMint: async () => [], byPool: async () => [] },
       judges: {
@@ -267,6 +292,7 @@ describe('desk', () => {
         prepare: vi.fn(),
         activity: [],
         tune: async () => null,
+        steer: async () => null,
       },
       now: () => market.now,
     })
@@ -582,6 +608,119 @@ describe('usage', () => {
       usedPct,
     })
     expect(route([usedBy('claude', 70), usedBy('grok', 20)]).preferred).toBe('grok')
+  })
+})
+
+describe('steering the browser', () => {
+  const says = (action: string, target = '') => ({
+    provider: 'claude' as const,
+    value: { action, target, reason: 'Because.' },
+  })
+  /** A market where only the agent's own browsing finds the coin, never a scan. */
+  async function quietMarket() {
+    const world = setup()
+    const { engine, axiom, coins, desk, market } = world
+    const funnel = engine.funnel.bind(engine)
+    engine.fetchUniverse = async () => []
+    engine.funnel = (found, ...rest) =>
+      found.length ? funnel(found, ...rest) : { survivors: [], rejections: [] }
+    axiom.readPulse.mockResolvedValue([])
+    coins.byPool.mockImplementation(async (pools) => (pools.length ? [coin] : []))
+    desk.start(false)
+    await desk.scan()
+    market.now += MIN
+    return world
+  }
+  async function steered(answer: ReturnType<typeof says>) {
+    const world = await quietMarket()
+    world.steer.mockResolvedValue(answer)
+    await world.desk.pilotTurn()
+    return world
+  }
+
+  it('clicks the coin the agent chose', async () => {
+    const { axiom, desk } = await steered(says('open_coin', '1'))
+    expect(axiom.openCoin).toHaveBeenCalledWith('P')
+    const step = desk.snapshot().pilotSteps.at(-1)
+    expect(step!.text).toBe('Open COIN')
+    expect(step!.result).toContain('bundlers 3%')
+  })
+  it('buys on paper through the judges and limits, and only points at the real button', async () => {
+    const { axiom, desk, judge } = await steered({ ...says('consider_buying') })
+    expect(desk.snapshot().pilotSteps[0]!.result).toMatch(/no coin page/i)
+    axiom.look.mockResolvedValue({ page: 'coin', tabs: [], coins: [] })
+    desk.updateSettings({ ...desk.settings, pilotSeconds: 0 })
+    await desk.pilotTurn()
+    expect(judge).toHaveBeenCalledTimes(1)
+    expect(desk.positions).toHaveLength(1)
+    expect(axiom.pointAtOrder).toHaveBeenCalledWith('buy', 'P')
+    expect(desk.snapshot().pilotSteps[0]!.result).toBe('Bought on paper')
+  })
+  it('leaves a coin alone that was just turned down', async () => {
+    const world = await quietMarket()
+    world.store.bench('M', world.market.now + 10 * MIN)
+    world.axiom.look.mockResolvedValue({ page: 'coin', tabs: [], coins: [] })
+    world.steer.mockResolvedValue(says('consider_buying'))
+    await world.desk.pilotTurn()
+    expect(world.judge).not.toHaveBeenCalled()
+    expect(world.desk.snapshot().pilotSteps[0]!.result).toMatch(/turned down recently/)
+  })
+  it('asks less often while there is nothing to do', async () => {
+    const world = await quietMarket()
+    world.steer.mockResolvedValue(says('wait'))
+    await world.desk.pilotTurn()
+    world.market.now += DEFAULT_SETTINGS.pilotSeconds * 1000
+    await world.desk.pilotTurn()
+    expect(world.steer).toHaveBeenCalledTimes(1)
+    world.market.now += DEFAULT_SETTINGS.pilotSeconds * 1000
+    await world.desk.pilotTurn()
+    expect(world.steer).toHaveBeenCalledTimes(2)
+  })
+  it('goes straight from opening a coin to deciding on it', async () => {
+    const world = await quietMarket()
+    world.steer
+      .mockResolvedValueOnce(says('open_coin', '1'))
+      .mockResolvedValueOnce(says('consider_buying'))
+    world.axiom.look
+      .mockResolvedValueOnce(FEED)
+      .mockResolvedValueOnce({ page: 'coin', tabs: [], coins: [] })
+    await world.desk.pilotTurn()
+    expect(world.desk.positions).toHaveLength(1)
+    expect(world.steer).toHaveBeenCalledTimes(2)
+  })
+  it('sells an open position when the agent asks', async () => {
+    const { desk, steer, store, market } = await bought()
+    market.now += MIN
+    steer.mockResolvedValue(says('sell', '1'))
+    await desk.pilotTurn()
+    expect(desk.positions).toHaveLength(0)
+    expect(store.trades()[0]!.exitReason).toBe('agent')
+  })
+  it('does nothing when the user takes over while the agent is thinking', async () => {
+    const { desk, steer, axiom, market } = await bought()
+    market.now += MIN
+    steer.mockImplementation(async () => {
+      desk.takeOver()
+      return says('sell', '1')
+    })
+    await desk.pilotTurn()
+    expect(desk.positions).toHaveLength(1)
+    expect(axiom.openCoin).not.toHaveBeenCalled()
+  })
+  it('refuses anything that is not a known command on something it can see', () => {
+    const seen = { view: FEED, positions: [], recent: [] }
+    const refuse = (action: string, target = '') =>
+      expect(typeof readCommand({ action, target }, seen)).toBe('string')
+    refuse('place_real_order', '100')
+    refuse('open_coin', '9')
+    refuse('open_coin', 'https://evil.example')
+    refuse('switch_tab', 'Withdraw')
+    refuse('sell', '1')
+    expect(typeof readCommand(null, seen)).toBe('string')
+    expect(readCommand({ action: 'switch_tab', target: 'migrated' }, seen)).toEqual({
+      action: 'switch_tab',
+      tab: 'Migrated',
+    })
   })
 })
 

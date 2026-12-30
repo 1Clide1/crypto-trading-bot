@@ -1,11 +1,13 @@
 import puppeteer from 'puppeteer-core'
-import type { Browser, Page } from 'puppeteer-core'
+import type { Browser, CDPSession, Page } from 'puppeteer-core'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { AxiomState, AxiomStats, BrowserInfo } from '../../shared/types.ts'
+import type { AxiomState, AxiomStats, BrowserInfo, Pointer } from '../../shared/types.ts'
 import { excerptOf, parseStats, readState } from './reading.ts'
 import type { PageFacts } from './reading.ts'
+import { clickCoin, clickTab, describePage, pointAtOrderButton, scrollFeed } from './commands.ts'
+import type { FeedTab, Hand, PageView } from './commands.ts'
 
 const HOME = 'https://axiom.trade/'
 /** Wide enough for Axiom's desktop layout, and the shape of the in-app view. */
@@ -15,6 +17,14 @@ const FEED_CONTROL =
   /^(filters?|settings?|display|columns?|sort|presets?|new pairs|final stretch|migrated|apply( all)?|reset|protocols?|audit|metrics|socials)\b[^\d$]*$/i
 const FILTER_OPTION =
   /^(market cap|mc|liquidity|volume|holders|top 10|dev|snipers?|insiders?|bundlers?|bundled?|age|txns?|num buys|num sells|b\.? ?curve|bonding|global fees|pro traders|keywords|search|exclude|protocols?|audit|metrics|\$ metrics|socials|twitter|website|telegram|dex paid|reset|apply( all)?|import|export|new pairs|final stretch|migrated)\b[^\d]*$/i
+const STEP_LIMIT_MS = 20_000
+const PICTURE_LIMIT_MS = 2_500
+/** A page that hangs must not hold up everything waiting behind it. */
+function withLimit<Outcome>(work: Promise<Outcome>, ms: number): Promise<Outcome> {
+  const limit = Promise.withResolvers<never>()
+  const timer = setTimeout(() => limit.reject(new Error('The page took too long.')), ms)
+  return Promise.race([work, limit.promise]).finally(() => clearTimeout(timer))
+}
 const NOTHING_READ: CoinReading = { axiom: null, excerpt: '' }
 
 export interface CoinReading {
@@ -59,8 +69,8 @@ export type UserInput =
     }
 
 /**
- * The one browser window the desk works in. The agents navigate and read, and may press the
- * feed's Filter button. Nothing they call can type, or press anything that places an order. input() passes on the user's own
+ * The one browser window the desk works in. The agents open pages, scroll, and press coin links,
+ * feed tabs and the feed's Filter button. Nothing they call can type or place an order. input() passes on the user's own
  * clicks and keys from the in-app view, and only while the user has taken over.
  */
 export class AxiomWindow {
@@ -73,6 +83,9 @@ export class AxiomWindow {
   #ownsBrowser = false
   #confirmed = false
   control: 'agents' | 'user' = 'agents'
+  pointer: Pointer | null = null
+  #speaksChrome = true
+  #camera: { page: Page; session: CDPSession } | null = null
   #frame: { at: number; data: Uint8Array } | null = null
   #shooting: Promise<void> | null = null
   #queue: Promise<unknown> = Promise.resolve()
@@ -95,6 +108,7 @@ export class AxiomWindow {
   async open(chosen: BrowserInfo) {
     await this.close()
     this.browserId = chosen.id
+    this.#speaksChrome = chosen.engine === 'chromium'
     this.#set('opening', `Opening ${chosen.name}.`)
     try {
       this.#profile = await mkdtemp(join(tmpdir(), 'trading-desk-'))
@@ -124,6 +138,7 @@ export class AxiomWindow {
   async attach(chosen: BrowserInfo, port: number) {
     await this.close()
     this.browserId = chosen.id
+    this.#speaksChrome = chosen.engine === 'chromium'
     this.#set('opening', `Looking for ${chosen.name} on port ${port}.`)
     try {
       const browser =
@@ -329,13 +344,78 @@ export class AxiomWindow {
     return next
   }
 
+  /** Runs one step in the agents' window, in order with everything else that uses it. */
+  #step<Outcome>(idle: Outcome, act: (page: Page) => Promise<Outcome>): Promise<Outcome> {
+    const next = this.#queue.then(() => {
+      const page = this.#page
+      const free = page && this.control === 'agents' && this.state === 'signed-in'
+      return free ? withLimit(act(page), STEP_LIMIT_MS) : idle
+    })
+    this.#queue = next.catch(() => {})
+    return next
+  }
+  #hand: Hand = {
+    onMove: (pointer) => {
+      this.pointer = pointer
+      this.#onChange()
+    },
+    mayAct: () => this.control === 'agents',
+  }
+  look(): Promise<PageView | null> {
+    return this.#step<PageView | null>(null, describePage)
+  }
+  switchTab(tab: FeedTab): Promise<boolean> {
+    return this.#step(false, (page) => clickTab(page, tab, this.#hand))
+  }
+  scroll(direction: 'up' | 'down'): Promise<void> {
+    return this.#step(undefined, (page) => scrollFeed(page, direction))
+  }
+  /** Clicks the coin in the feed, or goes to its page directly when it cannot be clicked safely. */
+  openCoin(pool: string): Promise<'clicked' | 'opened' | null> {
+    return this.#step<'clicked' | 'opened' | null>(null, async (page) => {
+      await clickCoin(page, pool, this.#hand)
+      await wait(1200)
+      if (this.#userHasControl()) return null
+      if (page.url().includes(pool)) return 'clicked'
+      await page.goto(`${HOME}meme/${pool}?chain=sol`, {
+        waitUntil: 'domcontentloaded',
+        timeout: 12_000,
+      })
+      return page.url().includes(pool) ? 'opened' : null
+    })
+  }
+  /** Shows where a real order would be pressed, without pressing it. */
+  pointAtOrder(side: 'buy' | 'sell', pool: string): Promise<string | null> {
+    return this.#step<string | null>(null, async (page) =>
+      page.url().includes(pool) ? pointAtOrderButton(page, side, this.#hand) : null,
+    )
+  }
+  get openPool(): string | null {
+    return /\/meme\/([1-9A-HJ-NP-Za-km-z]{32,44})/.exec(this.url ?? '')?.[1] ?? null
+  }
+
+  /**
+   * Chrome is asked directly: the library's own screenshots wait for each other, so one that
+   * hangs while a page is changing would freeze the view for good.
+   */
+  async #photograph(page: Page): Promise<Uint8Array> {
+    if (!this.#speaksChrome)
+      return page.screenshot({ type: 'jpeg', quality: 60, captureBeyondViewport: false })
+    if (this.#camera?.page !== page) this.#camera = { page, session: await page.createCDPSession() }
+    const { data } = await this.#camera.session.send('Page.captureScreenshot', {
+      format: 'jpeg',
+      quality: 60,
+      optimizeForSpeed: true,
+    })
+    return Buffer.from(data, 'base64')
+  }
+
   /** Latest picture of the window for the in-app view. Several viewers share one capture. */
   async frame(): Promise<Uint8Array | null> {
     const page = this.#page
     if (!page) return null
     if (this.#frame && Date.now() - this.#frame.at < 250) return this.#frame.data
-    this.#shooting ??= page
-      .screenshot({ type: 'jpeg', quality: 60, captureBeyondViewport: false })
+    this.#shooting ??= withLimit(this.#photograph(page), PICTURE_LIMIT_MS)
       .then(
         (data) => {
           this.#frame = { at: Date.now(), data }
@@ -372,7 +452,8 @@ export class AxiomWindow {
     const browser = this.#browser
     const profile = this.#profile
     if (this.#timer) clearInterval(this.#timer)
-    this.#browser = this.#page = this.#profile = this.#timer = this.#frame = null
+    this.#browser = this.#page = this.#profile = this.#timer = this.#frame = this.#camera = null
+    this.pointer = null
     this.control = 'agents'
     if (browser && this.#ownsBrowser) await browser.close().catch(() => {})
     else await browser?.disconnect()

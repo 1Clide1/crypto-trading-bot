@@ -12,6 +12,7 @@ import type { SDKAgent } from '@cursor/sdk'
 import type { UsageTracker } from './usage.ts'
 import { TUNING_PROMPT, TUNING_SCHEMA, allowedChanges, tuningRequest } from './tuning.ts'
 import type { SearchReview } from './tuning.ts'
+import { PILOT_PROMPT, PILOT_SCHEMA } from './pilot.ts'
 import { askClaude, prepareClaude } from './claude.ts'
 import { askGrok } from './grok.ts'
 
@@ -38,7 +39,6 @@ interface Subject {
   symbol: string
   prompt: string
 }
-const SEARCH_TOPIC = 'the search filters'
 const PRACTICE_COIN: Subject = {
   symbol: 'a practice coin',
   prompt:
@@ -177,6 +177,7 @@ export class Judges {
     })),
   )
   onActivity: () => void = () => {}
+  #steered = 0
   #usage: UsageTracker
   #ask: Record<ProviderId, AskFn>
   constructor(
@@ -210,39 +211,64 @@ export class Judges {
   async tune(user: Settings, current: Settings, review: SearchReview): Promise<Tuning | null> {
     const provider = this.#usage.routing(user).preferred
     if (!provider) return null
+    const value = await this.#consult(provider, 'the search filters', user, {
+      system: TUNING_PROMPT,
+      prompt: tuningRequest(user, current, review),
+      schema: TUNING_SCHEMA,
+    })
+    if (value === null) return null
+    const { reason } = value as { reason?: unknown }
+    return {
+      provider,
+      changes: allowedChanges(user, value),
+      reason: typeof reason === 'string' ? reason.slice(0, 240) : 'No reason given.',
+      at: Date.now(),
+    }
+  }
+
+  /** Asks for the next browser command. The models take turns, so both explore. */
+  async steer(
+    request: string,
+    settings: Settings,
+  ): Promise<{ provider: ProviderId; value: unknown } | null> {
+    const { active } = this.#usage.routing(settings)
+    const provider = active[this.#steered++ % Math.max(1, active.length)]
+    if (!provider) return null
+    const value = await this.#consult(provider, 'the next move', settings, {
+      system: PILOT_PROMPT,
+      prompt: request,
+      schema: PILOT_SCHEMA,
+    })
+    return value === null ? null : { provider, value }
+  }
+
+  /** One question that is not about judging a coin. null when it could not be answered. */
+  async #consult(
+    provider: ProviderId,
+    topic: string,
+    settings: Settings,
+    question: Pick<Ask, 'system' | 'prompt' | 'schema'>,
+  ): Promise<unknown> {
     const startedAt = Date.now()
-    const thinking = (busy: boolean) =>
-      this.#update(provider, SEATS[0], (agent) => ({
-        thinkingAbout: busy
-          ? [...agent.thinkingAbout, SEARCH_TOPIC]
-          : agent.thinkingAbout.filter((topic) => topic !== SEARCH_TOPIC),
-      }))
-    thinking(true)
+    const model = provider === 'claude' ? settings.claudeModel : settings.grokModel
+    this.#update(provider, SEATS[0], (agent) => ({
+      thinkingAbout: [...agent.thinkingAbout, topic],
+    }))
     try {
       const { value, tokens } = await this.#ask[provider](
-        {
-          system: TUNING_PROMPT,
-          prompt: tuningRequest(user, current, review),
-          model: provider === 'claude' ? user.claudeModel : user.grokModel,
-          timeoutMs: 45_000,
-          schema: TUNING_SCHEMA,
-        },
+        { ...question, model, timeoutMs: 30_000 },
         this.#usage,
       )
       this.#usage.record(provider, { tokens, latencyMs: Date.now() - startedAt })
-      const { reason } = value as { reason?: unknown }
-      return {
-        provider,
-        changes: allowedChanges(user, value),
-        reason: typeof reason === 'string' ? reason.slice(0, 240) : 'No reason given.',
-        at: Date.now(),
-      }
+      return value
     } catch (failure) {
       const error = (failure as Error).message.slice(0, 240)
       this.#usage.record(provider, { tokens: 0, latencyMs: Date.now() - startedAt, error })
       return null
     } finally {
-      thinking(false)
+      this.#update(provider, SEATS[0], (agent) => ({
+        thinkingAbout: agent.thinkingAbout.filter((known) => known !== topic),
+      }))
     }
   }
 

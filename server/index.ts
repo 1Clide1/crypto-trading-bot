@@ -67,6 +67,7 @@ void signIns.watch()
 setInterval(() => {
   if (tester.result.finishedAt === null) tester.follow()
   desk.startIfReady(tester.result.finishedAt !== null)
+  void desk.pilotTurn()
 }, 1000)
 
 // An unexpected background error must not stop the price checks on open trades.
@@ -81,6 +82,8 @@ const settingsSchema: z.ZodType<Settings> = z
   .object({
     autoStart: z.boolean(),
     agentTuning: z.boolean(),
+    agentPilot: z.boolean(),
+    pilotSeconds: num(10, 300),
     coinSource: z.enum(['pulse', 'trending', 'both']),
     browserId: z.string().nullable(),
     bankPerStrategyUsd: num(20, 1_000_000),
