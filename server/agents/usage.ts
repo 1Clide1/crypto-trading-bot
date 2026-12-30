@@ -30,19 +30,19 @@ const NAME: Record<ProviderId, string> = { claude: 'Claude', grok: 'Grok' }
 const MIN = 60_000
 
 export const midnightAfter = (now: number) => {
-  const d = new Date(now)
-  d.setHours(24, 0, 0, 0)
-  return d.getTime()
+  const date = new Date(now)
+  date.setHours(24, 0, 0, 0)
+  return date.getTime()
 }
 const midnightBefore = (now: number) => {
-  const d = new Date(now)
-  d.setHours(0, 0, 0, 0)
-  return d.getTime()
+  const date = new Date(now)
+  date.setHours(0, 0, 0, 0)
+  return date.getTime()
 }
 
 /** Records every model call and decides which models the desk may use. */
 export class UsageTracker {
-  #s: Record<ProviderId, State>
+  #states: Record<ProviderId, State>
   #store: Store
   constructor(store: Store) {
     this.#store = store
@@ -57,78 +57,83 @@ export class UsageTracker {
       lastLatencyMs: null,
       lastError: null,
     })
-    this.#s = { claude: blank('Claude Code sign-in'), grok: blank('Cursor sign-in') }
+    this.#states = { claude: blank('Claude Code sign-in'), grok: blank('Cursor sign-in') }
   }
-  setConfigured(p: ProviderId, configured: boolean, error: string | null = null) {
-    this.#s[p].configured = configured
-    this.#s[p].lastError = error
+  setConfigured(provider: ProviderId, configured: boolean, error: string | null = null) {
+    this.#states[provider].configured = configured
+    this.#states[provider].lastError = error
   }
   /** Limits the provider itself reported. */
-  reportWindows(p: ProviderId, windows: LimitWindow[], now = Date.now()) {
-    this.#s[p].windows = windows
-    this.#sample(p, now)
+  reportWindows(provider: ProviderId, windows: LimitWindow[], now = Date.now()) {
+    this.#states[provider].windows = windows
+    this.#sample(provider, now)
   }
   /** The provider refused: out of quota. */
-  reportBlocked(p: ProviderId, until: number, why: string) {
-    this.#s[p].blockedUntil = until
-    this.#s[p].blockedWhy = why
+  reportBlocked(provider: ProviderId, until: number, why: string) {
+    this.#states[provider].blockedUntil = until
+    this.#states[provider].blockedWhy = why
   }
   record(
-    p: ProviderId,
-    c: { tokens: number; latencyMs: number; error?: string },
+    provider: ProviderId,
+    call: { tokens: number; latencyMs: number; error?: string },
     now = Date.now(),
   ) {
-    const s = this.#s[p]
-    s.lastLatencyMs = c.latencyMs
-    s.lastError = c.error ?? null
-    s.failuresInRow = c.error ? s.failuresInRow + 1 : 0
+    const state = this.#states[provider]
+    state.lastLatencyMs = call.latencyMs
+    state.lastError = call.error ?? null
+    state.failuresInRow = call.error ? state.failuresInRow + 1 : 0
     this.#store.addCall({
       at: now,
-      provider: p,
-      tokens: c.tokens,
-      latencyMs: c.latencyMs,
-      ok: !c.error,
+      provider: provider,
+      tokens: call.tokens,
+      latencyMs: call.latencyMs,
+      ok: !call.error,
     })
-    if (s.failuresInRow >= 3 && !(s.blockedUntil && s.blockedUntil > now)) {
-      this.reportBlocked(p, now + 10 * MIN, `failed 3 times in a row: ${c.error}`)
-      s.failuresInRow = 0
+    if (state.failuresInRow >= 3 && !(state.blockedUntil && state.blockedUntil > now)) {
+      this.reportBlocked(provider, now + 10 * MIN, `failed 3 times in a row: ${call.error}`)
+      state.failuresInRow = 0
     }
   }
-  #sample(p: ProviderId, now: number) {
-    const w = this.#s[p].windows.toSorted((a, b) => b.usedPct - a.usedPct)[0]
-    if (!w) return
-    const list = this.#s[p].samples.filter(
-      (x) => x.resetsAt === w.resetsAt && x.at > now - 60 * MIN,
+  #sample(provider: ProviderId, now: number) {
+    const tightest = this.#states[provider].windows.toSorted(
+      (limit, nextLimit) => nextLimit.usedPct - limit.usedPct,
+    )[0]
+    if (!tightest) return
+    const list = this.#states[provider].samples.filter(
+      (sample) => sample.resetsAt === tightest.resetsAt && sample.at > now - 60 * MIN,
     )
-    list.push({ at: now, pct: w.usedPct, resetsAt: w.resetsAt })
-    this.#s[p].samples = list
+    list.push({ at: now, pct: tightest.usedPct, resetsAt: tightest.resetsAt })
+    this.#states[provider].samples = list
   }
-  usage(p: ProviderId, cfg: Settings, now = Date.now()): ProviderUsage {
-    const s = this.#s[p]
-    s.windows = s.windows.filter((w) => w.resetsAt > now)
-    if (s.blockedUntil && s.blockedUntil <= now) {
-      s.blockedUntil = null
-      s.blockedWhy = null
+  usage(provider: ProviderId, cfg: Settings, now = Date.now()): ProviderUsage {
+    const state = this.#states[provider]
+    state.windows = state.windows.filter((limit) => limit.resetsAt > now)
+    if (state.blockedUntil && state.blockedUntil <= now) {
+      state.blockedUntil = null
+      state.blockedWhy = null
     }
-    const calls = this.#store.calls(midnightBefore(now)).filter((c) => c.provider === p)
-    const tokens = calls.reduce((n, c) => n + c.tokens, 0)
-    if (p === 'grok' && s.configured) {
+    const calls = this.#store
+      .calls(midnightBefore(now))
+      .filter((call) => call.provider === provider)
+    const tokens = calls.reduce((total, call) => total + call.tokens, 0)
+    if (provider === 'grok' && state.configured) {
       // Cursor does not report how much of the plan is left, so this measures the user's own daily budget.
-      s.windows = [
+      state.windows = [
         {
           label: 'your daily budget',
           usedPct: (tokens / cfg.grokDailyTokenBudget) * 100,
           resetsAt: midnightAfter(now),
         },
       ]
-      const last = s.samples.at(-1)
-      if (!last || now - last.at > MIN) this.#sample(p, now)
+      const last = state.samples.at(-1)
+      if (!last || now - last.at > MIN) this.#sample(provider, now)
     }
-    const top = s.windows.toSorted((a, b) => b.usedPct - a.usedPct)[0] ?? null
-    const pace = this.#pacePerMs(p, now)
-    const level: UsageLevel = !s.configured
+    const top =
+      state.windows.toSorted((limit, nextLimit) => nextLimit.usedPct - limit.usedPct)[0] ?? null
+    const pace = this.#pacePerMs(provider, now)
+    const level: UsageLevel = !state.configured
       ? 'off'
-      : s.blockedUntil
+      : state.blockedUntil
         ? 'stop'
         : top === null
           ? 'unknown'
@@ -140,20 +145,23 @@ export class UsageTracker {
     const room = top ? Math.max(0, cfg.usageStopPct - top.usedPct) : null
     const projected = pace && room !== null ? now + room / pace : null
     return {
-      provider: p,
-      configured: s.configured,
-      via: s.via,
+      provider: provider,
+      configured: state.configured,
+      via: state.via,
       level,
-      windows: s.windows.map((w) => ({ ...w, usedPct: Math.round(w.usedPct * 10) / 10 })),
+      windows: state.windows.map((limit) => ({
+        ...limit,
+        usedPct: Math.round(limit.usedPct * 10) / 10,
+      })),
       usedPct: top ? Math.round(top.usedPct * 10) / 10 : null,
-      windowLabel: s.blockedWhy ?? top?.label ?? null,
-      resetsAt: s.blockedUntil ?? top?.resetsAt ?? null,
+      windowLabel: state.blockedWhy ?? top?.label ?? null,
+      resetsAt: state.blockedUntil ?? top?.resetsAt ?? null,
       projectedStopAt:
         projected !== null && top && projected < top.resetsAt ? Math.round(projected) : null,
       calls: calls.length,
       tokens,
-      lastLatencyMs: s.lastLatencyMs,
-      lastError: s.lastError,
+      lastLatencyMs: state.lastLatencyMs,
+      lastError: state.lastError,
       sustainableSeats:
         pace && room !== null && top
           ? Math.min(
@@ -166,32 +174,33 @@ export class UsageTracker {
     }
   }
   /** Percent per ms over the last hour. Needs 10 minutes of samples, otherwise unknown. */
-  #pacePerMs(p: ProviderId, now: number): number | null {
-    const list = this.#s[p].samples
+  #pacePerMs(provider: ProviderId, now: number): number | null {
+    const list = this.#states[provider].samples
     const first = list[0]
     const last = list.at(-1)
     if (!first || !last || last.at - first.at < 10 * MIN || last.pct <= first.pct) return null
     return (last.pct - first.pct) / (now - first.at)
   }
   all(cfg: Settings, now = Date.now()) {
-    return PROVIDERS.map((p) => this.usage(p, cfg, now))
+    return PROVIDERS.map((provider) => this.usage(provider, cfg, now))
   }
   routing(cfg: Settings, now = Date.now()): Routing {
     return route(this.all(cfg, now))
   }
 }
 
-const clock = (t: number) =>
-  new Date(t).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })
+const clock = (timestamp: number) =>
+  new Date(timestamp).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })
 
 export function route(usage: ProviderUsage[]): Routing {
-  const on = usage.filter((u) => u.configured)
-  const active = on.filter((u) => u.level !== 'stop')
-  const out = on.filter((u) => u.level === 'stop')
+  const on = usage.filter((usage) => usage.configured)
+  const active = on.filter((usage) => usage.level !== 'stop')
+  const out = on.filter((usage) => usage.level === 'stop')
   const preferred =
-    active.toSorted((a, b) => (a.usedPct ?? 50) - (b.usedPct ?? 50))[0]?.provider ?? null
-  const reset = (u: ProviderUsage) =>
-    `${NAME[u.provider]} is unavailable${u.resetsAt ? ` until ${clock(u.resetsAt)}` : ''} (${u.usedPct !== null && u.usedPct >= 75 ? `${Math.round(u.usedPct)}% of ${u.windowLabel} used` : u.windowLabel})`
+    active.toSorted((usage, nextUsage) => (usage.usedPct ?? 50) - (nextUsage.usedPct ?? 50))[0]
+      ?.provider ?? null
+  const reset = (usage: ProviderUsage) =>
+    `${NAME[usage.provider]} is unavailable${usage.resetsAt ? ` until ${clock(usage.resetsAt)}` : ''} (${usage.usedPct !== null && usage.usedPct >= 75 ? `${Math.round(usage.usedPct)}% of ${usage.windowLabel} used` : usage.windowLabel})`
   const alone = active[0] && NAME[active[0].provider]
   const both = preferred ? `Using both. ${NAME[preferred]} has more usage left.` : ''
   const other = active[0]?.provider === 'claude' ? NAME.grok : NAME.claude
@@ -204,5 +213,5 @@ export function route(usage: ProviderUsage[]): Routing {
         : active.length === 1
           ? `Using ${alone} alone. ${other} is not connected.`
           : both
-  return { active: active.map((u) => u.provider), preferred, detail }
+  return { active: active.map((usage) => usage.provider), preferred, detail }
 }

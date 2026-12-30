@@ -3,34 +3,34 @@ import type { ComponentProps, ReactNode } from 'react'
 import type { DeskSnapshot, ProviderId, StrategyId } from '../../shared/types.ts'
 
 export async function post(name: string, body: unknown = {}): Promise<void> {
-  const r = await fetch(`/api/${name}`, {
+  const response = await fetch(`/api/${name}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
   })
-  if (!r.ok)
+  if (!response.ok)
     throw new Error(
-      ((await r.json().catch(() => null)) as { error?: string } | null)?.error ??
+      ((await response.json().catch(() => null)) as { error?: string } | null)?.error ??
         'The desk did not respond.',
     )
 }
-export const get = <T,>(name: string): Promise<T> =>
-  fetch(`/api/${name}`).then((r) => {
-    if (!r.ok) throw new Error('The desk did not respond.')
-    return r.json() as Promise<T>
+export const get = <Reply,>(name: string): Promise<Reply> =>
+  fetch(`/api/${name}`).then((response) => {
+    if (!response.ok) throw new Error('The desk did not respond.')
+    return response.json() as Promise<Reply>
   })
 
 export function useDesk() {
   const [desk, setDesk] = useState<DeskSnapshot | null>(null)
   const [online, setOnline] = useState(true)
   useEffect(() => {
-    const s = new EventSource('/api/stream')
-    s.onmessage = (e: MessageEvent<string>) => {
-      setDesk(JSON.parse(e.data) as DeskSnapshot)
+    const stream = new EventSource('/api/stream')
+    stream.onmessage = (event: MessageEvent<string>) => {
+      setDesk(JSON.parse(event.data) as DeskSnapshot)
       setOnline(true)
     }
-    s.onerror = () => setOnline(false)
-    return () => s.close()
+    stream.onerror = () => setOnline(false)
+    return () => stream.close()
   }, [])
   return { desk, online }
 }
@@ -38,8 +38,8 @@ export function useDesk() {
 export function useNow() {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(t)
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
   }, [])
   return now
 }
@@ -63,33 +63,43 @@ export const EXIT: Record<string, string> = {
   shutdown: 'App closed',
 }
 
-export const usd = (n: number, digits = 2) =>
-  n.toLocaleString('en-US', {
+export const usd = (amount: number, digits = 2) =>
+  amount.toLocaleString('en-US', {
     style: 'currency',
     currency: 'USD',
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,
   })
-export const signed = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${usd(Math.abs(n))}`
-export const pct = (n: number | null, digits = 1) =>
-  n === null ? 'unknown' : `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n).toFixed(digits)}%`
-export const share = (n: number | null) => (n === null ? 'unknown' : `${n.toFixed(1)}%`)
-export const big = (n: number) =>
-  `$${new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 }).format(n)}`
-export const price = (n: number) => `$${n >= 1 ? n.toFixed(2) : n.toPrecision(3)}`
-export const time = (t: number) =>
-  new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })
-export const when = (t: number) =>
-  new Date(t).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })
+export const signed = (amount: number) =>
+  `${amount > 0 ? '+' : amount < 0 ? '−' : ''}${usd(Math.abs(amount))}`
+export const pct = (percent: number | null, digits = 1) =>
+  percent === null
+    ? 'unknown'
+    : `${percent > 0 ? '+' : percent < 0 ? '−' : ''}${Math.abs(percent).toFixed(digits)}%`
+export const share = (percent: number | null) =>
+  percent === null ? 'unknown' : `${percent.toFixed(1)}%`
+export const big = (amount: number) =>
+  `$${new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 }).format(amount)}`
+export const price = (amount: number) =>
+  `$${amount >= 1 ? amount.toFixed(2) : amount.toPrecision(3)}`
+export const time = (timestamp: number) =>
+  new Date(timestamp).toLocaleTimeString([], {
+    hour: 'numeric',
+    minute: '2-digit',
+    second: '2-digit',
+  })
+export const when = (timestamp: number) =>
+  new Date(timestamp).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })
 export function span(ms: number) {
-  const m = Math.max(0, Math.ceil(ms / 60_000))
-  return m >= 1440
-    ? `${Math.floor(m / 1440)}d ${Math.floor((m % 1440) / 60)}h`
-    : m >= 60
-      ? `${Math.floor(m / 60)}h ${m % 60}m`
-      : `${m}m`
+  const minutes = Math.max(0, Math.ceil(ms / 60_000))
+  return minutes >= 1440
+    ? `${Math.floor(minutes / 1440)}d ${Math.floor((minutes % 1440) / 60)}h`
+    : minutes >= 60
+      ? `${Math.floor(minutes / 60)}h ${minutes % 60}m`
+      : `${minutes}m`
 }
-export const tone = (n: number) => (n > 0 ? 'text-up' : n < 0 ? 'text-down' : 'text-soft')
+export const tone = (change: number) =>
+  change > 0 ? 'text-up' : change < 0 ? 'text-down' : 'text-soft'
 
 const LOOK = {
   main: 'bg-ink text-panel hover:opacity-85',
@@ -99,12 +109,12 @@ const LOOK = {
 export function Button({
   look = 'plain',
   className = '',
-  ...p
+  ...props
 }: ComponentProps<'button'> & { look?: keyof typeof LOOK }) {
   return (
     <button
       type="button"
-      {...p}
+      {...props}
       className={`inline-flex min-h-9 items-center justify-center gap-2 rounded-md px-3 font-medium whitespace-nowrap transition ${LOOK[look]} ${className}`}
     />
   )
@@ -138,14 +148,14 @@ export const Empty = ({ children }: { children: ReactNode }) => (
 export function useAction() {
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const run = async (f: () => Promise<unknown>) => {
+  const run = async (action: () => Promise<unknown>) => {
     setBusy(true)
     setError(null)
     try {
-      await f()
+      await action()
       return true
-    } catch (e) {
-      setError((e as Error).message)
+    } catch (error) {
+      setError((error as Error).message)
       return false
     } finally {
       setBusy(false)

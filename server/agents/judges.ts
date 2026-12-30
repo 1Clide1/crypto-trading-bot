@@ -84,65 +84,66 @@ ${focus}`
 }
 
 /** Only numbers and a cleaned ticker reach the model: token names are written by strangers. */
-export function judgeState(c: Candidate) {
-  const r = (n: number | null) => (n === null ? null : Number(n.toPrecision(4)))
-  const w = (x: Candidate['m5']) => ({
-    price_change_pct: r(x.priceChangePct),
-    buy_volume_usd: r(x.buyVolumeUsd),
-    sell_volume_usd: r(x.sellVolumeUsd),
-    buys: x.buys,
-    sells: x.sells,
-    traders: x.traders,
-    holder_change_pct: r(x.holderChangePct),
+export function judgeState(coin: Candidate) {
+  const rounded = (value: number | null) => (value === null ? null : Number(value.toPrecision(4)))
+  const describeWindow = (activity: Candidate['m5']) => ({
+    price_change_pct: rounded(activity.priceChangePct),
+    buy_volume_usd: rounded(activity.buyVolumeUsd),
+    sell_volume_usd: rounded(activity.sellVolumeUsd),
+    buys: activity.buys,
+    sells: activity.sells,
+    traders: activity.traders,
+    holder_change_pct: rounded(activity.holderChangePct),
   })
   return {
-    ticker: c.symbol.replace(/[^\p{L}\p{N}]/gu, '').slice(0, 12),
-    age_minutes: r(c.ageMinutes),
-    market_cap_usd: r(c.mcapUsd),
-    liquidity_usd: r(c.liquidityUsd),
-    holders: c.holderCount,
-    last_5m: w(c.m5),
-    last_1h: w(c.h1),
-    last_6h: w(c.h6),
-    last_24h: w(c.h24),
-    organic_score_0_to_100: r(c.organicScore),
-    top_10_holders_pct: r(c.topHoldersPct),
-    developer_pct: r(c.devPct),
-    bundled_wallets_pct: r(c.bundlerPct),
-    linked_insider_wallets: c.insiderWallets,
-    liquidity_locked_pct: r(c.lpLockedPct),
-    ...(c.axiom
+    ticker: coin.symbol.replace(/[^\p{L}\p{N}]/gu, '').slice(0, 12),
+    age_minutes: rounded(coin.ageMinutes),
+    market_cap_usd: rounded(coin.mcapUsd),
+    liquidity_usd: rounded(coin.liquidityUsd),
+    holders: coin.holderCount,
+    last_5m: describeWindow(coin.m5),
+    last_1h: describeWindow(coin.h1),
+    last_6h: describeWindow(coin.h6),
+    last_24h: describeWindow(coin.h24),
+    organic_score_0_to_100: rounded(coin.organicScore),
+    top_10_holders_pct: rounded(coin.topHoldersPct),
+    developer_pct: rounded(coin.devPct),
+    bundled_wallets_pct: rounded(coin.bundlerPct),
+    linked_insider_wallets: coin.insiderWallets,
+    liquidity_locked_pct: rounded(coin.lpLockedPct),
+    ...(coin.axiom
       ? {
-          axiom_snipers_pct: r(c.axiom.snipersPct),
-          axiom_insiders_pct: r(c.axiom.insidersPct),
-          axiom_top_10_pct: r(c.axiom.top10Pct),
-          axiom_developer_pct: r(c.axiom.devPct),
+          axiom_snipers_pct: rounded(coin.axiom.snipersPct),
+          axiom_insiders_pct: rounded(coin.axiom.insidersPct),
+          axiom_top_10_pct: rounded(coin.axiom.top10Pct),
+          axiom_developer_pct: rounded(coin.axiom.devPct),
         }
       : {}),
   }
 }
 
 export function parseAnswer(
-  v: unknown,
+  reply: unknown,
 ): Pick<JudgeAnswer, 'pUpFirst' | 'pMoveAlreadySpent' | 'pManipulated' | 'bestStrategy' | 'note'> {
-  const o = (v ?? {}) as Record<string, unknown>
-  const p = (k: string) => {
-    const n = o[k]
-    if (typeof n !== 'number' || !(n >= 0 && n <= 1)) throw new Error(`answer has no valid ${k}`)
-    return n
+  const fields = (reply ?? {}) as Record<string, unknown>
+  const probability = (field: string) => {
+    const value = fields[field]
+    if (typeof value !== 'number' || !(value >= 0 && value <= 1))
+      throw new Error(`answer has no valid ${field}`)
+    return value
   }
-  const best = o['best_strategy']
+  const best = fields['best_strategy']
   const bestStrategy = best === 'scalp' || best === 'pullback' || best === 'runner' ? best : 'none'
   return {
     bestStrategy,
-    pUpFirst: p('p_up_first'),
-    pMoveAlreadySpent: p('p_move_already_spent'),
-    pManipulated: p('p_manipulated'),
-    note: typeof o['note'] === 'string' ? o['note'].slice(0, 200) : '',
+    pUpFirst: probability('p_up_first'),
+    pMoveAlreadySpent: probability('p_move_already_spent'),
+    pManipulated: probability('p_manipulated'),
+    note: typeof fields['note'] === 'string' ? fields['note'].slice(0, 200) : '',
   }
 }
 
-export type AskFn = (a: Ask, usage: UsageTracker) => Promise<Reply>
+export type AskFn = (request: Ask, usage: UsageTracker) => Promise<Reply>
 
 export class Judges {
   #usage: UsageTracker
@@ -156,9 +157,9 @@ export class Judges {
   }
 
   async refreshSignIns() {
-    const [c, g] = await Promise.all([claudeSignedIn(), grokSignedIn()])
-    this.#usage.setConfigured('claude', c.ok, c.error)
-    this.#usage.setConfigured('grok', g.ok, g.error)
+    const [claude, grok] = await Promise.all([claudeSignedIn(), grokSignedIn()])
+    this.#usage.setConfigured('claude', claude.ok, claude.error)
+    this.#usage.setConfigured('grok', grok.ok, grok.error)
   }
 
   /** Asks every seat of every available model at the same time. */
@@ -166,32 +167,32 @@ export class Judges {
    * Asks the models in parallel. With automatic agents (agentsPerProvider 0) one agent per model
    * answers first, and the other seats join only when that leaves the call open.
    */
-  async judge(c: Candidate, s: Settings): Promise<Verdicts> {
-    const prompt = `Judge this token.\n${JSON.stringify(judgeState(c))}`
-    if (s.agentsPerProvider > 0)
-      return this.#askSeats(SEATS.slice(0, s.agentsPerProvider), prompt, s)
-    const first = await this.#askSeats(SEATS.slice(0, 1), prompt, s)
-    if (!needsMoreAgents(first.answers, s.minConfidence)) return first
-    const more = await this.#askSeats(SEATS.slice(1), prompt, s)
+  async judge(coin: Candidate, settings: Settings): Promise<Verdicts> {
+    const prompt = `Judge this token.\n${JSON.stringify(judgeState(coin))}`
+    if (settings.agentsPerProvider > 0)
+      return this.#askSeats(SEATS.slice(0, settings.agentsPerProvider), prompt, settings)
+    const first = await this.#askSeats(SEATS.slice(0, 1), prompt, settings)
+    if (!needsMoreAgents(first.answers, settings.minConfidence)) return first
+    const more = await this.#askSeats(SEATS.slice(1), prompt, settings)
     return {
       answers: [...first.answers, ...more.answers],
       failures: [...first.failures, ...more.failures],
     }
   }
 
-  async #askSeats(seats: readonly Seat[], prompt: string, s: Settings): Promise<Verdicts> {
+  async #askSeats(seats: readonly Seat[], prompt: string, settings: Settings): Promise<Verdicts> {
     const results = await Promise.all(
-      this.#usage.routing(s).active.flatMap((provider) => {
+      this.#usage.routing(settings).active.flatMap((provider) => {
         // Near the limit only the first seat is used, so the model stays available for longer.
-        const low = this.#usage.usage(provider, s).level === 'warn'
+        const low = this.#usage.usage(provider, settings).level === 'warn'
         return seats
           .filter((seat) => !low || seat === SEATS[0])
-          .map((seat) => this.#askOne(provider, seat, prompt, s))
+          .map((seat) => this.#askOne(provider, seat, prompt, settings))
       }),
     )
     return {
-      answers: results.flatMap((r) => ('error' in r ? [] : [r])),
-      failures: results.flatMap((r) => ('error' in r ? [r] : [])),
+      answers: results.flatMap((result) => ('error' in result ? [] : [result])),
+      failures: results.flatMap((result) => ('error' in result ? [result] : [])),
     }
   }
 
@@ -199,10 +200,10 @@ export class Judges {
     provider: ProviderId,
     seat: Seat,
     prompt: string,
-    s: Settings,
+    settings: Settings,
   ): Promise<JudgeAnswer | JudgeFailure> {
     const startedAt = Date.now()
-    const model = provider === 'claude' ? s.claudeModel : s.grokModel
+    const model = provider === 'claude' ? settings.claudeModel : settings.grokModel
     const ask: Ask = { system: systemPrompt(seat.focus), prompt, model, timeoutMs: 45_000 }
     try {
       const { tokens, value, model: answeredBy } = await this.#ask[provider](ask, this.#usage)
@@ -210,9 +211,9 @@ export class Judges {
       const latencyMs = Date.now() - startedAt
       this.#usage.record(provider, { tokens, latencyMs })
       return { provider, seat: seat.name, model: answeredBy, ...answer, latencyMs, tokens }
-    } catch (e) {
+    } catch (failure) {
       const latencyMs = Date.now() - startedAt
-      const error = (e as Error).message.slice(0, 240)
+      const error = (failure as Error).message.slice(0, 240)
       this.#usage.record(provider, { tokens: 0, latencyMs, error })
       return { provider, seat: seat.name, error, latencyMs }
     }
@@ -221,13 +222,13 @@ export class Judges {
 
 /** More opinions are worth their cost only when the models disagree or the call is close. */
 export function needsMoreAgents(answers: JudgeAnswer[], minConfidence: number): boolean {
-  if (!answers.length || answers.some((a) => a.pManipulated > 0.6)) return false
-  const odds = answers.map((a) => a.pUpFirst)
+  if (!answers.length || answers.some((answer) => answer.pManipulated > 0.6)) return false
+  const odds = answers.map((answer) => answer.pUpFirst)
   const apart = Math.max(...odds) - Math.min(...odds)
   return apart > 0.2 || Math.abs(mean(odds) - minConfidence) <= 0.1
 }
 
-const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length
+const mean = (xs: number[]) => xs.reduce((total, value) => total + value, 0) / xs.length
 
 /** Each model gets one vote, however many seats it has. */
 export function combine(
@@ -235,14 +236,18 @@ export function combine(
   failures: JudgeFailure[],
   minConfidence: number,
 ): { confidence: number | null; ok: boolean; reason: string } {
-  const by = Map.groupBy(answers, (a) => a.provider)
+  const by = Map.groupBy(answers, (answer) => answer.provider)
   if (by.size === 0) return { confidence: null, ok: false, reason: 'No model answered.' }
-  const missing = [...new Set(failures.map((f) => f.provider))].filter((p) => !by.has(p))
+  const missing = [...new Set(failures.map((failure) => failure.provider))].filter(
+    (provider) => !by.has(provider),
+  )
   const votes = [...by.values()]
-  const confidence = mean(votes.map((v) => mean(v.map((a) => a.pUpFirst))))
-  const manipulated = Math.max(...votes.map((v) => mean(v.map((a) => a.pManipulated))))
-  const spent = mean(votes.map((v) => mean(v.map((a) => a.pMoveAlreadySpent))))
-  const pct = (n: number) => `${Math.round(n * 100)}%`
+  const confidence = mean(votes.map((vote) => mean(vote.map((answer) => answer.pUpFirst))))
+  const manipulated = Math.max(
+    ...votes.map((vote) => mean(vote.map((answer) => answer.pManipulated))),
+  )
+  const spent = mean(votes.map((vote) => mean(vote.map((answer) => answer.pMoveAlreadySpent))))
+  const pct = (fraction: number) => `${Math.round(fraction * 100)}%`
   if (missing.length)
     return {
       confidence,
@@ -264,10 +269,12 @@ export function combine(
 
 /** The strategy the models agree on. Disagreement or "none" means no pick. */
 export function agreedStrategy(answers: JudgeAnswer[]): StrategyId | null {
-  const picks = [...Map.groupBy(answers, (a) => a.provider).values()].map((v) => {
-    const counts = Map.groupBy(v, (a) => a.bestStrategy)
-    return [...counts].toSorted((a, b) => b[1].length - a[1].length)[0]![0]
-  })
+  const picks = [...Map.groupBy(answers, (answer) => answer.provider).values()].map(
+    (providerAnswers) => {
+      const counts = Map.groupBy(providerAnswers, (answer) => answer.bestStrategy)
+      return [...counts].toSorted((left, right) => right[1].length - left[1].length)[0]![0]
+    },
+  )
   const first = picks[0]
-  return first && first !== 'none' && picks.every((p) => p === first) ? first : null
+  return first && first !== 'none' && picks.every((pick) => pick === first) ? first : null
 }

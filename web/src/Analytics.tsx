@@ -57,10 +57,10 @@ function EquityChart({ points, theme }: { points: EquityPoint[]; theme: string }
       })
       const bySecond = new Map(
         points
-          .filter((p) => p.strategy === id)
-          .map((p) => [
-            Math.floor(p.at / 1000) - new Date(p.at).getTimezoneOffset() * 60,
-            p.equityUsd,
+          .filter((point) => point.strategy === id)
+          .map((point) => [
+            Math.floor(point.at / 1000) - new Date(point.at).getTimezoneOffset() * 60,
+            point.equityUsd,
           ]),
       )
       series.setData([...bySecond].map(([time, value]) => ({ time: time as UTCTimestamp, value })))
@@ -77,25 +77,25 @@ function Table({ head, rows }: { head: string[]; rows: { key: string; cells: Rea
       <table className="w-full text-left">
         <thead className="text-[13px] text-soft">
           <tr>
-            {head.map((h, i) => (
+            {head.map((heading, index) => (
               <th
-                key={h}
-                className={`py-1.5 pr-4 font-medium whitespace-nowrap ${i ? 'text-right' : ''}`}
+                key={heading}
+                className={`py-1.5 pr-4 font-medium whitespace-nowrap ${index ? 'text-right' : ''}`}
               >
-                {h}
+                {heading}
               </th>
             ))}
           </tr>
         </thead>
         <tbody>
-          {rows.map((r) => (
-            <tr key={r.key} className="border-t border-line">
-              {r.cells.map((c, i) => (
+          {rows.map((row) => (
+            <tr key={row.key} className="border-t border-line">
+              {row.cells.map((cell, index) => (
                 <td
-                  key={head[i]}
-                  className={`py-1.5 pr-4 whitespace-nowrap ${i ? 'text-right' : 'font-semibold'}`}
+                  key={head[index]}
+                  className={`py-1.5 pr-4 whitespace-nowrap ${index ? 'text-right' : 'font-semibold'}`}
                 >
-                  {c}
+                  {cell}
                 </td>
               ))}
             </tr>
@@ -128,10 +128,10 @@ function pickRows(trades: Trade[]) {
     both: 'Rule and agents',
   }
   return (['rule', 'agents', 'both'] as const).flatMap((by) => {
-    const list = trades.filter((t) => t.pickedBy === by)
+    const list = trades.filter((trade) => trade.pickedBy === by)
     if (!list.length) return []
-    const net = list.reduce((n, t) => n + t.pnlUsd, 0)
-    const wins = list.filter((t) => t.pnlUsd > 0).length
+    const net = list.reduce((total, trade) => total + trade.pnlUsd, 0)
+    const wins = list.filter((trade) => trade.pnlUsd > 0).length
     return [
       {
         key: by,
@@ -139,7 +139,7 @@ function pickRows(trades: Trade[]) {
           names[by],
           list.length,
           share((wins / list.length) * 100),
-          pct(list.reduce((n, t) => n + t.pnlPct, 0) / list.length, 2),
+          pct(list.reduce((total, trade) => total + trade.pnlPct, 0) / list.length, 2),
           <span key="net" className={tone(net)}>
             {signed(net)}
           </span>,
@@ -165,26 +165,33 @@ function download(trades: Trade[]) {
     'feesUsd',
     'confidence',
   ] as const
-  const cell = (v: string | number | null | undefined) => {
-    const text = String(v ?? '')
+  const cell = (value: string | number | null | undefined) => {
+    const text = String(value ?? '')
     // A leading = + - @ would run as a formula in a spreadsheet.
-    return `"${(typeof v === 'string' && /^[=+\-@]/.test(text) ? `'${text}` : text).replaceAll('"', '""')}"`
+    return `"${(typeof value === 'string' && /^[=+\-@]/.test(text) ? `'${text}` : text).replaceAll('"', '""')}"`
   }
-  const rows = trades.map((t) =>
-    cols.map((c) => cell(c.endsWith('At') ? new Date(Number(t[c])).toISOString() : t[c])).join(','),
+  const rows = trades.map((trade) =>
+    cols
+      .map((col) =>
+        cell(col.endsWith('At') ? new Date(Number(trade[col])).toISOString() : trade[col]),
+      )
+      .join(','),
   )
   const url = URL.createObjectURL(
     new Blob([[cols.join(','), ...rows].join('\n')], { type: 'text/csv' }),
   )
-  const a = Object.assign(document.createElement('a'), { href: url, download: 'paper-trades.csv' })
-  a.click()
+  const link = Object.assign(document.createElement('a'), {
+    href: url,
+    download: 'paper-trades.csv',
+  })
+  link.click()
   URL.revokeObjectURL(url)
 }
 
-function headline(r: AnalyticsReport): string {
-  const closed = r.strategies.reduce((n, s) => n + s.trades, 0)
+function headline(report: AnalyticsReport): string {
+  const closed = report.strategies.reduce((total, stats) => total + stats.trades, 0)
   if (!closed) return 'No finished trades yet'
-  const best = r.strategies.find((s) => s.strategy === r.best)
+  const best = report.strategies.find((stats) => stats.strategy === report.best)
   if (!best) return `${closed} trades finished, too few to name a best strategy`
   return best.netPnlUsd > 0
     ? `${STRATEGY[best.strategy]} is ahead, ${signed(best.netPnlUsd)} after fees`
@@ -208,28 +215,28 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
 
   if (!report)
     return <p className="text-soft">{failed ? 'Analytics could not be loaded.' : 'Loading.'}</p>
-  const r = report.readiness
-  const passed = r.checks.filter((c) => c.passed).length
+  const readiness = report.readiness
+  const passed = readiness.checks.filter((check) => check.passed).length
   return (
     <div>
       <h2 className="text-2xl leading-tight font-semibold">{headline(report)}</h2>
       <Section
         title={
-          r.ready
+          readiness.ready
             ? 'Ready for a small real-money test'
-            : `Not ready for real money: ${passed} of ${r.checks.length} checks passed`
+            : `Not ready for real money: ${passed} of ${readiness.checks.length} checks passed`
         }
         note="No strategy wins 99% of trades. The 99% goal here means being 99% sure the average trade makes money after fees, which can be measured."
       >
         <ul className="mt-2 grid gap-x-8 sm:grid-cols-2">
-          {r.checks.map((c) => (
-            <li key={c.key} className="flex gap-3 border-t border-line py-2">
-              <b className={`w-14 shrink-0 ${c.passed ? 'text-up' : 'text-soft'}`}>
-                {c.passed ? 'Pass' : 'Not yet'}
+          {readiness.checks.map((check) => (
+            <li key={check.key} className="flex gap-3 border-t border-line py-2">
+              <b className={`w-14 shrink-0 ${check.passed ? 'text-up' : 'text-soft'}`}>
+                {check.passed ? 'Pass' : 'Not yet'}
               </b>
               <span>
-                {c.label}
-                <span className="block text-[13px] text-soft">{c.detail}</span>
+                {check.label}
+                <span className="block text-[13px] text-soft">{check.detail}</span>
               </span>
             </li>
           ))}
@@ -248,22 +255,22 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
             'Net',
             'Sure it is profitable',
           ]}
-          rows={report.strategies.map((s) => ({
-            key: s.strategy,
+          rows={report.strategies.map((stats) => ({
+            key: stats.strategy,
             cells: [
-              STRATEGY[s.strategy],
-              s.trades,
-              s.winRatePct === null ? 'none yet' : share(s.winRatePct),
-              s.avgPnlPct === null ? 'none yet' : pct(s.avgPnlPct, 2),
-              s.profitFactor === null ? 'none yet' : s.profitFactor.toFixed(2),
-              share(s.maxDrawdownPct),
-              signed(-s.feesUsd),
-              <span key="net" className={tone(s.netPnlUsd)}>
-                {signed(s.netPnlUsd)}
+              STRATEGY[stats.strategy],
+              stats.trades,
+              stats.winRatePct === null ? 'none yet' : share(stats.winRatePct),
+              stats.avgPnlPct === null ? 'none yet' : pct(stats.avgPnlPct, 2),
+              stats.profitFactor === null ? 'none yet' : stats.profitFactor.toFixed(2),
+              share(stats.maxDrawdownPct),
+              signed(-stats.feesUsd),
+              <span key="net" className={tone(stats.netPnlUsd)}>
+                {signed(stats.netPnlUsd)}
               </span>,
-              s.confidenceProfitablePct === null
+              stats.confidenceProfitablePct === null
                 ? 'needs 20 trades'
-                : share(s.confidenceProfitablePct),
+                : share(stats.confidenceProfitablePct),
             ],
           }))}
         />
@@ -277,7 +284,7 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
         title="Who picks better trades"
         note="Compares trades the strategy rule asked for with trades the agents chose themselves."
       >
-        {desk.trades.some((t) => t.pickedBy) ? (
+        {desk.trades.some((trade) => trade.pickedBy) ? (
           <Table
             head={['Picked by', 'Trades', 'Won', 'Average', 'Net']}
             rows={pickRows(desk.trades)}
@@ -295,17 +302,17 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
       >
         <Table
           head={['Agent', 'Graded calls', 'Error', 'Said, then what happened']}
-          rows={report.judges.map((j) => ({
-            key: j.provider,
+          rows={report.judges.map((judge) => ({
+            key: judge.provider,
             cells: [
-              MODEL[j.provider],
-              j.resolved,
-              j.brier === null ? 'none yet' : j.brier.toFixed(3),
-              j.buckets
-                .filter((b) => b.count)
+              MODEL[judge.provider],
+              judge.resolved,
+              judge.brier === null ? 'none yet' : judge.brier.toFixed(3),
+              judge.buckets
+                .filter((bucket) => bucket.count)
                 .map(
-                  (b) =>
-                    `${Math.round(b.avgPredicted * 100)}% → ${Math.round(b.actualRate * 100)}% (${b.count})`,
+                  (bucket) =>
+                    `${Math.round(bucket.avgPredicted * 100)}% → ${Math.round(bucket.actualRate * 100)}% (${bucket.count})`,
                 )
                 .join(', ') || 'none yet',
             ],
@@ -319,15 +326,15 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
         >
           <Table
             head={['Strategy', 'Trades', 'Won', 'Average', 'Net']}
-            rows={test.summary.map((s) => ({
-              key: s.strategy,
+            rows={test.summary.map((result) => ({
+              key: result.strategy,
               cells: [
-                STRATEGY[s.strategy],
-                s.trades,
-                share(s.winRatePct),
-                pct(s.avgPnlPct, 2),
-                <span key="net" className={tone(s.netPnlUsd)}>
-                  {signed(s.netPnlUsd)}
+                STRATEGY[result.strategy],
+                result.trades,
+                share(result.winRatePct),
+                pct(result.avgPnlPct, 2),
+                <span key="net" className={tone(result.netPnlUsd)}>
+                  {signed(result.netPnlUsd)}
                 </span>,
               ],
             }))}
@@ -339,15 +346,15 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
           <>
             <Table
               head={['Coin', 'Strategy', 'Closed because', 'Held', 'Result']}
-              rows={desk.trades.map((t) => ({
-                key: t.id,
+              rows={desk.trades.map((trade) => ({
+                key: trade.id,
                 cells: [
-                  t.symbol,
-                  STRATEGY[t.strategy],
-                  EXIT[t.exitReason],
-                  `${Math.max(1, Math.round((t.closedAt - t.openedAt) / 60_000))}m`,
-                  <span key="net" className={tone(t.pnlUsd)}>
-                    {signed(t.pnlUsd)} ({pct(t.pnlPct)})
+                  trade.symbol,
+                  STRATEGY[trade.strategy],
+                  EXIT[trade.exitReason],
+                  `${Math.max(1, Math.round((trade.closedAt - trade.openedAt) / 60_000))}m`,
+                  <span key="net" className={tone(trade.pnlUsd)}>
+                    {signed(trade.pnlUsd)} ({pct(trade.pnlPct)})
                   </span>,
                 ],
               }))}

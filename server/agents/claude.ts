@@ -7,13 +7,17 @@ import type { LimitWindow, UsageTracker } from './usage.ts'
 
 const LABEL: Record<string, string> = { five_hour: '5-hour limit', seven_day: 'weekly limit' }
 const cleanEnv = () =>
-  Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^CLAUDE(CODE|_CODE)/.test(k)))
+  Object.fromEntries(
+    Object.entries(process.env).filter(([variable]) => !/^CLAUDE(CODE|_CODE)/.test(variable)),
+  )
 
 /** null when the text is not a JSON object. */
 function parseJson(text: string): Record<string, unknown> | null {
   try {
-    const v: unknown = JSON.parse(text)
-    return typeof v === 'object' && v !== null ? (v as Record<string, unknown>) : null
+    const parsed: unknown = JSON.parse(text)
+    return typeof parsed === 'object' && parsed !== null
+      ? (parsed as Record<string, unknown>)
+      : null
   } catch {
     return null
   }
@@ -25,8 +29,8 @@ export function claudeSignedIn(): Promise<{ ok: boolean; error: string | null }>
       'claude',
       ['auth', 'status'],
       { env: cleanEnv(), timeout: 15_000, windowsHide: true },
-      (e, out) => {
-        if ((e as NodeJS.ErrnoException | null)?.code === 'ENOENT')
+      (error, out) => {
+        if ((error as NodeJS.ErrnoException | null)?.code === 'ENOENT')
           return resolve({ ok: false, error: 'Claude Code is not installed.' })
         resolve(
           parseJson(out)?.['loggedIn'] === true
@@ -47,13 +51,13 @@ export function readLimits(
   info: LimitInfo,
   now = Date.now(),
 ): { windows: LimitWindow[]; blockedUntil: number | null } {
-  const windows = Object.entries(info.unifiedWindows ?? {}).flatMap(([k, w]) =>
-    typeof w.utilization === 'number' && typeof w.resetsAt === 'number'
+  const windows = Object.entries(info.unifiedWindows ?? {}).flatMap(([windowId, window]) =>
+    typeof window.utilization === 'number' && typeof window.resetsAt === 'number'
       ? [
           {
-            label: LABEL[k] ?? k.replaceAll('_', ' '),
-            usedPct: w.utilization * 100,
-            resetsAt: w.resetsAt * 1000,
+            label: LABEL[windowId] ?? windowId.replaceAll('_', ' '),
+            usedPct: window.utilization * 100,
+            resetsAt: window.resetsAt * 1000,
           },
         ]
       : [],
@@ -89,14 +93,14 @@ class WarmClaude {
   dead = false
   uses = 0
   lastUsed = Date.now()
-  #p: ChildProcessWithoutNullStreams
+  #process: ChildProcessWithoutNullStreams
   #buf = ''
   #err = ''
-  #onMessage: ((m: Message) => void) | null = null
-  #onDeath: ((e: Error) => void) | null = null
+  #onMessage: ((message: Message) => void) | null = null
+  #onDeath: ((error: Error) => void) | null = null
 
   constructor(model: string, system: string) {
-    this.#p = spawn(
+    this.#process = spawn(
       'claude',
       [
         '-p',
@@ -123,55 +127,55 @@ class WarmClaude {
       ],
       { cwd: tmpdir(), env: cleanEnv(), windowsHide: true },
     )
-    this.#p.stdout.setEncoding('utf8').on('data', (d: string) => {
-      const lines = (this.#buf + d).split('\n')
+    this.#process.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+      const lines = (this.#buf + chunk).split('\n')
       this.#buf = lines.pop() ?? ''
       for (const line of lines) {
         const message = parseJson(line)
         if (message) this.#onMessage?.(message)
       }
     })
-    this.#p.stderr.setEncoding('utf8').on('data', (d: string) => {
-      this.#err = (this.#err + d).slice(-500)
+    this.#process.stderr.setEncoding('utf8').on('data', (chunk: string) => {
+      this.#err = (this.#err + chunk).slice(-500)
     })
-    this.#p.stdin.on('error', () => {})
-    this.#p.on('error', (e) => this.#die(e))
-    this.#p.on('close', (code) =>
+    this.#process.stdin.on('error', () => {})
+    this.#process.on('error', (error) => this.#die(error))
+    this.#process.on('close', (code) =>
       this.#die(new Error(this.#err.trim() || `Claude stopped (exit ${code})`)),
     )
   }
-  #die(e: Error) {
+  #die(error: Error) {
     this.dead = true
-    this.#onDeath?.(e)
+    this.#onDeath?.(error)
   }
   kill() {
     this.dead = true
-    this.#p.kill()
+    this.#process.kill()
   }
 
   /** Sends one message and waits for its result. */
-  #send(content: string, timeoutMs: number, seen: (m: Message) => void): Promise<Message> {
+  #send(content: string, timeoutMs: number, seen: (message: Message) => void): Promise<Message> {
     return new Promise((resolve, reject) => {
-      const done = (f: () => void) => {
+      const done = (settle: () => void) => {
         clearTimeout(timer)
         this.#onMessage = this.#onDeath = null
-        f()
+        settle()
       }
       const timer = setTimeout(() => {
         this.kill()
         done(() => reject(new Error(`no answer within ${timeoutMs / 1000}s`)))
       }, timeoutMs)
-      this.#onMessage = (m) => {
-        seen(m)
-        if (m.type === 'result') done(() => resolve(m))
+      this.#onMessage = (message) => {
+        seen(message)
+        if (message.type === 'result') done(() => resolve(message))
       }
-      this.#onDeath = (e) => done(() => reject(e))
-      this.#p.stdin.write(
+      this.#onDeath = (error) => done(() => reject(error))
+      this.#process.stdin.write(
         JSON.stringify({ type: 'user', message: { role: 'user', content } }) + '\n',
       )
     })
   }
-  async ask(prompt: string, timeoutMs: number, seen: (m: Message) => void): Promise<Message> {
+  async ask(prompt: string, timeoutMs: number, seen: (message: Message) => void): Promise<Message> {
     try {
       return await this.#send(prompt, timeoutMs, seen)
     } finally {
@@ -184,8 +188,8 @@ class WarmClaude {
       } else
         void this.#send('/clear', 5000, () => {})
           .then(
-            (r) => {
-              if (r.is_error) this.kill()
+            (message) => {
+              if (message.is_error) this.kill()
             },
             () => this.kill(),
           )
@@ -200,8 +204,9 @@ const pool = new Map<string, WarmClaude[]>()
 const IDLE_MS = 5 * 60_000
 setInterval(() => {
   for (const [key, list] of pool) {
-    for (const w of list) if (!w.busy && Date.now() - w.lastUsed > IDLE_MS) w.kill()
-    const live = list.filter((w) => !w.dead)
+    for (const worker of list)
+      if (!worker.busy && Date.now() - worker.lastUsed > IDLE_MS) worker.kill()
+    const live = list.filter((worker) => !worker.dead)
     if (live.length) pool.set(key, live)
     else pool.delete(key)
   }
@@ -209,35 +214,40 @@ setInterval(() => {
 
 function take(model: string, system: string): WarmClaude {
   const key = `${model}\n${system}`
-  const list = (pool.get(key) ?? []).filter((w) => !w.dead)
-  const idle = list.find((x) => !x.busy)
-  const w = idle ?? new WarmClaude(model, system)
-  w.busy = true
-  pool.set(key, idle ? list : [...list, w])
-  return w
+  const list = (pool.get(key) ?? []).filter((worker) => !worker.dead)
+  const idle = list.find((worker) => !worker.busy)
+  const worker = idle ?? new WarmClaude(model, system)
+  worker.busy = true
+  pool.set(key, idle ? list : [...list, worker])
+  return worker
 }
 export function closeClaude() {
-  for (const list of pool.values()) for (const w of list) w.kill()
+  for (const list of pool.values()) for (const worker of list) worker.kill()
   pool.clear()
 }
 
-export async function askClaude(a: Ask, usage: UsageTracker): Promise<Reply> {
-  const m = await take(a.model, a.system).ask(a.prompt, a.timeoutMs, (x) => {
-    if (x.type !== 'rate_limit_event') return
-    const l = readLimits(x.rate_limit_info ?? {})
-    if (l.windows.length) usage.reportWindows('claude', l.windows)
-    if (l.blockedUntil) usage.reportBlocked('claude', l.blockedUntil, 'usage limit reached')
-  })
-  if (!m.structured_output)
-    throw new Error((m.result ?? m.subtype ?? 'no result from Claude').slice(0, 240))
-  const n = (k: string) => m.usage?.[k] ?? 0
+export async function askClaude(request: Ask, usage: UsageTracker): Promise<Reply> {
+  const message = await take(request.model, request.system).ask(
+    request.prompt,
+    request.timeoutMs,
+    (message) => {
+      if (message.type !== 'rate_limit_event') return
+      const limits = readLimits(message.rate_limit_info ?? {})
+      if (limits.windows.length) usage.reportWindows('claude', limits.windows)
+      if (limits.blockedUntil)
+        usage.reportBlocked('claude', limits.blockedUntil, 'usage limit reached')
+    },
+  )
+  if (!message.structured_output)
+    throw new Error((message.result ?? message.subtype ?? 'no result from Claude').slice(0, 240))
+  const tokenCount = (field: string) => message.usage?.[field] ?? 0
   return {
-    value: m.structured_output,
-    model: Object.keys(m.modelUsage ?? {}).at(-1) ?? a.model,
+    value: message.structured_output,
+    model: Object.keys(message.modelUsage ?? {}).at(-1) ?? request.model,
     tokens:
-      n('input_tokens') +
-      n('cache_creation_input_tokens') +
-      n('cache_read_input_tokens') +
-      n('output_tokens'),
+      tokenCount('input_tokens') +
+      tokenCount('cache_creation_input_tokens') +
+      tokenCount('cache_read_input_tokens') +
+      tokenCount('output_tokens'),
   }
 }

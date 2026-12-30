@@ -35,16 +35,16 @@ const MODE: Record<DeskMode, string> = {
 function useUsageAlerts(desk: DeskSnapshot | null) {
   const told = useRef(new Set<string>())
   useEffect(() => {
-    for (const u of desk?.usage ?? []) {
-      const key = `${u.provider}${u.resetsAt}`
-      if (u.level !== 'stop' || told.current.has(key)) continue
+    for (const usage of desk?.usage ?? []) {
+      const key = `${usage.provider}${usage.resetsAt}`
+      if (usage.level !== 'stop' || told.current.has(key)) continue
       told.current.add(key)
       if ('Notification' in window && Notification.permission === 'granted')
-        new Notification(`${MODEL[u.provider]} is out of usage`, {
+        new Notification(`${MODEL[usage.provider]} is out of usage`, {
           body:
-            u.resetsAt === null
+            usage.resetsAt === null
               ? (desk?.routing.detail ?? '')
-              : `Resets ${when(u.resetsAt)}. ${desk?.routing.detail}`,
+              : `Resets ${when(usage.resetsAt)}. ${desk?.routing.detail}`,
         })
     }
   }, [desk])
@@ -63,8 +63,8 @@ function Bar({
 }) {
   const now = useNow()
   const { error, busy, run } = useAction()
-  const total = desk.accounts.reduce((n, a) => n + a.equityUsd, 0)
-  const start = desk.accounts.reduce((n, a) => n + a.startUsd, 0)
+  const total = desk.accounts.reduce((total, account) => total + account.equityUsd, 0)
+  const start = desk.accounts.reduce((total, account) => total + account.startUsd, 0)
   const signedIn = desk.axiom.state === 'signed-in'
   const next = desk.nextScanAt === null ? null : Math.ceil((desk.nextScanAt - now) / 1000)
   const begin = (practice: boolean) => {

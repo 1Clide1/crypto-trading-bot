@@ -56,13 +56,13 @@ async function windowsPaths(): Promise<string[]> {
         windowsHide: true,
         timeout: 5000,
       }).then(
-        (r) => r.stdout,
+        (result) => result.stdout,
         () => '',
       ),
     ),
   )
   return [...found.join('\n').matchAll(/REG_SZ\s+"?([A-Z]:\\[^"\r\n]+?\.exe)"?/gi)].map(
-    (m) => m[1]!,
+    (match) => match[1]!,
   )
 }
 
@@ -70,9 +70,9 @@ async function windowsPaths(): Promise<string[]> {
 export async function detectBrowsers(): Promise<BrowserInfo[]> {
   const paths = process.platform === 'win32' ? await windowsPaths() : UNIX
   const list = new Map<string, BrowserInfo>()
-  for (const p of paths) {
-    const b = existsSync(p) ? toBrowser(p) : null
-    if (b && !list.has(b.id)) list.set(b.id, b)
+  for (const path of paths) {
+    const browser = existsSync(path) ? toBrowser(path) : null
+    if (browser && !list.has(browser.id)) list.set(browser.id, browser)
   }
   return [...list.values()]
 }

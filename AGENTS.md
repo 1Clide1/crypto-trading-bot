@@ -20,5 +20,9 @@ The three X posts the user linked are inspiration, not requirements. The Jev mod
 
 ## Code
 
-- TypeScript run directly by Node (erasable syntax only, `.ts` in import paths). `shared/` is the contract between halves; change it only with agreement.
-- `npm run typecheck` and `npm test` pass before a commit.
+- TypeScript run directly by Node (erasable syntax only, `.ts` in import paths). `shared/` is the contract between server, engine and web.
+- `const` only. No `let`, no `var`, no implicit or explicit `any`.
+- Names say what a value is or what a function does, in as few words as that takes. No one-letter names, except `x` and `y` for screen coordinates.
+- Few comments: only where the reason is not obvious from the code.
+- Formatted by Prettier, checked by ESLint. `npm run check` passes before every commit.
+- No keys, sign-ins, trade history or browser profiles in git.

@@ -4,7 +4,7 @@ import type { DeskSnapshot, Settings as Values } from '../../shared/types.ts'
 import { Analytics } from './Analytics.tsx'
 import { Button, MODEL, Problem, STRATEGY, post, useAction } from './lib.tsx'
 
-type NumberKey = { [K in keyof Values]: Values[K] extends number ? K : never }[keyof Values]
+type NumberKey = { [Key in keyof Values]: Values[Key] extends number ? Key : never }[keyof Values]
 interface Field {
   key: NumberKey
   label: string
@@ -61,9 +61,11 @@ function Numbers({ fields, desk }: { fields: Field[]; desk: DeskSnapshot }) {
   const changed = Object.keys(draft).length > 0
   return (
     <form
-      onSubmit={(e) => {
-        e.preventDefault()
-        const values = Object.fromEntries(Object.entries(draft).map(([k, v]) => [k, Number(v)]))
+      onSubmit={(event) => {
+        event.preventDefault()
+        const values = Object.fromEntries(
+          Object.entries(draft).map(([key, typed]) => [key, Number(typed)]),
+        )
         void run(() => post('settings', values)).then((ok) => {
           if (!ok) return
           setDraft({})
@@ -72,25 +74,25 @@ function Numbers({ fields, desk }: { fields: Field[]; desk: DeskSnapshot }) {
       }}
     >
       <div className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
-        {fields.map((f) => (
-          <label key={f.key} className="block">
-            <span className="font-medium">{f.label}</span>
+        {fields.map((field) => (
+          <label key={field.key} className="block">
+            <span className="font-medium">{field.label}</span>
             <span className="mt-1 flex items-center gap-2">
               <input
-                id={f.key}
+                id={field.key}
                 type="number"
                 step="any"
                 required
                 className="min-h-10 w-36 rounded-md border border-line bg-well px-2 text-base"
-                value={draft[f.key] ?? desk.settings[f.key]}
-                onChange={(e) => {
+                value={draft[field.key] ?? desk.settings[field.key]}
+                onChange={(event) => {
                   setSaved(false)
-                  setDraft({ ...draft, [f.key]: e.target.value })
+                  setDraft({ ...draft, [field.key]: event.target.value })
                 }}
               />
-              <span className="text-soft">{f.unit}</span>
+              <span className="text-soft">{field.unit}</span>
             </span>
-            {f.help && <span className="mt-1 block text-[13px] text-soft">{f.help}</span>}
+            {field.help && <span className="mt-1 block text-[13px] text-soft">{field.help}</span>}
           </label>
         ))}
       </div>
@@ -105,30 +107,30 @@ function Numbers({ fields, desk }: { fields: Field[]; desk: DeskSnapshot }) {
   )
 }
 
-function Choice<T extends string | number>(p: {
+function Choice<Value extends string | number>(props: {
   name: string
   legend: string
-  value: T
-  options: { value: T; label: string }[]
-  onPick: (v: T) => void
+  value: Value
+  options: { value: Value; label: string }[]
+  onPick: (value: Value) => void
 }) {
   return (
     <fieldset>
-      <legend className="mb-1.5 font-medium">{p.legend}</legend>
+      <legend className="mb-1.5 font-medium">{props.legend}</legend>
       <div className="flex flex-wrap gap-2">
-        {p.options.map((o) => (
+        {props.options.map((option) => (
           <label
-            key={o.value}
+            key={option.value}
             className="flex min-h-10 cursor-pointer items-center gap-2 rounded-md border border-line px-3 has-checked:border-ink has-checked:font-semibold"
           >
             <input
               type="radio"
-              name={p.name}
+              name={props.name}
               className="accent-ink"
-              checked={p.value === o.value}
-              onChange={() => p.onPick(o.value)}
+              checked={props.value === option.value}
+              onChange={() => props.onPick(option.value)}
             />
-            {o.label}
+            {option.label}
           </label>
         ))}
       </div>
@@ -138,23 +140,24 @@ function Choice<T extends string | number>(p: {
 
 function Models({ desk }: { desk: DeskSnapshot }) {
   const { error, busy, run } = useAction()
-  const grok = desk.usage.find((u) => u.provider === 'grok')
-  const save = (v: Partial<Values>) => void run(() => post('settings', v))
-  const tight = desk.usage.filter((u) => u.sustainableSeats !== null)
+  const grok = desk.usage.find((usage) => usage.provider === 'grok')
+  const save = (changes: Partial<Values>) => void run(() => post('settings', changes))
+  const tight = desk.usage.filter((usage) => usage.sustainableSeats !== null)
   return (
     <div className="space-y-8">
       <div className="grid gap-6 sm:grid-cols-2">
-        {desk.usage.map((u) => (
-          <div key={u.provider}>
-            <h3 className="text-lg font-semibold">{MODEL[u.provider]}</h3>
+        {desk.usage.map((usage) => (
+          <div key={usage.provider}>
+            <h3 className="text-lg font-semibold">{MODEL[usage.provider]}</h3>
             <p className="text-soft">
-              {u.configured
-                ? `Connected through your ${u.via}.`
-                : (u.lastError ?? 'Not connected.')}
+              {usage.configured
+                ? `Connected through your ${usage.via}.`
+                : (usage.lastError ?? 'Not connected.')}
             </p>
             <p className="text-soft">
-              Today: {u.calls} questions, {u.tokens.toLocaleString()} tokens
-              {u.lastLatencyMs !== null && `, last answer ${(u.lastLatencyMs / 1000).toFixed(1)}s`}
+              Today: {usage.calls} questions, {usage.tokens.toLocaleString()} tokens
+              {usage.lastLatencyMs !== null &&
+                `, last answer ${(usage.lastLatencyMs / 1000).toFixed(1)}s`}
             </p>
           </div>
         ))}
@@ -179,9 +182,9 @@ function Models({ desk }: { desk: DeskSnapshot }) {
           name="seats"
           legend="Agents per model"
           value={desk.settings.agentsPerProvider}
-          options={[0, 1, 2, 3].map((n) => ({
-            value: n,
-            label: n === 0 ? 'Automatic (recommended)' : String(n),
+          options={[0, 1, 2, 3].map((count) => ({
+            value: count,
+            label: count === 0 ? 'Automatic (recommended)' : String(count),
           }))}
           onPick={(agentsPerProvider) => save({ agentsPerProvider })}
         />
@@ -190,10 +193,10 @@ function Models({ desk }: { desk: DeskSnapshot }) {
           more agents join a coin only when the two disagree or the call is close, so at most 18 run
           at the same time. Always using more tends to repeat one opinion and multiply usage.
         </p>
-        {tight.map((u) => (
-          <p key={u.provider} className="mt-1">
-            At the current pace, {MODEL[u.provider]} can keep {u.sustainableSeats} running until it
-            resets.
+        {tight.map((usage) => (
+          <p key={usage.provider} className="mt-1">
+            At the current pace, {MODEL[usage.provider]} can keep {usage.sustainableSeats} running
+            until it resets.
           </p>
         ))}
       </div>
@@ -233,13 +236,16 @@ function Trading({ desk }: { desk: DeskSnapshot }) {
       <div>
         <h3 className="text-lg font-semibold">Strategies being tested</h3>
         <ul className="mt-2 space-y-3">
-          {desk.strategies.map((s) => (
-            <li key={s.id}>
-              <b>{STRATEGY[s.id]}.</b> {s.summary}
+          {desk.strategies.map((strategy) => (
+            <li key={strategy.id}>
+              <b>{STRATEGY[strategy.id]}.</b> {strategy.summary}
               <span className="block text-soft">
-                Sells at −{Math.min(s.exit.stopPct, desk.settings.hardStopPct)}%, takes profit at{' '}
-                {s.exit.takeProfits.map((t) => `+${t.atPct}%`).join(' and ')}, holds up to{' '}
-                {s.exit.maxHoldMinutes} minutes.
+                Sells at −{Math.min(strategy.exit.stopPct, desk.settings.hardStopPct)}%, takes
+                profit at{' '}
+                {strategy.exit.takeProfits
+                  .map((takeProfit) => `+${takeProfit.atPct}%`)
+                  .join(' and ')}
+                , holds up to {strategy.exit.maxHoldMinutes} minutes.
               </span>
             </li>
           ))}
@@ -272,46 +278,50 @@ function Trading({ desk }: { desk: DeskSnapshot }) {
 const TABS = ['Analytics', 'Trading', 'Agents and usage'] as const
 export type Tab = (typeof TABS)[number]
 
-export function Settings(p: {
+export function Settings(props: {
   desk: DeskSnapshot
   theme: string
   tab: Tab
-  onTab: (t: Tab) => void
+  onTab: (tab: Tab) => void
   onClose: () => void
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => ref.current?.showModal(), [])
   const body: Record<Tab, ReactNode> = {
-    Analytics: <Analytics desk={p.desk} theme={p.theme} />,
-    Trading: <Trading desk={p.desk} />,
-    'Agents and usage': <Models desk={p.desk} />,
+    Analytics: <Analytics desk={props.desk} theme={props.theme} />,
+    Trading: <Trading desk={props.desk} />,
+    'Agents and usage': <Models desk={props.desk} />,
   }
   return (
     <dialog
       ref={ref}
-      onClose={p.onClose}
+      onClose={props.onClose}
       aria-label="Settings"
       className="m-auto h-[min(92dvh,900px)] w-[min(96vw,1080px)] max-w-none rounded-xl bg-panel p-0 text-ink backdrop:bg-black/50 open:flex open:flex-col"
     >
       <header className="flex flex-wrap items-center gap-1 border-b border-line px-4 py-2">
         <div role="tablist" className="flex flex-1 flex-wrap gap-1">
-          {TABS.map((t) => (
+          {TABS.map((tabName) => (
             <button
-              key={t}
+              key={tabName}
               type="button"
               role="tab"
-              aria-selected={t === p.tab}
-              onClick={() => p.onTab(t)}
-              className={`min-h-10 rounded-md px-3 font-medium ${t === p.tab ? 'bg-ink text-panel' : 'text-soft hover:bg-well'}`}
+              aria-selected={tabName === props.tab}
+              onClick={() => props.onTab(tabName)}
+              className={`min-h-10 rounded-md px-3 font-medium ${tabName === props.tab ? 'bg-ink text-panel' : 'text-soft hover:bg-well'}`}
             >
-              {t}
+              {tabName}
             </button>
           ))}
         </div>
         <Button onClick={() => ref.current?.close()}>Close</Button>
       </header>
-      <div role="tabpanel" aria-label={p.tab} className="min-h-0 flex-1 overflow-y-auto p-5 sm:p-6">
-        {body[p.tab]}
+      <div
+        role="tabpanel"
+        aria-label={props.tab}
+        className="min-h-0 flex-1 overflow-y-auto p-5 sm:p-6"
+      >
+        {body[props.tab]}
       </div>
     </dialog>
   )

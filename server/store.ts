@@ -23,34 +23,34 @@ export class Store {
       CREATE TABLE IF NOT EXISTS bench(mint TEXT PRIMARY KEY, until INTEGER);
     `)
   }
-  #put(kind: string, id: string, at: number, v: unknown) {
+  #put(kind: string, id: string, at: number, content: unknown) {
     this.#db
       .prepare('INSERT OR REPLACE INTO docs VALUES (?,?,?,?)')
-      .run(kind, id, at, JSON.stringify(v))
+      .run(kind, id, at, JSON.stringify(content))
   }
-  #list<T>(kind: string, since = 0, limit = 1_000_000): T[] {
+  #list<Row>(kind: string, since = 0, limit = 1_000_000): Row[] {
     const rows = this.#db
       .prepare('SELECT json FROM docs WHERE kind=? AND at>=? ORDER BY at DESC LIMIT ?')
       .all(kind, since, limit)
-    return rows.map((r) => JSON.parse(String(r['json'])) as T).reverse()
+    return rows.map((row) => JSON.parse(String(row['json'])) as Row).reverse()
   }
   settings(): Settings {
     return { ...DEFAULT_SETTINGS, ...this.#list<Partial<Settings>>('settings')[0] }
   }
-  saveSettings(s: Settings) {
-    this.#put('settings', 'main', 0, s)
+  saveSettings(settings: Settings) {
+    this.#put('settings', 'main', 0, settings)
   }
   accounts() {
     return this.#list<Account>('account')
   }
-  saveAccount(a: Account) {
-    this.#put('account', a.strategy, 0, a)
+  saveAccount(account: Account) {
+    this.#put('account', account.strategy, 0, account)
   }
   positions() {
     return this.#list<Position>('position')
   }
-  savePosition(p: Position) {
-    this.#put('position', p.id, p.openedAt, p)
+  savePosition(position: Position) {
+    this.#put('position', position.id, position.openedAt, position)
   }
   dropPosition(id: string) {
     this.#db.prepare("DELETE FROM docs WHERE kind='position' AND id=?").run(id)
@@ -58,23 +58,23 @@ export class Store {
   trades(limit?: number) {
     return this.#list<Trade>('trade', 0, limit)
   }
-  addTrade(t: Trade) {
-    this.#put('trade', t.id, t.closedAt, t)
+  addTrade(trade: Trade) {
+    this.#put('trade', trade.id, trade.closedAt, trade)
   }
   decisions(limit?: number) {
     return this.#list<Decision>('decision', 0, limit)
   }
-  saveDecision(d: Decision) {
-    this.#put('decision', d.id, d.at, d)
+  saveDecision(decision: Decision) {
+    this.#put('decision', decision.id, decision.at, decision)
   }
   equity(since = 0) {
     return this.#list<EquityPoint>('equity', since)
   }
-  addEquity(e: EquityPoint) {
-    this.#put('equity', `${e.strategy}:${e.at}`, e.at, e)
+  addEquity(point: EquityPoint) {
+    this.#put('equity', `${point.strategy}:${point.at}`, point.at, point)
   }
-  addCall(c: UsageCall) {
-    this.#put('call', `${c.provider}:${c.at}:${Math.random()}`, c.at, c)
+  addCall(call: UsageCall) {
+    this.#put('call', `${call.provider}:${call.at}:${Math.random()}`, call.at, call)
   }
   calls(since: number) {
     return this.#list<UsageCall>('call', since)
@@ -88,7 +88,7 @@ export class Store {
       this.#db
         .prepare('SELECT mint FROM bench')
         .all()
-        .map((r) => String(r['mint'])),
+        .map((row) => String(row['mint'])),
     )
   }
   /** Clears paper results so a new experiment starts clean. Settings and usage history stay. */

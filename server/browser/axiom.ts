@@ -7,13 +7,16 @@ import type { AxiomState, AxiomStats, BrowserInfo } from '../../shared/types.ts'
 
 const HOME = 'https://axiom.trade/'
 /** Asks again until there is an answer or the tries run out. */
-async function poll<T>(tries: number, ask: () => Promise<T | null>): Promise<T | null> {
+async function poll<Answer>(
+  tries: number,
+  ask: () => Promise<Answer | null>,
+): Promise<Answer | null> {
   const answer = await ask()
   if (answer !== null || tries <= 1) return answer
   await wait(500)
   return poll(tries - 1, ask)
 }
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 const isAxiom = (url: string) => {
   try {
     return /(^|\.)axiom\.trade$/.test(new URL(url).hostname)
@@ -29,18 +32,18 @@ export interface PageFacts {
 }
 
 /** Decides what the user needs to do, from what the page shows. */
-export function readState(p: PageFacts): { state: AxiomState; detail: string } {
+export function readState(facts: PageFacts): { state: AxiomState; detail: string } {
   if (
     /just a moment|performing security verification|checking your browser/i.test(
-      `${p.title}\n${p.text.slice(0, 600)}`,
+      `${facts.title}\n${facts.text.slice(0, 600)}`,
     )
   )
     return {
       state: 'waiting-for-sign-in',
       detail: 'Axiom is checking that you are human. Complete the check in the browser window.',
     }
-  const lines = p.text.split('\n').map((l) => l.trim().toLowerCase())
-  if (lines.some((l) => l === 'log in' || l === 'login' || l === 'sign up'))
+  const lines = facts.text.split('\n').map((line) => line.trim().toLowerCase())
+  if (lines.some((line) => line === 'log in' || line === 'login' || line === 'sign up'))
     return { state: 'waiting-for-sign-in', detail: 'Sign in to Axiom in the browser window.' }
   if (lines.includes('deposit'))
     return { state: 'signed-in', detail: 'Signed in. The desk is driving this window.' }
@@ -78,34 +81,36 @@ const NO_STATS: AxiomStats = {
 export const parseBundlers = (text: string) => parseShare(text, STATS.bundlersPct)
 export function parseStats(text: string): AxiomStats {
   return Object.fromEntries(
-    Object.entries(STATS).map(([k, label]) => [k, parseShare(text, label)]),
+    Object.entries(STATS).map(([stat, label]) => [stat, parseShare(text, label)]),
   ) as unknown as AxiomStats
 }
 function parseShare(text: string, label: string): number | null {
   const lines = text
     .split(/[\n\t]+/)
-    .map((l) => l.trim())
+    .map((line) => line.trim())
     .filter(Boolean)
   const inline = lines
     .map(
-      (l) =>
-        new RegExp(`^${label}\\b[^\\d%]*(\\d+(?:\\.\\d+)?)\\s*%$`, 'i').exec(l) ??
-        new RegExp(`^(\\d+(?:\\.\\d+)?)\\s*%\\s*${label}\\b`, 'i').exec(l),
+      (line) =>
+        new RegExp(`^${label}\\b[^\\d%]*(\\d+(?:\\.\\d+)?)\\s*%$`, 'i').exec(line) ??
+        new RegExp(`^(\\d+(?:\\.\\d+)?)\\s*%\\s*${label}\\b`, 'i').exec(line),
     )
     .find(Boolean)
-  const valid = (s: string | undefined) => {
-    const n = Number(s)
-    return s !== undefined && n >= 0 && n <= 100 ? n : null
+  const valid = (digits: string | undefined) => {
+    const percent = Number(digits)
+    return digits !== undefined && percent >= 0 && percent <= 100 ? percent : null
   }
   if (inline) return valid(inline[1])
-  const at = lines.findIndex((l) => new RegExp(`^${label}\\b`, 'i').test(l) && HOLDER_LABEL.test(l))
+  const at = lines.findIndex(
+    (line) => new RegExp(`^${label}\\b`, 'i').test(line) && HOLDER_LABEL.test(line),
+  )
   if (at < 0) return null
   const before = PERCENT.exec(lines[at - 1] ?? '')
   const after = PERCENT.exec(lines[at + 1] ?? '')
   if (!before || !after) return valid((before ?? after)?.[1])
-  const continues = (i: number) =>
-    i > 0 && (PERCENT.test(lines[i]!) ? HOLDER_LABEL : PERCENT).test(lines[i - 1]!)
-  const firstOf = (i: number): number => (continues(i) ? firstOf(i - 1) : i)
+  const continues = (index: number) =>
+    index > 0 && (PERCENT.test(lines[index]!) ? HOLDER_LABEL : PERCENT).test(lines[index - 1]!)
+  const firstOf = (index: number): number => (continues(index) ? firstOf(index - 1) : index)
   return valid((PERCENT.test(lines[firstOf(at)]!) ? before : after)[1])
 }
 
@@ -160,16 +165,16 @@ export class AxiomWindow {
   }
 
   /** Opens the chosen browser with a new, empty profile, so every launch needs a fresh sign-in. */
-  async open(b: BrowserInfo) {
+  async open(chosen: BrowserInfo) {
     await this.close()
-    this.browserId = b.id
-    this.#set('opening', `Opening ${b.name}.`)
+    this.browserId = chosen.id
+    this.#set('opening', `Opening ${chosen.name}.`)
     try {
       this.#profile = await mkdtemp(join(tmpdir(), 'trading-desk-'))
       this.#ownsBrowser = true
       const browser = await puppeteer.launch({
-        browser: b.engine === 'firefox' ? 'firefox' : 'chrome',
-        executablePath: b.path,
+        browser: chosen.engine === 'firefox' ? 'firefox' : 'chrome',
+        executablePath: chosen.path,
         headless: false,
         userDataDir: this.#profile,
         defaultViewport: null,
@@ -179,19 +184,19 @@ export class AxiomWindow {
       this.#adopt(browser, page)
       await page.goto(HOME, { waitUntil: 'domcontentloaded', timeout: 45_000 })
       await this.#check()
-    } catch (e) {
-      await this.#fail(e)
+    } catch (error) {
+      await this.#fail(error)
     }
   }
 
   /** Takes over a browser the user already opened with remote control switched on. */
-  async attach(b: BrowserInfo, port: number) {
+  async attach(chosen: BrowserInfo, port: number) {
     await this.close()
-    this.browserId = b.id
-    this.#set('opening', `Looking for ${b.name} on port ${port}.`)
+    this.browserId = chosen.id
+    this.#set('opening', `Looking for ${chosen.name} on port ${port}.`)
     try {
       const browser =
-        b.engine === 'firefox'
+        chosen.engine === 'firefox'
           ? await puppeteer.connect({
               browserWSEndpoint: `ws://127.0.0.1:${port}/session`,
               protocol: 'webDriverBiDi',
@@ -203,15 +208,15 @@ export class AxiomWindow {
             })
       this.#ownsBrowser = false
       const page =
-        (await browser.pages()).find((p) => isAxiom(p.url())) ?? (await browser.newPage())
+        (await browser.pages()).find((page) => isAxiom(page.url())) ?? (await browser.newPage())
       this.#adopt(browser, page)
       if (!isAxiom(page.url()))
         await page.goto(HOME, { waitUntil: 'domcontentloaded', timeout: 45_000 })
       await this.#check()
-    } catch (e) {
+    } catch (error) {
       await this.#fail(
         new Error(
-          `Could not take over ${b.name}. Close it fully, open it again with the command shown, then try once more. (${(e as Error).message})`,
+          `Could not take over ${chosen.name}. Close it fully, open it again with the command shown, then try once more. (${(error as Error).message})`,
         ),
       )
     }
@@ -226,8 +231,8 @@ export class AxiomWindow {
     })
     this.#timer = setInterval(() => void this.#check(), 2000)
   }
-  async #fail(e: unknown) {
-    const msg = (e as Error).message
+  async #fail(cause: unknown) {
+    const msg = (cause as Error).message
     await this.close()
     this.#set('error', msg)
   }
@@ -246,18 +251,18 @@ export class AxiomWindow {
     if (!this.#page) return
     // Sign-in may open a new tab or window; follow the newest Axiom tab if ours was closed.
     if (this.#page.isClosed()) {
-      const next = (await this.#browser?.pages())?.findLast((p) => isAxiom(p.url()))
+      const next = (await this.#browser?.pages())?.findLast((page) => isAxiom(page.url()))
       if (!next) return void this.close('The Axiom tab was closed.')
       this.#page = next
     }
-    const f = await this.#facts()
-    if (!f) return
-    if (!isAxiom(f.url))
+    const facts = await this.#facts()
+    if (!facts) return
+    if (!isAxiom(facts.url))
       return this.#set('waiting-for-sign-in', 'Finish signing in, then return to Axiom.')
-    const r = readState(f)
-    if (this.#confirmed && r.state !== 'signed-in' && !/human/.test(r.detail))
+    const reading = readState(facts)
+    if (this.#confirmed && reading.state !== 'signed-in' && !/human/.test(reading.detail))
       return this.#set('signed-in', 'You confirmed the sign-in. The desk is driving this window.')
-    this.#set(r.state, r.detail)
+    this.#set(reading.state, reading.detail)
   }
   /** For when Axiom changes its page and the sign-in is not recognised automatically. */
   confirmSignedIn() {
@@ -289,16 +294,16 @@ export class AxiomWindow {
           timeout: 12_000,
         })
       const read = async () => {
-        const f = await this.#facts()
-        return f?.url.includes(pairAddress) ? parseStats(f.text) : null
+        const facts = await this.#facts()
+        return facts?.url.includes(pairAddress) ? parseStats(facts.text) : null
       }
       const full = await poll(12, async () => {
-        const s = await read()
-        return this.#userHasControl() || s?.bundlersPct != null ? (s ?? NO_STATS) : null
+        const stats = await read()
+        return this.#userHasControl() || stats?.bundlersPct != null ? (stats ?? NO_STATS) : null
       })
       if (this.#userHasControl()) return { axiom: null }
       const stats = full ?? (await read())
-      return { axiom: stats && Object.values(stats).some((v) => v !== null) ? stats : null }
+      return { axiom: stats && Object.values(stats).some((share) => share !== null) ? stats : null }
     } catch {
       /* a slow page is a missing number, not a crash */
     }
@@ -319,12 +324,14 @@ export class AxiomWindow {
         const found = await poll(12, async () => {
           const links = await page.evaluate(() =>
             [...document.querySelectorAll('a[href*="/meme/"]')].map(
-              (a) => a.getAttribute('href') ?? '',
+              (element) => element.getAttribute('href') ?? '',
             ),
           )
           const pools = [
             ...new Set(
-              links.flatMap((h) => /\/meme\/([1-9A-HJ-NP-Za-km-z]{32,44})/.exec(h)?.[1] ?? []),
+              links.flatMap(
+                (link) => /\/meme\/([1-9A-HJ-NP-Za-km-z]{32,44})/.exec(link)?.[1] ?? [],
+              ),
             ),
           ]
           return pools.length || this.#userHasControl() ? pools : null
@@ -357,16 +364,16 @@ export class AxiomWindow {
   }
 
   /** x and y are fractions of the picture, 0 to 1. */
-  async input(i: UserInput) {
+  async input(action: UserInput) {
     const page = this.#page
     if (!page || this.control !== 'user') throw new Error('Take over first.')
-    if (i.type === 'text') return page.keyboard.type(i.text)
-    if (i.type === 'key') return page.keyboard.press(i.key)
+    if (action.type === 'text') return page.keyboard.type(action.text)
+    if (action.type === 'key') return page.keyboard.press(action.key)
     const size = await page.evaluate(() => ({ w: innerWidth, h: innerHeight }))
-    const [x, y] = [i.x * size.w, i.y * size.h]
-    if (i.type === 'click') return page.mouse.click(x, y)
+    const [x, y] = [action.x * size.w, action.y * size.h]
+    if (action.type === 'click') return page.mouse.click(x, y)
     await page.mouse.move(x, y)
-    await page.mouse.wheel({ deltaY: i.dy })
+    await page.mouse.wheel({ deltaY: action.dy })
   }
   #userHasControl() {
     return this.control === 'user'
@@ -393,8 +400,8 @@ export class AxiomWindow {
 }
 
 /** The command that opens a browser so the desk can take it over later. */
-export function attachCommand(b: BrowserInfo, port: number): string {
-  return b.engine === 'firefox'
-    ? `"${b.path}" --remote-debugging-port ${port} https://axiom.trade/`
-    : `"${b.path}" --remote-debugging-port=${port} --user-data-dir="%TEMP%\\trading-desk-${b.id}" https://axiom.trade/`
+export function attachCommand(browser: BrowserInfo, port: number): string {
+  return browser.engine === 'firefox'
+    ? `"${browser.path}" --remote-debugging-port ${port} https://axiom.trade/`
+    : `"${browser.path}" --remote-debugging-port=${port} --user-data-dir="%TEMP%\\trading-desk-${browser.id}" https://axiom.trade/`
 }

@@ -28,8 +28,8 @@ export function Coins({ desk }: { desk: DeskSnapshot }) {
     <Panel title="Coins" side={`${desk.scannedTotal.toLocaleString()} checked`}>
       <form
         className="px-4 pb-3"
-        onSubmit={(e) => {
-          e.preventDefault()
+        onSubmit={(event) => {
+          event.preventDefault()
           void study(address.trim()).then((ok) => ok && setAddress(''))
         }}
       >
@@ -47,7 +47,7 @@ export function Coins({ desk }: { desk: DeskSnapshot }) {
               <input
                 id="study-address"
                 value={address}
-                onChange={(e) => setAddress(e.target.value)}
+                onChange={(event) => setAddress(event.target.value)}
                 autoComplete="off"
                 spellCheck={false}
                 className="min-h-9 w-full min-w-0 rounded-md border border-line bg-well px-2 text-base"
@@ -69,43 +69,45 @@ export function Coins({ desk }: { desk: DeskSnapshot }) {
           </Empty>
         )}
         <ul>
-          {desk.candidates.map(({ candidate: c, score, signals }) => (
-            <li key={c.mint} className="border-t border-line">
+          {desk.candidates.map(({ candidate: coin, score, signals }) => (
+            <li key={coin.mint} className="border-t border-line">
               <details className="group">
                 <summary className="grid cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto_auto] items-baseline gap-x-3 px-4 py-2 hover:bg-well">
-                  <b className="truncate">{c.symbol}</b>
-                  <span className={tone(c.m5.priceChangePct ?? 0)}>{pct(c.m5.priceChangePct)}</span>
+                  <b className="truncate">{coin.symbol}</b>
+                  <span className={tone(coin.m5.priceChangePct ?? 0)}>
+                    {pct(coin.m5.priceChangePct)}
+                  </span>
                   <span className="w-8 text-right text-lg leading-none font-semibold">
                     {Math.round(score.total)}
                   </span>
                   <span className="col-span-3 truncate text-[13px] text-soft">
-                    {big(c.mcapUsd)} cap, bundlers {share(c.bundlerPct)}
-                    {signals.some((s) => s.enter) &&
+                    {big(coin.mcapUsd)} cap, bundlers {share(coin.bundlerPct)}
+                    {signals.some((signal) => signal.enter) &&
                       `, ${signals
-                        .filter((s) => s.enter)
-                        .map((s) => STRATEGY[s.strategy])
+                        .filter((signal) => signal.enter)
+                        .map((signal) => STRATEGY[signal.strategy])
                         .join(' + ')}`}
                   </span>
                 </summary>
                 <div className="px-4 pb-3 text-[13px]">
-                  {score.parts.map((p) => (
-                    <div key={p.key} className="mt-1.5">
+                  {score.parts.map((part) => (
+                    <div key={part.key} className="mt-1.5">
                       <div className="flex justify-between">
-                        <span>{p.label}</span>
+                        <span>{part.label}</span>
                         <span className="text-soft">
-                          {p.points.toFixed(1)} of {p.max}
+                          {part.points.toFixed(1)} of {part.max}
                         </span>
                       </div>
                       <div className="h-1 bg-well">
                         <div
                           className="h-full bg-ink"
-                          style={{ width: `${(p.points / p.max) * 100}%` }}
+                          style={{ width: `${(part.points / part.max) * 100}%` }}
                         />
                       </div>
-                      <p className="text-soft">{p.detail}</p>
+                      <p className="text-soft">{part.detail}</p>
                     </div>
                   ))}
-                  <Button className="mt-3" onClick={() => void study(c.mint)}>
+                  <Button className="mt-3" onClick={() => void study(coin.mint)}>
                     Study only this coin
                   </Button>
                 </div>
@@ -119,10 +121,13 @@ export function Coins({ desk }: { desk: DeskSnapshot }) {
               Turned down ({desk.rejections.length} most recent)
             </summary>
             <ul className="mt-1">
-              {desk.rejections.slice(0, 60).map((r) => (
-                <li key={`${r.mint}${r.at}${r.check}`} className="flex gap-2 py-0.5">
-                  <b className="w-20 shrink-0 truncate">{r.symbol}</b>
-                  <span className="min-w-0 text-soft">{r.detail}</span>
+              {desk.rejections.slice(0, 60).map((rejection) => (
+                <li
+                  key={`${rejection.mint}${rejection.at}${rejection.check}`}
+                  className="flex gap-2 py-0.5"
+                >
+                  <b className="w-20 shrink-0 truncate">{rejection.symbol}</b>
+                  <span className="min-w-0 text-soft">{rejection.detail}</span>
                 </li>
               ))}
             </ul>
@@ -135,26 +140,32 @@ export function Coins({ desk }: { desk: DeskSnapshot }) {
 
 /** What each model thought of the latest coin, side by side. */
 export function Judges({ desk }: { desk: DeskSnapshot }) {
-  const d = desk.decisions[0]
+  const latest = desk.decisions[0]
   return (
-    <Panel title="What the agents think" side={d ? time(d.at) : undefined}>
-      {d ? <Verdict d={d} /> : <Empty>Their first judgment appears here.</Empty>}
+    <Panel title="What the agents think" side={latest ? time(latest.at) : undefined}>
+      {latest ? <Verdict decision={latest} /> : <Empty>Their first judgment appears here.</Empty>}
       {desk.decisions.length > 1 && (
         <ul className="min-h-0 flex-1 overflow-y-auto border-t border-line text-[13px]">
-          {desk.decisions.slice(1).map((x) => (
-            <li key={x.id} className="flex items-baseline gap-2 px-4 py-1.5">
-              <b className="w-20 shrink-0 truncate">{x.symbol}</b>
+          {desk.decisions.slice(1).map((decision) => (
+            <li key={decision.id} className="flex items-baseline gap-2 px-4 py-1.5">
+              <b className="w-20 shrink-0 truncate">{decision.symbol}</b>
               <span className="min-w-0 flex-1 text-soft">
-                {x.action === 'buy' ? 'Bought' : x.reason}
+                {decision.action === 'buy' ? 'Bought' : decision.reason}
               </span>
               <span
-                className={x.outcome === null ? 'text-soft' : x.outcome ? 'text-up' : 'text-down'}
+                className={
+                  decision.outcome === null
+                    ? 'text-soft'
+                    : decision.outcome
+                      ? 'text-up'
+                      : 'text-down'
+                }
               >
-                {x.outcome === null
-                  ? x.resolvedAt
+                {decision.outcome === null
+                  ? decision.resolvedAt
                     ? 'flat'
                     : 'open'
-                  : x.outcome
+                  : decision.outcome
                     ? 'rose 10%'
                     : 'fell 10%'}
               </span>
@@ -166,37 +177,39 @@ export function Judges({ desk }: { desk: DeskSnapshot }) {
   )
 }
 
-function Verdict({ d }: { d: Decision }) {
+function Verdict({ decision }: { decision: Decision }) {
   return (
     <div className="px-4 pb-3">
       <p className="text-lg leading-snug font-semibold">
-        {d.symbol}:{' '}
-        {d.action === 'buy'
-          ? `bought (${d.strategies.map((s) => STRATEGY[s]).join(', ')})`
+        {decision.symbol}:{' '}
+        {decision.action === 'buy'
+          ? `bought (${decision.strategies.map((strategy) => STRATEGY[strategy]).join(', ')})`
           : 'skipped'}
       </p>
-      <p className="text-soft">{d.reason}</p>
+      <p className="text-soft">{decision.reason}</p>
       <div className="mt-3 grid gap-4 sm:grid-cols-2">
-        {(['claude', 'grok'] as const).map((p) => {
-          const mine = d.answers.filter((a) => a.provider === p)
-          const failed = d.failures.find((f) => f.provider === p)
+        {(['claude', 'grok'] as const).map((provider) => {
+          const mine = decision.answers.filter((answer) => answer.provider === provider)
+          const failed = decision.failures.find((failure) => failure.provider === provider)
           return (
-            <div key={p} className="min-w-0">
-              <h3 className={`font-semibold ${p === 'claude' ? 'text-claude' : 'text-grok'}`}>
-                {MODEL[p]}
+            <div key={provider} className="min-w-0">
+              <h3
+                className={`font-semibold ${provider === 'claude' ? 'text-claude' : 'text-grok'}`}
+              >
+                {MODEL[provider]}
               </h3>
-              {mine.map((a) => (
-                <div key={a.seat} className="mt-1">
+              {mine.map((answer) => (
+                <div key={answer.seat} className="mt-1">
                   <p>
-                    <b className="text-2xl leading-none">{Math.round(a.pUpFirst * 100)}%</b>{' '}
+                    <b className="text-2xl leading-none">{Math.round(answer.pUpFirst * 100)}%</b>{' '}
                     <span className="text-[13px] text-soft">to gain 10% first</span>
                   </p>
-                  <p className="mt-1 text-[13px]">{a.note}</p>
+                  <p className="mt-1 text-[13px]">{answer.note}</p>
                   <p className="mt-0.5 text-[13px] text-soft">
-                    {a.bestStrategy === 'none'
+                    {answer.bestStrategy === 'none'
                       ? 'Would not trade it'
-                      : `Suits ${STRATEGY[a.bestStrategy]}`}
-                    . {a.seat}, {(a.latencyMs / 1000).toFixed(1)}s
+                      : `Suits ${STRATEGY[answer.bestStrategy]}`}
+                    . {answer.seat}, {(answer.latencyMs / 1000).toFixed(1)}s
                   </p>
                 </div>
               ))}
@@ -211,18 +224,19 @@ function Verdict({ d }: { d: Decision }) {
   )
 }
 
-function OpenPosition({ p, desk }: { p: Position; desk: DeskSnapshot }) {
+function OpenPosition({ position, desk }: { position: Position; desk: DeskSnapshot }) {
   const { run, busy } = useAction()
-  const plan = desk.strategies.find((s) => s.id === p.strategy)?.exit
-  const move = (p.lastPrice / p.entryPrice - 1) * 100
+  const plan = desk.strategies.find((strategy) => strategy.id === position.strategy)?.exit
+  const move = (position.lastPrice / position.entryPrice - 1) * 100
   const stop = Math.min(plan?.stopPct ?? 10, desk.settings.hardStopPct)
-  const target = plan?.takeProfits[p.takeProfitsHit]?.atPct ?? plan?.takeProfits.at(-1)?.atPct ?? 50
+  const target =
+    plan?.takeProfits[position.takeProfitsHit]?.atPct ?? plan?.takeProfits.at(-1)?.atPct ?? 50
   const at = Math.max(0, Math.min(100, ((move + stop) / (target + stop)) * 100))
   return (
     <li className="border-t border-line px-4 py-3">
       <div className="flex items-baseline justify-between gap-3">
         <span className="min-w-0 truncate">
-          <b>{p.symbol}</b> <span className="text-soft">{STRATEGY[p.strategy]}</span>
+          <b>{position.symbol}</b> <span className="text-soft">{STRATEGY[position.strategy]}</span>
         </span>
         <b className={`text-lg leading-none ${tone(move)}`}>{pct(move)}</b>
       </div>
@@ -239,14 +253,14 @@ function OpenPosition({ p, desk }: { p: Position; desk: DeskSnapshot }) {
       <div className="mt-1 flex justify-between text-[13px] text-soft">
         <span>stop −{stop}%</span>
         <span>
-          {usd(p.costUsd)} in at {price(p.entryPrice)}
+          {usd(position.costUsd)} in at {price(position.entryPrice)}
         </span>
         <span>sell at +{target}%</span>
       </div>
       <Button
         className="mt-2"
         disabled={busy}
-        onClick={() => void run(() => post('desk/close', { id: p.id }))}
+        onClick={() => void run(() => post('desk/close', { id: position.id }))}
       >
         Sell now
       </Button>
@@ -260,24 +274,24 @@ export function Trades({ desk }: { desk: DeskSnapshot }) {
       <div className="min-h-0 flex-1 overflow-y-auto">
         {!desk.positions.length && !desk.trades.length && <Empty>No trades yet.</Empty>}
         <ul>
-          {desk.positions.map((p) => (
-            <OpenPosition key={p.id} p={p} desk={desk} />
+          {desk.positions.map((position) => (
+            <OpenPosition key={position.id} position={position} desk={desk} />
           ))}
         </ul>
         <ul className="text-[13px]">
-          {desk.trades.map((t) => (
+          {desk.trades.map((trade) => (
             <li
-              key={t.id}
+              key={trade.id}
               className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 border-t border-line px-4 py-1.5"
             >
               <span className="truncate">
-                <b>{t.symbol}</b>{' '}
+                <b>{trade.symbol}</b>{' '}
                 <span className="text-soft">
-                  {STRATEGY[t.strategy]}, {EXIT[t.exitReason]}
+                  {STRATEGY[trade.strategy]}, {EXIT[trade.exitReason]}
                 </span>
               </span>
-              <span className={tone(t.pnlUsd)}>
-                {signed(t.pnlUsd)} ({pct(t.pnlPct)})
+              <span className={tone(trade.pnlUsd)}>
+                {signed(trade.pnlUsd)} ({pct(trade.pnlPct)})
               </span>
             </li>
           ))}
@@ -306,14 +320,14 @@ export function Feed({ desk }: { desk: DeskSnapshot }) {
     <Panel title="Activity">
       {desk.feed.length === 0 && <Empty>Everything the agents do is logged here.</Empty>}
       <ol className="min-h-0 flex-1 overflow-y-auto pb-2 text-[13px]" aria-live="off">
-        {desk.feed.map((f) => (
+        {desk.feed.map((event) => (
           <li
-            key={f.id}
+            key={event.id}
             className="grid grid-cols-[4.75rem_3.75rem_minmax(0,1fr)] gap-x-2 px-4 py-1"
           >
-            <time className="text-soft">{time(f.at)}</time>
-            <b className={WHO_TONE[f.who] ?? ''}>{WHO[f.who]}</b>
-            <span className={LEVEL[f.level]}>{f.text}</span>
+            <time className="text-soft">{time(event.at)}</time>
+            <b className={WHO_TONE[event.who] ?? ''}>{WHO[event.who]}</b>
+            <span className={LEVEL[event.level]}>{event.text}</span>
           </li>
         ))}
       </ol>

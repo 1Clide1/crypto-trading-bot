@@ -70,12 +70,21 @@ const settingsSchema: z.ZodType<Settings> = z
     feePct: num(0, 10),
     fixedFeeUsd: num(0, 20),
   })
-  .refine((s) => s.usageWarnPct < s.usageStopPct, 'The warning level must be below the stop level.')
-  .refine((s) => s.minMcapUsd < s.maxMcapUsd, 'Minimum market cap must be below the maximum.')
+  .refine(
+    (settings) => settings.usageWarnPct < settings.usageStopPct,
+    'The warning level must be below the stop level.',
+  )
+  .refine(
+    (settings) => settings.minMcapUsd < settings.maxMcapUsd,
+    'Minimum market cap must be below the maximum.',
+  )
 
 const snapshot = () => ({
   ...desk.snapshot(),
-  browsers: browsers.map((b) => ({ ...b, attachCommand: attachCommand(b, ATTACH_PORT) })),
+  browsers: browsers.map((browser) => ({
+    ...browser,
+    attachCommand: attachCommand(browser, ATTACH_PORT),
+  })),
   attachPort: ATTACH_PORT,
 })
 const at = z.number().min(0).max(1)
@@ -99,41 +108,41 @@ const inputSchema = z.discriminatedUnion('type', [
 ])
 type Body = Record<string, unknown>
 function choose(body: Body) {
-  const b = browsers.find((x) => x.id === body['browserId'])
-  if (!b) throw new Error('Choose a browser first.')
-  desk.updateSettings({ ...desk.settings, browserId: b.id })
-  return b
+  const browser = browsers.find((browser) => browser.id === body['browserId'])
+  if (!browser) throw new Error('Choose a browser first.')
+  desk.updateSettings({ ...desk.settings, browserId: browser.id })
+  return browser
 }
 
 const actions: Record<string, (body: Body) => unknown> = {
-  'axiom/open': (b) => {
-    void axiom.open(choose(b))
+  'axiom/open': (body) => {
+    void axiom.open(choose(body))
   },
-  'axiom/attach': (b) => {
-    void axiom.attach(choose(b), ATTACH_PORT)
+  'axiom/attach': (body) => {
+    void axiom.attach(choose(body), ATTACH_PORT)
   },
   'axiom/confirm': () => axiom.confirmSignedIn(),
   'axiom/close': () => axiom.close(),
-  'view/input': (b) => axiom.input(inputSchema.parse(b)),
+  'view/input': (body) => axiom.input(inputSchema.parse(body)),
   'view/focus': () => axiom.focusWindow(),
   'desk/take-over': () => desk.takeOver(),
   'desk/hand-back': () => desk.handBack(),
-  'desk/study': (b) =>
+  'desk/study': (body) =>
     desk.setStudy(
-      b['mint'] === null
+      body['mint'] === null
         ? null
         : z
             .string()
             .regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/, 'That is not a Solana token address.')
-            .parse(b['mint']),
+            .parse(body['mint']),
     ),
-  'desk/start': (b) => desk.start(b['practice'] === true),
+  'desk/start': (body) => desk.start(body['practice'] === true),
   'desk/stop': () => desk.stop(),
   'desk/kill': () => desk.kill(),
-  'desk/close': (b) => desk.closeOne(String(b['id'])),
+  'desk/close': (body) => desk.closeOne(String(body['id'])),
   'desk/reset': () => desk.resetPaper(),
-  settings: (b) =>
-    desk.updateSettings(settingsSchema.parse({ ...DEFAULT_SETTINGS, ...desk.settings, ...b })),
+  settings: (body) =>
+    desk.updateSettings(settingsSchema.parse({ ...DEFAULT_SETTINGS, ...desk.settings, ...body })),
   'models/refresh': () => judges.refreshSignIns(),
   'models/grok-sign-in': async () => {
     await grokSignIn()
@@ -146,7 +155,7 @@ setInterval(() => {
   if (!screen.stale || !clients.size) return
   screen.stale = false
   const data = `data: ${JSON.stringify(snapshot())}\n\n`
-  for (const c of clients) c.write(data)
+  for (const client of clients) client.write(data)
 }, 500)
 
 const TYPES: Record<string, string> = {
@@ -156,10 +165,10 @@ const TYPES: Record<string, string> = {
   '.svg': 'image/svg+xml',
   '.woff2': 'font/woff2',
 }
-function json(res: ServerResponse, code: number, v: unknown) {
+function json(res: ServerResponse, code: number, content: unknown) {
   res
     .writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' })
-    .end(JSON.stringify(v))
+    .end(JSON.stringify(content))
 }
 async function readBody(req: IncomingMessage): Promise<Body> {
   if (Number(req.headers['content-length'] ?? Infinity) > 100_000)
@@ -183,10 +192,10 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     const file = normalize(join(root, url.pathname === '/' ? 'index.html' : url.pathname))
     if (!file.startsWith(root + sep)) return void res.writeHead(403).end()
     return void readFile(file).then(
-      (d) =>
+      (content) =>
         res
           .writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' })
-          .end(d),
+          .end(content),
       () => res.writeHead(404).end(),
     )
   }
@@ -201,9 +210,12 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       return void req.on('close', () => clients.delete(res))
     }
     if (req.method === 'GET' && name === 'view') {
-      const f = await axiom.frame()
-      res.writeHead(f ? 200 : 204, { 'content-type': 'image/jpeg', 'cache-control': 'no-store' })
-      return void res.end(f)
+      const frame = await axiom.frame()
+      res.writeHead(frame ? 200 : 204, {
+        'content-type': 'image/jpeg',
+        'cache-control': 'no-store',
+      })
+      return void res.end(frame)
     }
     if (req.method === 'GET' && name === 'analytics') return json(res, 200, desk.analytics())
     if (req.method === 'GET' && name === 'backtest')
@@ -221,21 +233,23 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     await act(await readBody(req))
     changed()
     json(res, 200, { ok: true })
-  } catch (e) {
+  } catch (error) {
     json(res, 400, {
       error:
-        e instanceof z.ZodError
-          ? e.issues.map((i) => [i.path.join('.'), i.message].filter(Boolean).join(': ')).join('; ')
-          : (e as Error).message,
+        error instanceof z.ZodError
+          ? error.issues
+              .map((issue) => [issue.path.join('.'), issue.message].filter(Boolean).join(': '))
+              .join('; ')
+          : (error as Error).message,
     })
   }
 }
 const server = createServer((req, res) => void handle(req, res))
-server.on('error', (e: NodeJS.ErrnoException) => {
+server.on('error', (error: NodeJS.ErrnoException) => {
   console.error(
-    e.code === 'EADDRINUSE'
+    error.code === 'EADDRINUSE'
       ? `Port ${PORT} is busy. The desk may already be running at http://localhost:${PORT}`
-      : e,
+      : error,
   )
   process.exit(1)
 })
@@ -254,5 +268,5 @@ async function shutdown() {
   store.close()
   process.exit(0)
 }
-for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK'] as const)
-  process.on(s, () => void shutdown())
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK'] as const)
+  process.on(signal, () => void shutdown())

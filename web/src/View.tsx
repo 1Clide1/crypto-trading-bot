@@ -19,7 +19,7 @@ function Connect({ desk }: { desk: DeskSnapshot }) {
   const [id, setId] = useState(desk.settings.browserId ?? desk.browsers[0]?.id ?? '')
   const [copied, setCopied] = useState(false)
   const { error, busy, run } = useAction()
-  const chosen = desk.browsers.find((b) => b.id === id)
+  const chosen = desk.browsers.find((browser) => browser.id === id)
   if (!desk.browsers.length)
     return <p className="p-6">No supported browser was found. Install Chrome, Edge or Floorp.</p>
   return (
@@ -32,19 +32,19 @@ function Connect({ desk }: { desk: DeskSnapshot }) {
       <fieldset className="mt-5">
         <legend className="mb-2 font-medium">Browser</legend>
         <div className="flex flex-wrap gap-2">
-          {desk.browsers.map((b) => (
+          {desk.browsers.map((browser) => (
             <label
-              key={b.id}
+              key={browser.id}
               className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md border border-line bg-panel px-4 has-checked:border-ink has-checked:font-semibold has-focus-visible:outline-2"
             >
               <input
                 type="radio"
                 name="browser"
                 className="accent-ink"
-                checked={b.id === id}
-                onChange={() => setId(b.id)}
+                checked={browser.id === id}
+                onChange={() => setId(browser.id)}
               />
-              {b.name}
+              {browser.name}
             </label>
           ))}
         </div>
@@ -107,7 +107,8 @@ function Live({ desk }: { desk: DeskSnapshot }) {
       const next = document.hidden
         ? null
         : await fetch('/api/view', { signal: alive.signal }).then(
-            async (r) => (r.status === 200 ? URL.createObjectURL(await r.blob()) : null),
+            async (response) =>
+              response.status === 200 ? URL.createObjectURL(await response.blob()) : null,
             () => null,
           )
       if (next) setSrc(next)
@@ -120,16 +121,19 @@ function Live({ desk }: { desk: DeskSnapshot }) {
   }, [mine])
 
   const send = (input: unknown) => void run(() => post('view/input', input))
-  const spot = (e: MouseEvent<HTMLDivElement>) => {
-    const r = e.currentTarget.getBoundingClientRect()
-    return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height }
+  const spot = (event: MouseEvent<HTMLDivElement>) => {
+    const bounds = event.currentTarget.getBoundingClientRect()
+    return {
+      x: (event.clientX - bounds.left) / bounds.width,
+      y: (event.clientY - bounds.top) / bounds.height,
+    }
   }
-  const onKey = (e: KeyboardEvent) => {
-    if (!mine || e.ctrlKey || e.metaKey || e.altKey) return
-    if (KEYS.has(e.key)) send({ type: 'key', key: e.key })
-    else if (e.key.length === 1) send({ type: 'text', text: e.key })
+  const onKey = (event: KeyboardEvent) => {
+    if (!mine || event.ctrlKey || event.metaKey || event.altKey) return
+    if (KEYS.has(event.key)) send({ type: 'key', key: event.key })
+    else if (event.key.length === 1) send({ type: 'text', text: event.key })
     else return
-    e.preventDefault()
+    event.preventDefault()
   }
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -138,14 +142,18 @@ function Live({ desk }: { desk: DeskSnapshot }) {
         role={mine ? 'application' : 'img'}
         aria-label={mine ? 'Axiom, under your control' : 'Live view of Axiom'}
         tabIndex={mine ? 0 : undefined}
-        onClick={(e) => {
+        onClick={(event) => {
           if (!mine) return
           box.current?.focus()
-          send({ type: 'click', ...spot(e) })
+          send({ type: 'click', ...spot(event) })
         }}
-        onWheel={(e: WheelEvent<HTMLDivElement>) => {
+        onWheel={(event: WheelEvent<HTMLDivElement>) => {
           if (mine)
-            send({ type: 'wheel', ...spot(e), dy: Math.max(-2000, Math.min(2000, e.deltaY)) })
+            send({
+              type: 'wheel',
+              ...spot(event),
+              dy: Math.max(-2000, Math.min(2000, event.deltaY)),
+            })
         }}
         onKeyDown={onKey}
         className={`relative m-auto w-full ${mine ? 'cursor-crosshair ring-4 ring-warn' : ''}`}

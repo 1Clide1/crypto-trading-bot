@@ -12,12 +12,12 @@ export async function grokSignedIn(): Promise<{ ok: boolean; error: string | nul
   if (process.env['CURSOR_API_KEY']) return { ok: true, error: null }
   try {
     const { Cursor } = await sdk()
-    const s = await Cursor.auth.status()
-    return s.status === 'logged-in'
+    const signIn = await Cursor.auth.status()
+    return signIn.status === 'logged-in'
       ? { ok: true, error: null }
       : { ok: false, error: 'Not connected yet.' }
-  } catch (e) {
-    return { ok: false, error: (e as Error).message }
+  } catch (error) {
+    return { ok: false, error: (error as Error).message }
   }
 }
 
@@ -32,12 +32,12 @@ const fastest = new Map<string, Promise<{ id: string; value: string }[]>>()
 function fastParams(model: string) {
   const hit = fastest.get(model)
   if (hit) return hit
-  const p = sdk()
+  const parameters = sdk()
     .then(async ({ Cursor }) => {
-      const m = (await Cursor.models.list()).find((x) => x.id === model)
-      return (m?.parameters ?? []).flatMap((q) =>
-        /effort/i.test(q.id) && q.values.some((v) => v.value === 'low')
-          ? [{ id: q.id, value: 'low' }]
+      const catalogEntry = (await Cursor.models.list()).find((listed) => listed.id === model)
+      return (catalogEntry?.parameters ?? []).flatMap((parameter) =>
+        /effort/i.test(parameter.id) && parameter.values.some((option) => option.value === 'low')
+          ? [{ id: parameter.id, value: 'low' }]
           : [],
       )
     })
@@ -45,41 +45,41 @@ function fastParams(model: string) {
       fastest.delete(model)
       return []
     })
-  fastest.set(model, p)
-  return p
+  fastest.set(model, parameters)
+  return parameters
 }
 
-export async function askGrok(a: Ask, usage: UsageTracker): Promise<Reply> {
+export async function askGrok(request: Ask, usage: UsageTracker): Promise<Reply> {
   const { Agent, RateLimitError } = await sdk()
   const cwd = join(tmpdir(), 'trading-desk-grok')
   await mkdir(cwd, { recursive: true })
   const agent = await Agent.create({
-    model: { id: a.model, params: await fastParams(a.model) },
+    model: { id: request.model, params: await fastParams(request.model) },
     tools: [],
-    systemPrompt: a.system,
+    systemPrompt: request.system,
     local: { cwd },
   })
   const timeout = new AbortController()
   try {
-    const run = await agent.send(a.prompt, { outputSchema: ANSWER_SCHEMA })
+    const run = await agent.send(request.prompt, { outputSchema: ANSWER_SCHEMA })
     const late = new Promise<never>((_, no) => {
       const timer = setTimeout(() => {
         void run.cancel().catch(() => {})
-        no(new Error(`no answer within ${a.timeoutMs / 1000}s`))
-      }, a.timeoutMs)
+        no(new Error(`no answer within ${request.timeoutMs / 1000}s`))
+      }, request.timeoutMs)
       timeout.signal.addEventListener('abort', () => clearTimeout(timer))
     })
-    const r = await Promise.race([run.wait(), late])
-    if (r.structuredOutput === undefined)
-      throw new Error(r.error?.message ?? `run ended as ${r.status} without an answer`)
+    const result = await Promise.race([run.wait(), late])
+    if (result.structuredOutput === undefined)
+      throw new Error(result.error?.message ?? `run ended as ${result.status} without an answer`)
     return {
-      value: r.structuredOutput,
-      model: r.model?.id ?? a.model,
-      tokens: r.usage?.totalTokens ?? 0,
+      value: result.structuredOutput,
+      model: result.model?.id ?? request.model,
+      tokens: result.usage?.totalTokens ?? 0,
     }
-  } catch (e) {
-    if (e instanceof RateLimitError) {
-      const reset = e.rateLimit?.reset
+  } catch (error) {
+    if (error instanceof RateLimitError) {
+      const reset = error.rateLimit?.reset
       usage.reportBlocked(
         'grok',
         reset ? reset * 1000 : Date.now() + 30 * 60_000,
@@ -88,7 +88,7 @@ export async function askGrok(a: Ask, usage: UsageTracker): Promise<Reply> {
           : 'usage limit reached; Cursor gave no reset time, trying again in 30 minutes',
       )
     }
-    throw e
+    throw error
   } finally {
     timeout.abort()
     await agent[Symbol.asyncDispose]()
