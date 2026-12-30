@@ -1,0 +1,29 @@
+import { asRecord, str } from '../engine/http.ts'
+
+const RPC = 'https://api.mainnet-beta.solana.com'
+export const TOKEN_PROGRAMS = [
+  'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA',
+  'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb',
+]
+const BUSY = 429
+
+/** Reads from Solana. Nothing sent here is ever signed. */
+export async function rpc(method: string, params: unknown[], tries = 3): Promise<unknown> {
+  const response = await fetch(RPC, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+    signal: AbortSignal.timeout(10_000),
+  })
+  if (response.status === BUSY && tries > 1) {
+    const waitSeconds = Number(response.headers.get('retry-after') ?? 2)
+    await new Promise((resolve) => setTimeout(resolve, Math.min(waitSeconds, 12) * 1000))
+    return rpc(method, params, tries - 1)
+  }
+  const reply = asRecord(await response.json().catch(() => null))
+  if (!reply || reply['error']) {
+    const reason = str(asRecord(reply?.['error'])?.['message']) ?? `code ${response.status}`
+    throw new Error(`Could not read the wallet from Solana (${reason}).`)
+  }
+  return asRecord(reply['result'])?.['value']
+}

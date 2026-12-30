@@ -30,6 +30,7 @@ import type { Judges } from './agents/judges.ts'
 import type { AxiomWindow } from './browser/axiom.ts'
 import { TERMINAL_TABS } from './terminal.ts'
 import type { Terminal } from './terminal.ts'
+import type { LiveBroker } from './live/broker.ts'
 
 const MIN = 60_000
 const REVIEW_EVERY = 15 * MIN
@@ -44,6 +45,10 @@ const emptyReview = (): SearchReview => ({
 /** How long a scan lets an agent finish what it is doing in the window. */
 const PILOT_PATIENCE_MS = 15_000
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+/** Sending a swap costs well under a cent; this rounds up. */
+const NETWORK_FEE_USD = 0.005
+/** Solana keeps about this much for every new coin a wallet holds. */
+const COIN_DEPOSIT_USD = 0.125
 const FRESH_PRICE_MS = 10_000
 const OUTCOME_WINDOW = 60 * MIN
 const money = (amount: number) => `${amount < 0 ? '-' : '+'}$${Math.abs(amount).toFixed(2)}`
@@ -87,6 +92,10 @@ export interface DeskDeps {
     byMint(mints: string[], signal?: AbortSignal): Promise<Candidate[]>
     byPool(pools: string[], signal?: AbortSignal): Promise<Candidate[]>
   }
+  /** Repeats trades with real money when the user has turned that on. */
+  live?: Pick<LiveBroker, 'paperBought' | 'paperSold'>
+  /** What a round trip in this coin costs right now, in percent. null = could not be priced. */
+  costPct?: (mint: string, usd: number) => Promise<number | null>
   now?: () => number
   onChange?: () => void
 }
@@ -116,6 +125,7 @@ export class Desk {
   accounts: Account[]
   /** Coins that were ever bought. They are never bought again, whatever the result. */
   #bought: Set<string>
+  #quoted = new Map<string, number>()
   #deps: DeskDeps
   #now: () => number
   #mode: DeskMode = 'idle'
@@ -687,7 +697,12 @@ export class Desk {
     const settings = this.settings
     const { engine, judges, store } = this.#deps
     const before = scored.candidate
-    const { answers, failures } = await judges.judge(before, settings)
+    const sizeUsd = settings.bankPerStrategyUsd * (settings.maxPositionPct / 100)
+    const [{ answers, failures }, costPct] = await Promise.all([
+      judges.judge(before, settings),
+      this.#deps.costPct?.(before.mint, sizeUsd) ?? null,
+    ])
+    if (costPct !== null) this.#quoted.set(before.mint, costPct)
     if (signal.aborted) return
     for (const answer of answers)
       this.say(
@@ -752,6 +767,13 @@ export class Desk {
     }
   }
 
+  /** Real quoted costs when there are any, otherwise the assumed ones. */
+  #costsOf(side: 'buy' | 'sell', roundTripPct: number | undefined): Settings {
+    const fixedFeeUsd = NETWORK_FEE_USD + (side === 'buy' ? COIN_DEPOSIT_USD : 0)
+    return roundTripPct === undefined
+      ? this.settings
+      : { ...this.settings, feePct: roundTripPct / 2, fixedFeeUsd }
+  }
   /** Buys with the first suitable strategy. Returns why not, or null once bought. */
   #tryToBuy(scored: ScoredCandidate, decision: Decision): string | null {
     const { candidate: coin, signals } = scored
@@ -770,7 +792,7 @@ export class Desk {
         candidate: coin,
         confidence: decision.confidence!,
         open: this.positions,
-        settings: this.settings,
+        settings: this.#costsOf('buy', this.#quoted.get(coin.mint)),
       }),
     }))
     const chosen = verdicts.find(({ verdict }) => verdict.ok)
@@ -805,16 +827,23 @@ export class Desk {
       sizeUsd,
       confidence: decision.confidence,
       decisionId: decision.id,
-      settings: this.settings,
+      settings: this.#costsOf('buy', this.#quoted.get(coin.mint)),
       now: this.#now(),
       id: randomUUID(),
     })
-    const position: Position = { ...opened, pickedBy, entryMcapUsd: coin.mcapUsd }
+    const roundTripPct = this.#quoted.get(coin.mint)
+    const position: Position = {
+      ...opened,
+      pickedBy,
+      entryMcapUsd: coin.mcapUsd,
+      ...(roundTripPct === undefined ? {} : { roundTripPct }),
+    }
     decision.action = 'buy'
     decision.strategies.push(strategy)
     this.positions.push(position)
     this.#bought.add(coin.mint)
     this.#review.bought++
+    void this.#deps.live?.paperBought(position)
     this.#deps.store.savePosition(position)
     this.#account(strategy, (account) => ({
       ...account,
@@ -841,7 +870,13 @@ export class Desk {
     )
   }
   #sell(position: Position, exit: ExitDecision) {
-    const sale = this.#deps.engine.sell(position, exit, this.settings, this.#now())
+    const sale = this.#deps.engine.sell(
+      position,
+      exit,
+      this.#costsOf('sell', position.roundTripPct),
+      this.#now(),
+    )
+    void this.#deps.live?.paperSold(position.id, exit.sellFraction, sale.trade !== null)
     this.#account(position.strategy, (account) => ({
       ...account,
       cashUsd: account.cashUsd + sale.fill.netUsd,
@@ -889,7 +924,11 @@ export class Desk {
           .filter((position) => position.strategy === account.strategy)
           .reduce(
             (total, position) =>
-              total + this.#deps.engine.liquidationValue(position, this.settings),
+              total +
+              this.#deps.engine.liquidationValue(
+                position,
+                this.#costsOf('sell', position.roundTripPct),
+              ),
             0,
           ),
     }))
@@ -982,7 +1021,7 @@ export class Desk {
 
   snapshot(): Omit<
     DeskSnapshot,
-    'browsers' | 'attachPort' | 'connection' | 'signIns' | 'marketFeed' | 'terminal'
+    'browsers' | 'attachPort' | 'connection' | 'signIns' | 'marketFeed' | 'terminal' | 'live'
   > {
     const now = this.#now()
     const { axiom, usage, store, engine } = this.#deps

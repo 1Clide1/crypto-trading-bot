@@ -116,6 +116,8 @@ export interface StrategyInfo {
 }
 
 export interface Position {
+  /** What buying and selling this coin really costs, from live quotes. */
+  roundTripPct?: number
   id: string
   strategy: StrategyId
   mint: string
@@ -307,8 +309,8 @@ export const DEFAULT_SETTINGS: Settings = {
   usageWarnPct: 75,
   usageStopPct: 90,
   grokDailyTokenBudget: 2_000_000,
-  feePct: 1,
-  fixedFeeUsd: 0.1,
+  feePct: 0.5,
+  fixedFeeUsd: 0.065,
 }
 
 /** One judge's typed answers about one coin. Probabilities 0..1. */
@@ -477,6 +479,45 @@ export interface TerminalState {
   /** What the agents' hand is on, by name. */
   pointer: { target: string; at: number } | null
 }
+/** A coin bought with real money. Amounts are in the coin's smallest unit, as text. */
+export interface LiveHolding {
+  positionId: string
+  mint: string
+  symbol: string
+  tokens: string
+  costUsd: number
+  costSol: number
+  receivedUsd: number
+  receivedSol: number
+  openedAt: number
+  signature: string
+}
+export interface LiveTrade {
+  mint: string
+  symbol: string
+  costUsd: number
+  resultUsd: number
+  resultSol: number
+  closedAt: number
+  /** Empty when the buy was only found in the wallet afterwards. */
+  buySignature: string
+  signature: string | null
+}
+export interface LiveLimits {
+  strategy: StrategyId
+  tradeUsd: number
+  maxLossUsd: number
+}
+export interface LiveState {
+  address: string | null
+  balanceSol: number | null
+  enabled: boolean
+  limits: LiveLimits | null
+  resultUsd: number
+  holdings: LiveHolding[]
+  trades: LiveTrade[]
+  problem: string | null
+}
 export interface MarketFeed {
   at: number | null
   coins: FeedCoin[]
@@ -583,6 +624,7 @@ export interface DeskSnapshot {
   pointer: Pointer | null
   marketFeed: MarketFeed
   terminal: TerminalState
+  live: LiveState
   /** The agents' current adjustments to the user's settings. */
   tuning: Tuning | null
   signIns: Record<ProviderId, SignIn>

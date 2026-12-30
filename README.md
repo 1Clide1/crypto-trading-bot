@@ -3,7 +3,7 @@
 A trading terminal that runs on your own computer. Claude and Grok judge Solana coins in parallel,
 code runs the trades, and every result is recorded so you can see which strategy works.
 
-**It trades with pretend money only.** There is no code in this version that can place a real order.
+**It trades with pretend money unless you turn real money on yourself.** See [Real money](#real-money).
 
 ![Taking over the Axiom window and handing it back to the agents](docs/takeover.gif)
 
@@ -108,6 +108,27 @@ Both models are always shown with how much is used and when it resets. At 90% th
 to the model with more left, and only if neither is available closes open positions and pauses until
 the first reset. Claude reports its own limits. Cursor does not, so the Grok bar measures a daily
 budget that you set.
+
+## Real money
+
+Real buying and selling on Solana goes through [Jupiter](https://jup.ag), which needs no account and
+no paid plan. It is **off every time the app starts**, and only you can turn it on, in **Settings →
+Real money**:
+
+1. Make a separate Solana wallet with an amount you can afford to lose.
+2. Enter that account's private key in the app. It stays in memory until the app closes. Never paste a
+   key into a chat, a file or a website, and never enter a recovery phrase anywhere.
+3. Type `TEST TRADE` to buy BONK with 15% of the wallet and sell it straight back. Links to both
+   transactions show that it worked.
+4. To let it trade, choose a strategy, the size of each trade and the most you accept to lose in total,
+   then type `TRADE REAL MONEY`. Real trades then copy that strategy's paper trades, one coin at a time.
+
+Before signing, the app does a trial run of every swap and refuses it if it would take more than agreed,
+bring back less, or touch any other coin. The agents cannot reach the wallet or change a limit. Real
+coins are sold even after you turn it off, and after a restart as soon as you enter the key again.
+
+Costs on a $10 trade: usually 0.2% to 2.3% for getting in and out, plus about $0.12 that Solana holds as
+a deposit for each new coin. That deposit makes trades of $1 or $2 almost certain to lose.
 
 ## Is it ready for real money?
 

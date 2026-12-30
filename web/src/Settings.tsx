@@ -8,6 +8,7 @@ import type {
   SignIn,
 } from '../../shared/types.ts'
 import { Analytics } from './Analytics.tsx'
+import { RealMoney } from './RealMoney.tsx'
 import { Connect } from './View.tsx'
 import { Button, MODEL, Problem, STRATEGY, post, useAction } from './lib.tsx'
 
@@ -48,8 +49,8 @@ const TRADING: Field[] = [
   { key: 'minScore', label: 'Lowest score to consider', unit: 'of 100' },
   { key: 'pilotSeconds', label: 'Agents steer every', unit: 'seconds' },
   { key: 'scanSeconds', label: 'Look for coins every', unit: 'seconds' },
-  { key: 'feePct', label: 'Assumed fee each way', unit: '%' },
-  { key: 'fixedFeeUsd', label: 'Assumed network cost each way', unit: '$' },
+  { key: 'feePct', label: 'Fee when there is no live quote', unit: '%' },
+  { key: 'fixedFeeUsd', label: 'Network cost when there is no live quote', unit: '$' },
 ]
 const USAGE: Field[] = [
   { key: 'usageWarnPct', label: 'Warn me at', unit: '% used' },
@@ -430,7 +431,7 @@ function Trading({ desk }: { desk: DeskSnapshot }) {
   )
 }
 
-const TABS = ['Analytics', 'Trading', 'Agents and usage', 'Axiom'] as const
+const TABS = ['Analytics', 'Trading', 'Agents and usage', 'Real money', 'Axiom'] as const
 export type Tab = (typeof TABS)[number]
 
 export function Settings(props: {
@@ -446,6 +447,7 @@ export function Settings(props: {
     Analytics: <Analytics desk={props.desk} theme={props.theme} />,
     Trading: <Trading desk={props.desk} />,
     'Agents and usage': <Models desk={props.desk} />,
+    'Real money': <RealMoney desk={props.desk} />,
     Axiom: (
       <div>
         <p className="max-w-prose">

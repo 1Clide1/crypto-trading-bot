@@ -1,5 +1,6 @@
 import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync } from 'node:fs'
+import type { LiveLedger } from './live/broker.ts'
 import { DEFAULT_SETTINGS } from '../shared/types.ts'
 import type { Account, Decision, EquityPoint, Position, Settings, Trade } from '../shared/types.ts'
 
@@ -94,6 +95,15 @@ export class Store {
   /** Model calls are only needed for today's totals. */
   dropCallsBefore(time: number) {
     this.#db.prepare("DELETE FROM docs WHERE kind='call' AND at<?").run(time)
+  }
+  /** Real trades survive clearing paper results. The wallet key is never stored. */
+  liveLedger(): LiveLedger {
+    return (
+      this.#list<LiveLedger>('live')[0] ?? { address: null, buying: null, holdings: [], trades: [] }
+    )
+  }
+  saveLiveLedger(ledger: LiveLedger) {
+    this.#put('live', 'ledger', 0, ledger)
   }
   /** Clears paper results so a new experiment starts clean. Settings and usage history stay. */
   resetPaper() {

@@ -274,7 +274,10 @@ function OpenPosition({ position, desk }: { position: Position; desk: DeskSnapsh
 
 export function Trades({ desk }: { desk: DeskSnapshot }) {
   return (
-    <Panel title="Paper trades" side="No real money">
+    <Panel
+      title="Paper trades"
+      side={desk.live.enabled ? 'Real money copies one strategy' : 'No real money'}
+    >
       <div className="min-h-0 flex-1 overflow-y-auto">
         {!desk.positions.length && !desk.trades.length && <Empty>No trades yet.</Empty>}
         <ul>

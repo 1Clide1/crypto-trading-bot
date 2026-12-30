@@ -17,6 +17,9 @@ import { coinsFromPools, coinsInTab, fetchCoins, minuteBars } from './axiomFeed.
 import { TERMINAL_TABS, Terminal } from './terminal.ts'
 import { LiveMarketFeed } from './marketFeed.ts'
 import { detectBrowsers } from './browser/detect.ts'
+import { LiveBroker } from './live/broker.ts'
+import { roundTripCostPct } from './live/jupiter.ts'
+import { openWallet } from './live/wallet.ts'
 import { ConnectionTester } from './connectionTest.ts'
 import { Desk } from './desk.ts'
 
@@ -51,7 +54,15 @@ const terminal: Terminal = new Terminal({
   mayAct: () => axiom.control === 'agents',
   onChange: changed,
 })
-const desk = new Desk({
+const live = new LiveBroker({
+  store,
+  openPaperIds: () => desk.positions.map((position) => position.id),
+  announce: (good, text) => desk.say('broker', good ? 'good' : 'bad', text),
+  onChange: changed,
+})
+const desk: Desk = new Desk({
+  live,
+  costPct: roundTripCostPct,
   terminal,
   engine,
   store,
@@ -82,6 +93,7 @@ setInterval(() => {
   desk.startIfReady(tester.result.finishedAt !== null)
   void desk.pilotTurn()
   void terminal.refreshCoin()
+  live.reconcile()
 }, 1000)
 
 // An unexpected background error must not stop the price checks on open trades.
@@ -141,6 +153,7 @@ const snapshot = () => ({
   connection: tester.result,
   marketFeed: marketFeed.current,
   terminal: terminal.state,
+  live: live.state,
   signIns: signIns.state,
 })
 const provider = z.enum(['claude', 'grok'])
@@ -163,6 +176,11 @@ const inputSchema = z.discriminatedUnion('type', [
     ]),
   }),
 ])
+const limitsSchema = z.object({
+  strategy: z.enum(['scalp', 'pullback', 'runner']),
+  tradeUsd: num(1, 100),
+  maxLossUsd: num(1, 500),
+})
 const terminalSchema = z.object({
   action: z.enum(['feed', 'tab', 'open']),
   target: z.string().max(60),
@@ -189,6 +207,15 @@ const actions: Record<string, (body: Body) => unknown> = {
   'axiom/close': () => axiom.close(),
   'view/input': (body) => axiom.input(inputSchema.parse(body)),
   'view/focus': () => axiom.focusWindow(),
+  'live/connect': async (body) => {
+    await live.connect(await openWallet(z.string().max(500).parse(body['secret'])))
+  },
+  'live/disconnect': () => live.disconnect(),
+  'live/enable': ({ confirmation, ...limits }) =>
+    live.enable(limitsSchema.parse(limits), z.string().parse(confirmation)),
+  'live/test': ({ confirmation }) => live.testTrade(z.string().max(50).parse(confirmation)),
+  'live/disable': () => live.disable(),
+  'live/sell': () => live.sellAll(),
   'terminal/act': async (body) => {
     const { action, target } = terminalSchema.parse(body)
     if (desk.running && axiom.control === 'agents') throw new Error('Press Take over first.')
@@ -216,6 +243,7 @@ const actions: Record<string, (body: Body) => unknown> = {
   },
   'desk/kill': () => {
     desk.stoppedByUser = true
+    live.disable()
     desk.kill()
   },
   'desk/close': (body) => desk.closeOne(String(body['id'])),
@@ -339,6 +367,9 @@ async function shutdown() {
   if (exit.started) return
   exit.started = true
   desk.shutdown()
+  // Closing paper trades also sells real coins; that has to finish before the key is gone.
+  live.disable()
+  await Promise.race([live.settle(), new Promise((resolve) => setTimeout(resolve, 90_000))])
   closeClaude()
   signIns.stop()
   marketFeed.stop()

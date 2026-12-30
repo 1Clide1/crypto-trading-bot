@@ -6,7 +6,7 @@ import {
   type Window,
 } from '../../shared/types.ts'
 
-export const settings: Settings = { ...DEFAULT_SETTINGS }
+export const settings: Settings = { ...DEFAULT_SETTINGS, feePct: 1, fixedFeeUsd: 0.1 }
 
 export function win(over: Partial<Window> = {}): Window {
   return {

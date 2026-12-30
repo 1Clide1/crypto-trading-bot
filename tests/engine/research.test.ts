@@ -139,8 +139,12 @@ describe('research helpers', () => {
   })
 
   it('charges more round-trip cost on a thin pool than on a deep one', () => {
-    const thin = roundTripCostPct(20_000, DEFAULT_SETTINGS, 10)
-    const deep = roundTripCostPct(1_000_000, DEFAULT_SETTINGS, 10)
+    const thin = roundTripCostPct(20_000, { ...DEFAULT_SETTINGS, feePct: 1, fixedFeeUsd: 0.1 }, 10)
+    const deep = roundTripCostPct(
+      1_000_000,
+      { ...DEFAULT_SETTINGS, feePct: 1, fixedFeeUsd: 0.1 },
+      10,
+    )
     expect(thin).toBeGreaterThan(deep)
     expect(deep).toBeGreaterThan(3.5)
   })

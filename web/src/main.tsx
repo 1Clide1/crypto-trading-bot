@@ -112,6 +112,11 @@ function Bar({
         <p className="text-soft">{desk.modeDetail}</p>
         <Problem>{error}</Problem>
       </div>
+      {desk.live.enabled && (
+        <b className="rounded-full bg-pink px-4 py-2 text-on-fill">
+          Real money on, {signed(desk.live.resultUsd)}
+        </b>
+      )}
       <div className="flex flex-wrap gap-2">
         {desk.running ? (
           <Button disabled={busy} onClick={() => void run(() => post('desk/stop'))}>
