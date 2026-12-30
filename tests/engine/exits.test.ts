@@ -6,33 +6,33 @@ const t0 = 1_700_000_000_000
 
 describe('exits', () => {
   it('sells everything at the stop', () => {
-    const p = position({ lastPrice: 0.94, lastPriceAt: t0, strategy: 'scalp' })
-    const d = exit(p, settings, t0 + 1_000)
-    expect(d?.reason).toBe('stop')
-    expect(d?.sellFraction).toBe(1)
+    const held = position({ lastPrice: 0.94, lastPriceAt: t0, strategy: 'scalp' })
+    const decision = exit(held, settings, t0 + 1_000)
+    expect(decision?.reason).toBe('stop')
+    expect(decision?.sellFraction).toBe(1)
   })
 
   it('detects a gap through the stop and fills at the gapped price', () => {
-    const p = position({ lastPrice: 0.85, lastPriceAt: t0, strategy: 'scalp', entryPrice: 1 })
-    const d = exit(p, settings, t0 + 1_000)
-    expect(d?.reason).toBe('stop')
-    expect(d?.detail).toMatch(/gapped/)
-    const sold = sell(p, d!, settings, t0 + 1_000)
+    const held = position({ lastPrice: 0.85, lastPriceAt: t0, strategy: 'scalp', entryPrice: 1 })
+    const decision = exit(held, settings, t0 + 1_000)
+    expect(decision?.reason).toBe('stop')
+    expect(decision?.detail).toMatch(/gapped/)
+    const sold = sell(held, decision!, settings, t0 + 1_000)
     expect(sold.fill.price).toBeLessThan(0.85)
-    expect(sold.fill.price).toBeGreaterThan(0.80)
+    expect(sold.fill.price).toBeGreaterThan(0.8)
     expect(sold.trade?.exitReason).toBe('stop')
     expect(sold.fill.price).not.toBeCloseTo(0.94, 2)
   })
 
   it('takes the first scalp take-profit as a partial sell', () => {
-    const p = position({ lastPrice: 1.08, peakPrice: 1.08, lastPriceAt: t0, strategy: 'scalp' })
-    const d = exit(p, settings, t0 + 1_000)
-    expect(d?.reason).toBe('take-profit')
-    expect(d?.sellFraction).toBeCloseTo(0.5, 6)
+    const held = position({ lastPrice: 1.08, peakPrice: 1.08, lastPriceAt: t0, strategy: 'scalp' })
+    const decision = exit(held, settings, t0 + 1_000)
+    expect(decision?.reason).toBe('take-profit')
+    expect(decision?.sellFraction).toBeCloseTo(0.5, 6)
   })
 
   it('takes the second scalp take-profit on the remainder', () => {
-    const p = position({
+    const held = position({
       lastPrice: 1.1500000000000001,
       peakPrice: 1.1500000000000001,
       lastPriceAt: t0,
@@ -40,13 +40,19 @@ describe('exits', () => {
       tokensRemaining: 50,
       takeProfitsHit: 1,
     })
-    const d = exit(p, settings, t0 + 1_000)
-    expect(d?.reason).toBe('take-profit')
-    expect(d?.sellFraction).toBe(1)
+    const decision = exit(held, settings, t0 + 1_000)
+    expect(decision?.reason).toBe('take-profit')
+    expect(decision?.sellFraction).toBe(1)
   })
 
   it('banks runner half at +50% and the rest by +100%', () => {
-    const first = position({ strategy: 'runner', lastPrice: 1.5, peakPrice: 1.5, lastPriceAt: t0, entryPrice: 1 })
+    const first = position({
+      strategy: 'runner',
+      lastPrice: 1.5,
+      peakPrice: 1.5,
+      lastPriceAt: t0,
+      entryPrice: 1,
+    })
     const d1 = exit(first, settings, t0 + 1_000)
     expect(d1?.reason).toBe('take-profit')
     expect(d1?.detail).toMatch(/50/)
@@ -68,14 +74,19 @@ describe('exits', () => {
   })
 
   it('takes pullback take-profits', () => {
-    const p = position({ strategy: 'pullback', lastPrice: 1.12, peakPrice: 1.12, lastPriceAt: t0 })
-    const d = exit(p, settings, t0 + 1_000)
-    expect(d?.reason).toBe('take-profit')
-    expect(d?.detail).toMatch(/12/)
+    const held = position({
+      strategy: 'pullback',
+      lastPrice: 1.12,
+      peakPrice: 1.12,
+      lastPriceAt: t0,
+    })
+    const decision = exit(held, settings, t0 + 1_000)
+    expect(decision?.reason).toBe('take-profit')
+    expect(decision?.detail).toMatch(/12/)
   })
 
   it('trails after the arm level', () => {
-    const p = position({
+    const held = position({
       strategy: 'scalp',
       entryPrice: 1,
       peakPrice: 1.07,
@@ -83,34 +94,38 @@ describe('exits', () => {
       lastPriceAt: t0,
       takeProfitsHit: 0,
     })
-    // 7% peak arms the 6% trail; 1.03 is more than 3% off 1.07 (trail at 1.0379)
-    const d = exit(p, settings, t0 + 1_000)
-    expect(d?.reason).toBe('trail')
-    expect(d?.sellFraction).toBe(1)
+    const decision = exit(held, settings, t0 + 1_000)
+    expect(decision?.reason).toBe('trail')
+    expect(decision?.sellFraction).toBe(1)
   })
 
   it('exits on max hold time', () => {
-    const p = position({ strategy: 'scalp', lastPrice: 1.01, lastPriceAt: t0 + 21 * 60_000, openedAt: t0 })
-    const d = exit(p, settings, t0 + 21 * 60_000)
-    expect(d?.reason).toBe('time')
+    const held = position({
+      strategy: 'scalp',
+      lastPrice: 1.01,
+      lastPriceAt: t0 + 21 * 60_000,
+      openedAt: t0,
+    })
+    const decision = exit(held, settings, t0 + 21 * 60_000)
+    expect(decision?.reason).toBe('time')
   })
 
   it('exits when the last tick is 60s stale', () => {
-    const p = position({ lastPrice: 1.01, lastPriceAt: t0 })
-    const d = exit(p, settings, t0 + 60_000)
-    expect(d?.reason).toBe('stale-data')
+    const held = position({ lastPrice: 1.01, lastPriceAt: t0 })
+    const decision = exit(held, settings, t0 + 60_000)
+    expect(decision?.reason).toBe('stale-data')
   })
 
   it('never uses a stop wider than hardStopPct', () => {
     const tight = { ...settings, hardStopPct: 4 }
-    const p = position({ strategy: 'runner', lastPrice: 0.95, lastPriceAt: t0, entryPrice: 1 })
-    const d = exit(p, tight, t0 + 1_000)
-    expect(d?.reason).toBe('stop')
+    const held = position({ strategy: 'runner', lastPrice: 0.95, lastPriceAt: t0, entryPrice: 1 })
+    const decision = exit(held, tight, t0 + 1_000)
+    expect(decision?.reason).toBe('stop')
   })
 
   it('updates peak and last price on mark', () => {
-    const p = position({ lastPrice: 1, peakPrice: 1 })
-    const next = mark(p, { mint: p.mint, priceUsd: 1.2, liquidityUsd: 150_000, at: t0 + 5 })
+    const held = position({ lastPrice: 1, peakPrice: 1 })
+    const next = mark(held, { mint: held.mint, priceUsd: 1.2, liquidityUsd: 150_000, at: t0 + 5 })
     expect(next.lastPrice).toBe(1.2)
     expect(next.peakPrice).toBe(1.2)
     expect(next.liquidityUsd).toBe(150_000)

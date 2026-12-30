@@ -1,102 +1,214 @@
-import type { Candidate, FunnelResult, Rejection, ScoredCandidate, Settings } from '../../shared/types.ts'
+import type {
+  Candidate,
+  FunnelResult,
+  Rejection,
+  ScoredCandidate,
+  Settings,
+} from '../../shared/types.ts'
 import { isExcludedToken } from './exclusions.ts'
-import { scoreCandidate } from './score.ts'
+import { knowableScore, scoreCandidate } from './score.ts'
 import { signalsFor } from './strategies.ts'
 
 function rejection(
-  c: Candidate,
+  coin: Candidate,
   stage: Rejection['stage'],
   check: string,
   detail: string,
   benchMinutes: number,
   now: number,
 ): Rejection {
-  return { mint: c.mint, symbol: c.symbol, stage, check, detail, benchMinutes, at: now }
+  return { mint: coin.mint, symbol: coin.symbol, stage, check, detail, benchMinutes, at: now }
 }
 
-export function factCheck(c: Candidate, s: Settings, now: number): Rejection | null {
-  if (c.mintAuthorityDisabled !== true) {
-    return rejection(
-      c,
-      'facts',
-      'mint-authority',
-      c.mintAuthorityDisabled === false ? 'mint authority is still enabled' : 'mint authority unknown',
-      120,
-      now,
-    )
+export function preEnrichFacts(coin: Candidate, settings: Settings, now: number): Rejection | null {
+  if (coin.mintAuthorityDisabled === false) {
+    return rejection(coin, 'facts', 'mint-authority', 'mint authority is still enabled', 120, now)
   }
-  if (c.freezeAuthorityDisabled !== true) {
+  if (coin.freezeAuthorityDisabled === false) {
     return rejection(
-      c,
+      coin,
       'facts',
       'freeze-authority',
-      c.freezeAuthorityDisabled === false ? 'freeze authority is still enabled' : 'freeze authority unknown',
+      'freeze authority is still enabled',
       120,
       now,
     )
   }
-  if (c.topHoldersPct !== null && c.topHoldersPct > s.maxTopHoldersPct) {
-    return rejection(c, 'facts', 'top-holders', `top holders ${c.topHoldersPct.toFixed(1)}% > ${s.maxTopHoldersPct}%`, 60, now)
+  if (coin.topHoldersPct !== null && coin.topHoldersPct > settings.maxTopHoldersPct) {
+    return rejection(
+      coin,
+      'facts',
+      'top-holders',
+      `top holders ${coin.topHoldersPct.toFixed(1)}% > ${settings.maxTopHoldersPct}%`,
+      60,
+      now,
+    )
   }
-  if (c.bundlerPct !== null && c.bundlerPct > s.maxBundlerPct) {
-    return rejection(c, 'facts', 'bundler', `bundler ${c.bundlerPct.toFixed(1)}% > ${s.maxBundlerPct}%`, 60, now)
-  }
-  const danger = c.rugRisks.filter((r) => /rug|honeypot|freeze|mint/i.test(r))
-  if (danger.length > 0) {
-    return rejection(c, 'facts', 'rug-risk', danger.join(', '), 180, now)
+  if (coin.bundlerPct !== null && coin.bundlerPct > settings.maxBundlerPct) {
+    return rejection(
+      coin,
+      'facts',
+      'bundler',
+      `bundler ${coin.bundlerPct.toFixed(1)}% > ${settings.maxBundlerPct}%`,
+      60,
+      now,
+    )
   }
   return null
 }
 
-export function funnel(cs: Candidate[], s: Settings, benched: ReadonlySet<string>, now: number): FunnelResult {
+export function factCheck(coin: Candidate, settings: Settings, now: number): Rejection | null {
+  if (coin.mintAuthorityDisabled !== true) {
+    return rejection(
+      coin,
+      'facts',
+      'mint-authority',
+      coin.mintAuthorityDisabled === false
+        ? 'mint authority is still enabled'
+        : 'mint authority unknown',
+      120,
+      now,
+    )
+  }
+  if (coin.freezeAuthorityDisabled !== true) {
+    return rejection(
+      coin,
+      'facts',
+      'freeze-authority',
+      coin.freezeAuthorityDisabled === false
+        ? 'freeze authority is still enabled'
+        : 'freeze authority unknown',
+      120,
+      now,
+    )
+  }
+  if (coin.topHoldersPct !== null && coin.topHoldersPct > settings.maxTopHoldersPct) {
+    return rejection(
+      coin,
+      'facts',
+      'top-holders',
+      `top holders ${coin.topHoldersPct.toFixed(1)}% > ${settings.maxTopHoldersPct}%`,
+      60,
+      now,
+    )
+  }
+  if (coin.bundlerPct !== null && coin.bundlerPct > settings.maxBundlerPct) {
+    return rejection(
+      coin,
+      'facts',
+      'bundler',
+      `bundler ${coin.bundlerPct.toFixed(1)}% > ${settings.maxBundlerPct}%`,
+      60,
+      now,
+    )
+  }
+  const danger = coin.rugRisks.filter((risk) => /rug|honeypot|freeze|mint/i.test(risk))
+  if (danger.length > 0) {
+    return rejection(coin, 'facts', 'rug-risk', danger.join(', '), 180, now)
+  }
+  return null
+}
+
+export function funnel(
+  coins: Candidate[],
+  settings: Settings,
+  benched: ReadonlySet<string>,
+  now: number,
+): FunnelResult {
   const survivors: ScoredCandidate[] = []
   const rejections: Rejection[] = []
 
-  for (const c of cs) {
-    if (benched.has(c.mint)) continue
+  for (const coin of coins) {
+    if (benched.has(coin.mint)) continue
 
-    if (isExcludedToken({ mint: c.mint, symbol: c.symbol, name: c.name })) {
-      rejections.push(rejection(c, 'free', 'excluded', 'stable, wrapped SOL, LST, tokenized stock, or major', 24 * 60, now))
+    if (isExcludedToken({ mint: coin.mint, symbol: coin.symbol, name: coin.name })) {
+      rejections.push(
+        rejection(
+          coin,
+          'free',
+          'excluded',
+          'stable, wrapped SOL, LST, tokenized stock, or major',
+          24 * 60,
+          now,
+        ),
+      )
       continue
     }
-    if (!(c.priceUsd > 0)) {
-      rejections.push(rejection(c, 'free', 'price', 'no usable price', 15, now))
+    if (!(coin.priceUsd > 0)) {
+      rejections.push(rejection(coin, 'free', 'price', 'no usable price', 15, now))
       continue
     }
-    if (c.mcapUsd < s.minMcapUsd) {
-      rejections.push(rejection(c, 'free', 'min-mcap', `mcap $${Math.round(c.mcapUsd)} < $${s.minMcapUsd}`, 30, now))
+    if (coin.mcapUsd < settings.minMcapUsd) {
+      rejections.push(
+        rejection(
+          coin,
+          'free',
+          'min-mcap',
+          `mcap $${Math.round(coin.mcapUsd)} < $${settings.minMcapUsd}`,
+          30,
+          now,
+        ),
+      )
       continue
     }
-    if (c.mcapUsd > s.maxMcapUsd) {
-      rejections.push(rejection(c, 'free', 'max-mcap', `mcap $${Math.round(c.mcapUsd)} > $${s.maxMcapUsd}`, 30, now))
+    if (coin.mcapUsd > settings.maxMcapUsd) {
+      rejections.push(
+        rejection(
+          coin,
+          'free',
+          'max-mcap',
+          `mcap $${Math.round(coin.mcapUsd)} > $${settings.maxMcapUsd}`,
+          30,
+          now,
+        ),
+      )
       continue
     }
-    if (c.liquidityUsd < s.minLiquidityUsd) {
-      rejections.push(rejection(c, 'free', 'min-liquidity', `liquidity $${Math.round(c.liquidityUsd)} < $${s.minLiquidityUsd}`, 30, now))
+    if (coin.liquidityUsd < settings.minLiquidityUsd) {
+      rejections.push(
+        rejection(
+          coin,
+          'free',
+          'min-liquidity',
+          `liquidity $${Math.round(coin.liquidityUsd)} < $${settings.minLiquidityUsd}`,
+          30,
+          now,
+        ),
+      )
       continue
     }
 
-    const score = scoreCandidate(c, s)
-    if (score.total < s.minScore) {
-      rejections.push(rejection(c, 'signal', 'min-score', `score ${score.total.toFixed(1)} < ${s.minScore}`, 15, now))
+    const score = scoreCandidate(coin, settings)
+    const gate = knowableScore(coin, score)
+    if (gate < settings.minScore) {
+      rejections.push(
+        rejection(
+          coin,
+          'signal',
+          'min-score',
+          `knowable score ${gate.toFixed(1)} < ${settings.minScore}`,
+          1,
+          now,
+        ),
+      )
       continue
     }
 
-    const signals = signalsFor(c)
-    if (!signals.some((x) => x.enter)) {
-      rejections.push(rejection(c, 'signal', 'no-entry', 'no strategy wants to enter', 5, now))
+    const signals = signalsFor(coin)
+    if (!signals.some((signal) => signal.enter)) {
+      rejections.push(rejection(coin, 'signal', 'no-entry', 'no strategy wants to enter', 1, now))
       continue
     }
 
-    const fact = factCheck(c, s, now)
+    const fact = preEnrichFacts(coin, settings, now)
     if (fact) {
       rejections.push(fact)
       continue
     }
 
-    survivors.push({ candidate: c, score, signals })
+    survivors.push({ candidate: coin, score, signals })
   }
 
-  survivors.sort((a, b) => b.score.total - a.score.total)
+  survivors.sort((left, right) => right.score.total - left.score.total)
   return { survivors, rejections }
 }

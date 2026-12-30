@@ -1,4 +1,10 @@
-import { DEFAULT_SETTINGS, type Candidate, type Position, type Settings, type Window } from '../../shared/types.ts'
+import {
+  DEFAULT_SETTINGS,
+  type Candidate,
+  type Position,
+  type Settings,
+  type Window,
+} from '../../shared/types.ts'
 
 export const settings: Settings = { ...DEFAULT_SETTINGS }
 

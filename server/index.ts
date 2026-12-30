@@ -48,7 +48,7 @@ const settingsSchema: z.ZodType<Settings> = z
   .object({
     coinSource: z.enum(['pulse', 'trending', 'both']),
     browserId: z.string().nullable(),
-    bankPerStrategyUsd: num(50, 1_000_000),
+    bankPerStrategyUsd: num(20, 1_000_000),
     riskPerTradePct: num(0.1, 3),
     maxPositionPct: num(1, 25),
     dailyLossLimitPct: num(1, 20),

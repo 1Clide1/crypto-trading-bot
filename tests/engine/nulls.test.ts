@@ -1,8 +1,14 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { applyRugcheck, mapJupiterList, mapJupiterToken, mapPriceResponse, mapWindow } from '../../server/engine/map.ts'
-import { scoreCandidate } from '../../server/engine/score.ts'
+import {
+  applyRugcheck,
+  mapJupiterList,
+  mapJupiterToken,
+  mapPriceResponse,
+  mapWindow,
+} from '../../server/engine/map.ts'
+import { knowableScore, scoreCandidate } from '../../server/engine/score.ts'
 import { factCheck } from '../../server/engine/funnel.ts'
 import { candidate, settings } from './helpers.ts'
 
@@ -14,25 +20,29 @@ function load(name: string): unknown {
 
 describe('null handling and recorded fixtures', () => {
   it('maps missing window fields to null, not zero, for percent changes', () => {
-    const w = mapWindow({ buyVolume: 10, numBuys: 2 })
-    expect(w.priceChangePct).toBeNull()
-    expect(w.holderChangePct).toBeNull()
-    expect(w.sellVolumeUsd).toBe(0)
+    const window = mapWindow({ buyVolume: 10, numBuys: 2 })
+    expect(window.priceChangePct).toBeNull()
+    expect(window.holderChangePct).toBeNull()
+    expect(window.sellVolumeUsd).toBe(0)
   })
 
   it('maps a missing stats object to a null-change window', () => {
-    const w = mapWindow(undefined)
-    expect(w.priceChangePct).toBeNull()
-    expect(w.holderChangePct).toBeNull()
+    const window = mapWindow(undefined)
+    expect(window.priceChangePct).toBeNull()
+    expect(window.holderChangePct).toBeNull()
   })
 
   it('maps recorded Jupiter rows and drops excluded tokens', () => {
     const rows = load('jup-toptrending-5m.json')
     const mapped = mapJupiterList(rows, 1_700_000_000_000)
     expect(mapped.length).toBeGreaterThan(0)
-    expect(mapped.every((c) => c.bundlerPct === null)).toBe(true)
-    expect(mapped.some((c) => c.symbol === 'cbBTC' || c.symbol === 'GLDx' || c.symbol === 'GOOGLx')).toBe(false)
-    const bonk = mapped.find((c) => c.symbol === 'Bonk')
+    expect(mapped.every((coin) => coin.bundlerPct === null)).toBe(true)
+    expect(
+      mapped.some(
+        (coin) => coin.symbol === 'cbBTC' || coin.symbol === 'GLDx' || coin.symbol === 'GOOGLx',
+      ),
+    ).toBe(false)
+    const bonk = mapped.find((coin) => coin.symbol === 'Bonk')
     expect(bonk).toBeTruthy()
     expect(bonk!.m5.priceChangePct).not.toBeNull()
     expect(Math.abs(bonk!.m5.priceChangePct!)).toBeLessThan(50)
@@ -46,23 +56,30 @@ describe('null handling and recorded fixtures', () => {
       usdPrice: 1,
       mcap: 2_000_000,
       liquidity: 100_000,
-      stats5m: { priceChange: 4, buyVolume: 10, sellVolume: 5, numBuys: 2, numSells: 1, numTraders: 2 },
+      stats5m: {
+        priceChange: 4,
+        buyVolume: 10,
+        sellVolume: 5,
+        numBuys: 2,
+        numSells: 1,
+        numTraders: 2,
+      },
       audit: { topHoldersPercentage: 12 },
     }
-    const c = mapJupiterToken(raw, Date.now())
-    expect(c).not.toBeNull()
-    expect(c!.mintAuthorityDisabled).toBeNull()
-    expect(c!.freezeAuthorityDisabled).toBeNull()
-    expect(c!.devPct).toBeNull()
-    expect(c!.holderCount).toBeNull()
-    expect(c!.organicScore).toBeNull()
-    expect(c!.m5.holderChangePct).toBeNull()
-    expect(c!.bundlerPct).toBeNull()
+    const coin = mapJupiterToken(raw, Date.now())
+    expect(coin).not.toBeNull()
+    expect(coin!.mintAuthorityDisabled).toBeNull()
+    expect(coin!.freezeAuthorityDisabled).toBeNull()
+    expect(coin!.devPct).toBeNull()
+    expect(coin!.holderCount).toBeNull()
+    expect(coin!.organicScore).toBeNull()
+    expect(coin!.m5.holderChangePct).toBeNull()
+    expect(coin!.bundlerPct).toBeNull()
   })
 
   it('never fills bundlerPct from RugCheck insiders', () => {
-    const c = candidate({ bundlerPct: null, insiderWallets: null })
-    const enriched = applyRugcheck(c, load('rugcheck-2027.json'))
+    const coin = candidate({ bundlerPct: null, insiderWallets: null })
+    const enriched = applyRugcheck(coin, load('rugcheck-2027.json'))
     expect(enriched.bundlerPct).toBeNull()
     expect(enriched.insiderWallets).toBe(2499)
     expect(enriched.lpLockedPct).toBe(100)
@@ -72,22 +89,38 @@ describe('null handling and recorded fixtures', () => {
   it('maps recorded Jupiter prices and leaves omitted mints out', () => {
     const ticks = mapPriceResponse(load('jup-price-v3.json'), 123)
     expect(ticks.length).toBe(2)
-    expect(ticks.every((t) => t.priceUsd > 0)).toBe(true)
-    expect(ticks.every((t) => t.liquidityUsd !== null)).toBe(true)
+    expect(ticks.every((tick) => tick.priceUsd > 0)).toBe(true)
+    expect(ticks.every((tick) => tick.liquidityUsd !== null)).toBe(true)
   })
 
   it('explains unknown bundler share and does not treat it as a fact veto', () => {
-    const c = candidate({ bundlerPct: null })
-    const score = scoreCandidate(c, settings)
-    const bund = score.parts.find((p) => p.key === 'bundler')
+    const coin = candidate({ bundlerPct: null })
+    const score = scoreCandidate(coin, settings)
+    const bund = score.parts.find((part) => part.key === 'bundler')
     expect(bund?.detail).toMatch(/unknown/)
     expect(bund!.points).toBeLessThan(bund!.max)
-    expect(factCheck(c, settings, Date.now())).toBeNull()
+    expect(factCheck(coin, settings, Date.now())).toBeNull()
+    expect(knowableScore(coin, score)).toBeGreaterThan(score.total)
+  })
+
+  it('scores a $5M coin above a $1M coin on the log mcap scale', () => {
+    const low = scoreCandidate(candidate({ mcapUsd: 1_000_000 }), settings)
+    const high = scoreCandidate(candidate({ mcapUsd: 5_000_000 }), settings)
+    const lowM = low.parts.find((part) => part.key === 'mcap')!
+    const highM = high.parts.find((part) => part.key === 'mcap')!
+    expect(highM.points).toBeGreaterThan(lowM.points)
+  })
+
+  it('fills omitted Jupiter authorities from RugCheck', () => {
+    const coin = candidate({ mintAuthorityDisabled: null, freezeAuthorityDisabled: null })
+    const enriched = applyRugcheck(coin, load('rugcheck-2027.json'))
+    expect(enriched.mintAuthorityDisabled).toBe(true)
+    expect(enriched.freezeAuthorityDisabled).toBe(true)
   })
 
   it('treats unknown authorities as a fact failure, not as fine', () => {
-    const c = candidate({ mintAuthorityDisabled: null })
-    const rej = factCheck(c, settings, Date.now())
+    const coin = candidate({ mintAuthorityDisabled: null })
+    const rej = factCheck(coin, settings, Date.now())
     expect(rej?.check).toBe('mint-authority')
   })
 })

@@ -1,30 +1,40 @@
-/** Timeouts, 429 handling, and per-host pacing. No retry storms. */
+/** Timeouts, 429 handling, and per-host pacing. Price calls skip the list queue. */
 
 export const DEFAULT_TIMEOUT_MS = 8_000
 
+type Priority = 'high' | 'normal'
+
+type Job = {
+  priority: Priority
+  run: () => Promise<unknown>
+  resolve: (value: unknown) => void
+  reject: (reason: unknown) => void
+}
+
 type HostState = {
-  chain: Promise<void>
+  high: Job[]
+  normal: Job[]
+  pumping: boolean
   nextAt: number
 }
 
 const hosts = new Map<string, HostState>()
 
 function hostState(host: string): HostState {
-  let s = hosts.get(host)
-  if (!s) {
-    s = { chain: Promise.resolve(), nextAt: 0 }
-    hosts.set(host, s)
-  }
-  return s
+  const existing = hosts.get(host)
+  if (existing) return existing
+  const created: HostState = { high: [], normal: [], pumping: false, nextAt: 0 }
+  hosts.set(host, created)
+  return created
 }
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   if (ms <= 0) return Promise.resolve()
   return new Promise((resolve, reject) => {
-    const t = setTimeout(resolve, ms)
+    const timer = setTimeout(resolve, ms)
     const onAbort = () => {
-      clearTimeout(t)
-      reject(signal?.reason ?? new Error('aborted'))
+      clearTimeout(timer)
+      reject(signal?.reason instanceof Error ? signal.reason : new Error('aborted'))
     }
     if (signal) {
       if (signal.aborted) {
@@ -36,11 +46,12 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   })
 }
 
-function retryAfterMs(res: Response): number {
-  const raw = res.headers.get('retry-after')
+function retryAfterMs(response: Response): number {
+  const raw = response.headers.get('retry-after')
   if (raw) {
-    const sec = Number(raw)
-    if (Number.isFinite(sec) && sec >= 0) return Math.min(30_000, Math.max(1_000, sec * 1000))
+    const seconds = Number(raw)
+    if (Number.isFinite(seconds) && seconds >= 0)
+      return Math.min(30_000, Math.max(1_000, seconds * 1000))
     const when = Date.parse(raw)
     if (Number.isFinite(when)) return Math.min(30_000, Math.max(1_000, when - Date.now()))
   }
@@ -50,64 +61,89 @@ function retryAfterMs(res: Response): number {
 export type FetchJsonOpts = {
   signal?: AbortSignal
   timeoutMs?: number
-  /** Minimum gap between requests to this host. */
   minIntervalMs?: number
-  /** At most one retry, and only on 429. */
   retry429?: boolean
+  priority?: Priority
 }
 
-export async function fetchJson(url: string, opts: FetchJsonOpts = {}): Promise<unknown> {
+async function execute(url: string, opts: FetchJsonOpts, state: HostState): Promise<unknown> {
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS
-  const host = new URL(url).host
-  const state = hostState(host)
   const minIntervalMs = opts.minIntervalMs ?? 0
+  const wait = state.nextAt - Date.now()
+  if (wait > 0) await sleep(wait, opts.signal)
 
-  const run = async (): Promise<unknown> => {
-    const wait = state.nextAt - Date.now()
-    if (wait > 0) await sleep(wait, opts.signal)
-
-    const attempt = async (): Promise<Response> => {
-      const timeout = AbortSignal.timeout(timeoutMs)
-      const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout
-      return fetch(url, { signal, headers: { Accept: 'application/json' } })
-    }
-
-    let res = await attempt()
-    state.nextAt = Date.now() + minIntervalMs
-
-    if (res.status === 429 && opts.retry429 !== false) {
-      const delay = retryAfterMs(res)
-      await sleep(delay, opts.signal)
-      res = await attempt()
-      state.nextAt = Date.now() + minIntervalMs
-    }
-
-    if (res.status === 429) {
-      throw new Error(`HTTP 429 from ${host}`)
-    }
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status} from ${url}`)
-    }
-    return res.json() as Promise<unknown>
+  const attempt = async (): Promise<Response> => {
+    const timeout = AbortSignal.timeout(timeoutMs)
+    const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout
+    return fetch(url, { signal, headers: { Accept: 'application/json' } })
   }
 
-  const pending = state.chain.then(run, run)
-  state.chain = pending.then(() => undefined, () => undefined)
-  return pending
+  const response = await attempt()
+  if (response.status === 429) {
+    state.nextAt = Date.now() + retryAfterMs(response)
+    throw new Error(`HTTP 429 from ${new URL(url).host}`)
+  }
+  state.nextAt = Date.now() + minIntervalMs
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status} from ${url}`)
+  }
+  return response.json() as Promise<unknown>
 }
 
-export function num(v: unknown): number | null {
-  return typeof v === 'number' && Number.isFinite(v) ? v : null
+async function pump(host: string): Promise<void> {
+  const state = hostState(host)
+  if (state.pumping) return
+  state.pumping = true
+  const next = async (): Promise<void> => {
+    const job = state.high.shift() ?? state.normal.shift()
+    if (!job) {
+      state.pumping = false
+      return
+    }
+    try {
+      job.resolve(await job.run())
+    } catch (error) {
+      job.reject(error)
+    }
+    await next()
+  }
+  await next()
 }
 
-export function str(v: unknown): string | null {
-  return typeof v === 'string' && v.length > 0 ? v : null
+export function fetchJson(url: string, opts: FetchJsonOpts = {}): Promise<unknown> {
+  const host = new URL(url).host
+  const state = hostState(host)
+  return new Promise((resolve, reject) => {
+    const job: Job = {
+      priority: opts.priority ?? 'normal',
+      run: () => execute(url, opts, state),
+      resolve,
+      reject,
+    }
+    if (job.priority === 'high') state.high.push(job)
+    else state.normal.push(job)
+    void pump(host)
+  })
 }
 
-export function bool(v: unknown): boolean | null {
-  return typeof v === 'boolean' ? v : null
+export function resetHttpForTests(): void {
+  hosts.clear()
 }
 
-export function asRecord(v: unknown): Record<string, unknown> | null {
-  return v !== null && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : null
+export function num(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null
+}
+
+export function str(value: unknown): string | null {
+  return typeof value === 'string' && value.length > 0 ? value : null
+}
+
+export function bool(value: unknown): boolean | null {
+  return typeof value === 'boolean' ? value : null
+}
+
+export function asRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null
 }

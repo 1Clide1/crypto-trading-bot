@@ -2,16 +2,16 @@ import { describe, expect, it } from 'vitest'
 import { analytics, confidenceProfitablePct } from '../../server/engine/analytics.ts'
 import { DEFAULT_SETTINGS, type Decision, type Trade } from '../../shared/types.ts'
 
-function trade(i: number, pnlPct: number, over: Partial<Trade> = {}): Trade {
+function trade(index: number, pnlPct: number, over: Partial<Trade> = {}): Trade {
   const cost = 100
   const pnlUsd = cost * (pnlPct / 100)
   return {
-    id: `t${i}`,
+    id: `t${index}`,
     strategy: 'scalp',
     mint: 'm',
     symbol: 'T',
-    openedAt: 1_700_000_000_000 + i * 3_600_000,
-    closedAt: 1_700_000_000_000 + i * 3_600_000 + 600_000,
+    openedAt: 1_700_000_000_000 + index * 3_600_000,
+    closedAt: 1_700_000_000_000 + index * 3_600_000 + 600_000,
     costUsd: cost,
     proceedsUsd: cost + pnlUsd,
     pnlUsd,
@@ -23,20 +23,42 @@ function trade(i: number, pnlPct: number, over: Partial<Trade> = {}): Trade {
   }
 }
 
-function decision(i: number, p: number, outcome: boolean | null): Decision {
+function decision(index: number, prob: number, outcome: boolean | null): Decision {
   return {
-    id: `d${i}`,
+    id: `d${index}`,
     at: 1,
     mint: 'm',
     symbol: 'T',
     priceUsd: 1,
     score: 70,
     answers: [
-      { provider: 'claude', seat: '1', model: 'haiku', pUpFirst: p, pMoveAlreadySpent: 0.2, pManipulated: 0.1, note: '', latencyMs: 1, tokens: 1 },
-      { provider: 'grok', seat: '1', model: 'grok', pUpFirst: 1 - p, pMoveAlreadySpent: 0.2, pManipulated: 0.1, note: '', latencyMs: 1, tokens: 1 },
+      {
+        provider: 'claude',
+        seat: '1',
+        model: 'haiku',
+        pUpFirst: prob,
+        pMoveAlreadySpent: 0.2,
+        bestStrategy: 'none',
+        pManipulated: 0.1,
+        note: '',
+        latencyMs: 1,
+        tokens: 1,
+      },
+      {
+        provider: 'grok',
+        seat: '1',
+        model: 'grok',
+        pUpFirst: 1 - prob,
+        pMoveAlreadySpent: 0.2,
+        bestStrategy: 'none',
+        pManipulated: 0.1,
+        note: '',
+        latencyMs: 1,
+        tokens: 1,
+      },
     ],
     failures: [],
-    confidence: p,
+    confidence: prob,
     action: 'buy',
     reason: 'test',
     strategies: ['scalp'],
@@ -52,24 +74,20 @@ describe('analytics on known inputs', () => {
 
   it('is near 100 when every trade is a steady winner', () => {
     const xs = Array.from({ length: 30 }, () => 2)
-    const c = confidenceProfitablePct(xs)
-    expect(c).not.toBeNull()
-    expect(c!).toBeGreaterThan(99)
+    const value = confidenceProfitablePct(xs)
+    expect(value).not.toBeNull()
+    expect(value!).toBeGreaterThan(99)
   })
 
   it('is near 0 when every trade is a steady loser', () => {
     const xs = Array.from({ length: 30 }, () => -2)
-    const c = confidenceProfitablePct(xs)
-    expect(c).not.toBeNull()
-    expect(c!).toBeLessThan(1)
+    const value = confidenceProfitablePct(xs)
+    expect(value).not.toBeNull()
+    expect(value!).toBeLessThan(1)
   })
 
   it('computes Brier and calibration only from resolved decisions', () => {
-    const decisions = [
-      decision(1, 0.8, true),
-      decision(2, 0.8, false),
-      decision(3, 0.2, null),
-    ]
+    const decisions = [decision(1, 0.8, true), decision(2, 0.8, false), decision(3, 0.2, null)]
     const report = analytics({
       trades: [],
       decisions,
@@ -77,21 +95,15 @@ describe('analytics on known inputs', () => {
       settings: DEFAULT_SETTINGS,
       now: 99,
     })
-    const claude = report.judges.find((j) => j.provider === 'claude')!
+    const claude = report.judges.find((judge) => judge.provider === 'claude')!
     expect(claude.resolved).toBe(2)
-    // (0.8-1)^2 and (0.8-0)^2 => mean 0.34
     expect(claude.brier).toBeCloseTo(0.34, 8)
     expect(claude.buckets.length).toBeGreaterThan(0)
     expect(report.generatedAt).toBe(99)
   })
 
   it('computes profit factor, drawdown, and readiness flags from known trades', () => {
-    const trades = [
-      trade(1, 10),
-      trade(2, -5),
-      trade(3, 8),
-      trade(4, -4),
-    ]
+    const trades = [trade(1, 10), trade(2, -5), trade(3, 8), trade(4, -4)]
     const report = analytics({
       trades,
       decisions: [],
@@ -103,13 +115,13 @@ describe('analytics on known inputs', () => {
       settings: DEFAULT_SETTINGS,
       now: 3,
     })
-    const scalp = report.strategies.find((s) => s.strategy === 'scalp')!
+    const scalp = report.strategies.find((stats) => stats.strategy === 'scalp')!
     expect(scalp.trades).toBe(4)
     expect(scalp.wins).toBe(2)
     expect(scalp.profitFactor).toBeCloseTo(18 / 9, 6)
     expect(scalp.maxDrawdownPct).toBeCloseTo(((1100 - 900) / 1100) * 100, 6)
     expect(scalp.confidenceProfitablePct).toBeNull()
     expect(report.readiness.ready).toBe(false)
-    expect(report.readiness.checks.find((c) => c.key === 'trades')?.passed).toBe(false)
+    expect(report.readiness.checks.find((value) => value.key === 'trades')?.passed).toBe(false)
   })
 })

@@ -91,6 +91,10 @@ export class Store {
         .map((row) => String(row['mint'])),
     )
   }
+  /** Model calls are only needed for today's totals. */
+  dropCallsBefore(time: number) {
+    this.#db.prepare("DELETE FROM docs WHERE kind='call' AND at<?").run(time)
+  }
   /** Clears paper results so a new experiment starts clean. Settings and usage history stay. */
   resetPaper() {
     this.#db.exec(

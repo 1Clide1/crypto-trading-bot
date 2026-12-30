@@ -5,6 +5,7 @@ import type {
   Candidate,
   Decision,
   DeskMode,
+  DeskReport,
   DeskSnapshot,
   ExitDecision,
   FeedEvent,
@@ -19,6 +20,7 @@ import type {
 import type { Store } from './store.ts'
 import type { UsageTracker } from './agents/usage.ts'
 import { agreedStrategy, combine } from './agents/judges.ts'
+import { projectBalance } from './projection.ts'
 import type { Judges } from './agents/judges.ts'
 import type { AxiomWindow } from './browser/axiom.ts'
 
@@ -615,6 +617,7 @@ export class Desk {
       const now = this.#now()
       if (midnight(now) !== this.#day) {
         this.#day = midnight(now)
+        this.#deps.store.dropCallsBefore(this.#day)
         for (const account of this.accounts)
           this.#account(account.strategy, (account) => ({
             ...account,
@@ -661,7 +664,7 @@ export class Desk {
             detail: `${account.strategy} reached its ${this.settings.dailyLossLimitPct}% daily loss limit.`,
           })
       }
-      if (this.running && now - this.#lastEquityAt > MIN) {
+      if (this.running && now - this.#lastEquityAt > 5 * MIN) {
         this.#lastEquityAt = now
         for (const account of this.accounts)
           this.#deps.store.addEquity({
@@ -725,15 +728,19 @@ export class Desk {
       nextScanAt: this.#nextScan,
     }
   }
-  analytics() {
+  analytics(): DeskReport {
     const { engine, store } = this.#deps
-    return engine.analytics({
-      trades: store.trades(),
+    const trades = store.trades()
+    const now = this.#now()
+    const report = engine.analytics({
+      trades,
       decisions: store.decisions(),
       equity: store.equity(),
       settings: this.settings,
-      now: this.#now(),
+      now,
     })
+    const projections = this.accounts.map((account) => projectBalance(account, trades, now))
+    return { ...report, projections }
   }
   shutdown() {
     clearInterval(this.#priceTimer)

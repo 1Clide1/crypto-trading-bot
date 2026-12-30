@@ -11,12 +11,20 @@ export function feeUsd(notionalUsd: number, feePct: number, fixedFeeUsd: number)
   return notionalUsd * (feePct / 100) + fixedFeeUsd
 }
 
-export function buyFillPrice(mid: number, sizeUsd: number, liquidityUsd: number): { price: number; impactPct: number } {
+export function buyFillPrice(
+  mid: number,
+  sizeUsd: number,
+  liquidityUsd: number,
+): { price: number; impactPct: number } {
   const impact = impactPct(sizeUsd, liquidityUsd)
   return { price: mid * (1 + impact / 100), impactPct: impact }
 }
 
-export function sellFillPrice(mid: number, sizeUsd: number, liquidityUsd: number): { price: number; impactPct: number } {
+export function sellFillPrice(
+  mid: number,
+  sizeUsd: number,
+  liquidityUsd: number,
+): { price: number; impactPct: number } {
   const impact = impactPct(sizeUsd, liquidityUsd)
   return { price: mid * (1 - impact / 100), impactPct: impact }
 }

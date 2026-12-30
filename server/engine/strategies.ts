@@ -1,4 +1,10 @@
-import type { Candidate, EntrySignal, Settings, StrategyId, StrategyInfo } from '../../shared/types.ts'
+import type {
+  Candidate,
+  EntrySignal,
+  Settings,
+  StrategyId,
+  StrategyInfo,
+} from '../../shared/types.ts'
 
 export const STRATEGIES: StrategyInfo[] = [
   {
@@ -46,9 +52,9 @@ export const STRATEGIES: StrategyInfo[] = [
 ]
 
 export function strategyById(id: StrategyId): StrategyInfo {
-  const s = STRATEGIES.find((x) => x.id === id)
-  if (!s) throw new Error(`unknown strategy ${id}`)
-  return s
+  const found = STRATEGIES.find((strategy) => strategy.id === id)
+  if (!found) throw new Error(`unknown strategy ${id}`)
+  return found
 }
 
 export function cappedStopPct(id: StrategyId, settings: Settings): number {
@@ -59,14 +65,17 @@ function rising(pct: number | null, min: number): boolean {
   return pct !== null && pct >= min
 }
 
-export function signalsFor(c: Candidate): EntrySignal[] {
-  const m5 = c.m5.priceChangePct
-  const h1 = c.h1.priceChangePct
-  const h6 = c.h6.priceChangePct
-  const buyLead = c.m5.buyVolumeUsd > c.m5.sellVolumeUsd
+export function signalsFor(coin: Candidate): EntrySignal[] {
+  const m5 = coin.m5.priceChangePct
+  const h1 = coin.h1.priceChangePct
+  const h6 = coin.h6.priceChangePct
+  const buyLead = coin.m5.buyVolumeUsd > coin.m5.sellVolumeUsd
 
   const scalpEnter = rising(m5, 3) && rising(h1, 0) && buyLead
-  const pullbackEnter = rising(h1, 5) && m5 !== null && m5 <= -1 && m5 >= -8 && (h6 === null || h6 > -5)
+  const pullbackEnter =
+    rising(h1, 5) && m5 !== null && m5 <= -1 && m5 >= -8 && (h6 === null || h6 > -5)
+  const pullbackHour = h1 ?? 0
+  const pullbackDip = m5 ?? 0
   const runnerEnter = rising(h1, 8) && rising(h6, 15) && (m5 === null || m5 >= 0)
 
   return [
@@ -81,15 +90,16 @@ export function signalsFor(c: Candidate): EntrySignal[] {
     {
       strategy: 'pullback',
       enter: pullbackEnter,
-      strength: pullbackEnter && m5 !== null && h1 !== null ? Math.min(1, (h1 / 20) * (-m5 / 8)) : 0,
+      strength: pullbackEnter ? Math.min(1, (pullbackHour / 20) * (-pullbackDip / 8)) : 0,
       reason: pullbackEnter
-        ? `1h ${h1!.toFixed(2)}% uptrend with a 5m dip of ${m5!.toFixed(2)}%`
+        ? `1h ${pullbackHour.toFixed(2)}% uptrend with a 5m dip of ${pullbackDip.toFixed(2)}%`
         : 'needs 1h ≥ 5% and a 5m dip between -8% and -1%',
     },
     {
       strategy: 'runner',
       enter: runnerEnter,
-      strength: runnerEnter && h1 !== null && h6 !== null ? Math.min(1, (h1 / 25 + h6 / 40) / 2) : 0,
+      strength:
+        runnerEnter && h1 !== null && h6 !== null ? Math.min(1, (h1 / 25 + h6 / 40) / 2) : 0,
       reason: runnerEnter
         ? `momentum held: 1h ${h1!.toFixed(2)}%, 6h ${h6!.toFixed(2)}%`
         : 'needs 1h ≥ 8%, 6h ≥ 15%, and 5m not rolling over',

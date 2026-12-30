@@ -1,4 +1,11 @@
-import type { Account, Candidate, Position, RiskVerdict, Settings, StrategyId } from '../../shared/types.ts'
+import type {
+  Account,
+  Candidate,
+  Position,
+  RiskVerdict,
+  Settings,
+  StrategyId,
+} from '../../shared/types.ts'
 import { feeUsd, impactPct } from './fills.ts'
 import { cappedStopPct, EXPECTED_MOVE_PCT } from './strategies.ts'
 
@@ -6,7 +13,7 @@ function veto(veto: string, detail: string): RiskVerdict {
   return { ok: false, sizeUsd: 0, veto, detail }
 }
 
-export function risk(a: {
+export function risk(input: {
   account: Account
   strategy: StrategyId
   candidate: Candidate
@@ -14,7 +21,7 @@ export function risk(a: {
   open: Position[]
   settings: Settings
 }): RiskVerdict {
-  const { account, strategy, candidate, confidence, open, settings } = a
+  const { account, strategy, candidate, confidence, open, settings } = input
 
   if (account.strategy !== strategy) {
     return veto('account-mismatch', `account is ${account.strategy}, request is ${strategy}`)
@@ -24,7 +31,7 @@ export function risk(a: {
     return veto('confidence', `confidence ${confidence.toFixed(2)} < ${settings.minConfidence}`)
   }
 
-  if (open.some((p) => p.strategy === strategy && p.tokensRemaining > 0)) {
+  if (open.some((position) => position.strategy === strategy && position.tokensRemaining > 0)) {
     return veto('one-at-a-time', `strategy ${strategy} already has an open position`)
   }
 
@@ -41,10 +48,12 @@ export function risk(a: {
 
   const bank = account.startUsd
   const riskUsd = bank * (settings.riskPerTradePct / 100)
-  let sizeUsd = riskUsd / (stopPct / 100)
-  sizeUsd = Math.min(sizeUsd, bank * (settings.maxPositionPct / 100))
-  sizeUsd = Math.min(sizeUsd, account.cashUsd)
-  sizeUsd = Math.min(sizeUsd, candidate.liquidityUsd * 0.02)
+  const sizeUsd = Math.min(
+    riskUsd / (stopPct / 100),
+    bank * (settings.maxPositionPct / 100),
+    account.cashUsd,
+    candidate.liquidityUsd * 0.02,
+  )
 
   if (!(sizeUsd > settings.fixedFeeUsd * 2)) {
     return veto('size', `size $${sizeUsd.toFixed(2)} cannot cover fees`)
@@ -57,7 +66,10 @@ export function risk(a: {
   const roundTripPct = ((buyFee + sellFee) / sizeUsd) * 100 + impact * 2
   const expected = EXPECTED_MOVE_PCT[strategy]
   if (roundTripPct >= expected) {
-    return veto('costs', `round-trip costs ${roundTripPct.toFixed(2)}% eat the expected ${expected}% move`)
+    return veto(
+      'costs',
+      `round-trip costs ${roundTripPct.toFixed(2)}% eat the expected ${expected}% move`,
+    )
   }
 
   return {

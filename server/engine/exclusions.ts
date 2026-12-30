@@ -21,24 +21,67 @@ const EXCLUDED_MINTS = new Set<string>([
   '7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs', // ETH Portal
 ])
 
-const EXCLUDED_TAGS = new Set(['stable', 'stocks', 'xstocks', 'equities', 'rwa', 'commodities', 'major', 'lst'])
+const EXCLUDED_TAGS = new Set([
+  'stable',
+  'stocks',
+  'xstocks',
+  'equities',
+  'rwa',
+  'commodities',
+  'major',
+  'lst',
+])
 
 const LST_SYMBOLS = new Set([
-  'SOL', 'WSOL', 'MSOL', 'JITOSOL', 'BSOL', 'JUPSOL', 'INF', 'HSOL', 'VSOL', 'STSOL', 'BNSOL', 'JSOL', 'LST',
+  'SOL',
+  'WSOL',
+  'MSOL',
+  'JITOSOL',
+  'BSOL',
+  'JUPSOL',
+  'INF',
+  'HSOL',
+  'VSOL',
+  'STSOL',
+  'BNSOL',
+  'JSOL',
+  'LST',
 ])
 
 const STABLE_SYMBOLS = new Set([
-  'USDC', 'USDT', 'USDH', 'USDS', 'PYUSD', 'USD1', 'UXD', 'DAI', 'FDUSD', 'USDE', 'CASH', 'JUPUSD',
+  'USDC',
+  'USDT',
+  'USDH',
+  'USDS',
+  'PYUSD',
+  'USD1',
+  'UXD',
+  'DAI',
+  'FDUSD',
+  'USDE',
+  'CASH',
+  'JUPUSD',
 ])
 
-export function isExcludedToken(a: { mint: string; symbol: string; name: string; tags?: string[] }): boolean {
-  if (EXCLUDED_MINTS.has(a.mint)) return true
-  const tags = a.tags ?? []
-  if (tags.some((t) => EXCLUDED_TAGS.has(t.toLowerCase()))) return true
-  const sym = a.symbol.replace(/^\$/, '').toUpperCase()
-  if (LST_SYMBOLS.has(sym) || STABLE_SYMBOLS.has(sym)) return true
-  const name = a.name.toLowerCase()
-  if (name.includes('wrapped sol') || name.includes('liquid stak') || name.includes('solana classic')) return true
-  if (/\bxstock\b/i.test(a.name) || /\bstock\b/i.test(a.symbol)) return true
+export function isExcludedToken(token: {
+  mint: string
+  symbol: string
+  name: string
+  tags?: string[]
+}): boolean {
+  if (EXCLUDED_MINTS.has(token.mint)) return true
+  const tags = token.tags ?? []
+  if (tags.some((tag) => EXCLUDED_TAGS.has(tag.toLowerCase()))) return true
+  const symbol = token.symbol.replace(/^\$/, '').toUpperCase()
+  if (LST_SYMBOLS.has(symbol) || STABLE_SYMBOLS.has(symbol)) return true
+  const name = token.name.toLowerCase()
+  if (
+    name.includes('wrapped sol') ||
+    name.includes('liquid stak') ||
+    name.includes('solana classic')
+  ) {
+    return true
+  }
+  if (/\bxstock\b/i.test(token.name) || /\bstock\b/i.test(token.symbol)) return true
   return false
 }

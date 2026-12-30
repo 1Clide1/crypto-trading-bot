@@ -86,7 +86,7 @@ function setup(
     strategy?: 'scalp' | 'runner'
   } = {},
 ) {
-  const st = { now: NOON, price: 1 as number | null }
+  const market = { now: NOON, price: 1 as number | null }
   const store = new Store(':memory:')
   const usage = new UsageTracker(store)
   usage.setConfigured('claude', true)
@@ -109,9 +109,9 @@ function setup(
       rejections: [],
     }),
     fetchPrices: async (ms): Promise<PriceTick[]> =>
-      st.price === null
+      market.price === null
         ? []
-        : ms.map((mint) => ({ mint, priceUsd: st.price!, liquidityUsd: 5e5, at: st.now })),
+        : ms.map((mint) => ({ mint, priceUsd: market.price!, liquidityUsd: 5e5, at: market.now })),
   }
   const stats = {
     top10Pct: 15,
@@ -142,10 +142,10 @@ function setup(
     axiom,
     coins,
     judges: { judge },
-    now: () => st.now,
+    now: () => market.now,
   })
   open.push(desk)
-  return { st, store, usage, desk, axiom, judge, coins }
+  return { market, store, usage, desk, axiom, judge, coins, engine }
 }
 async function bought(options: Parameters<typeof setup>[0] = {}) {
   const bench = setup(options)
@@ -178,30 +178,30 @@ describe('desk', () => {
     expect(store.benched(NOON).has('M')).toBe(true)
   })
   it('hands control back when Axiom signs out, but still runs stops', async () => {
-    const { desk, axiom, st, judge } = await bought()
+    const { desk, axiom, market, judge } = await bought()
     axiom.state = 'waiting-for-sign-in'
     await desk.scan()
     expect(desk.snapshot().modeDetail).toMatch(/your turn/i)
     expect(judge).toHaveBeenCalledTimes(1)
-    st.now += 5000
-    st.price = 0.85
+    market.now += 5000
+    market.price = 0.85
     await desk.priceTick()
     expect(desk.positions).toHaveLength(0)
     expect(desk.snapshot().trades[0]!.exitReason).toBe('stop')
   })
   it('fills a gap through the stop at the gapped price', async () => {
-    const { desk, st } = await bought()
-    st.now += 2000
-    st.price = 0.6
+    const { desk, market } = await bought()
+    market.now += 2000
+    market.price = 0.6
     await desk.priceTick()
     expect(desk.snapshot().trades[0]!.pnlPct).toBeLessThan(-39)
   })
   it('moves to the other model when one runs out, and keeps the position', async () => {
-    const { desk, usage, st } = await bought()
+    const { desk, usage, market } = await bought()
     usage.reportWindows(
       'claude',
-      [{ label: '5-hour limit', usedPct: 92, resetsAt: st.now + 60 * MIN }],
-      st.now,
+      [{ label: '5-hour limit', usedPct: 92, resetsAt: market.now + 60 * MIN }],
+      market.now,
     )
     await desk.priceTick()
     expect(desk.positions).toHaveLength(1)
@@ -213,7 +213,7 @@ describe('desk', () => {
     ).toBe(true)
   })
   it('closes everything and waits for the earliest reset when both run out, then resumes', async () => {
-    const { desk, usage, st } = await bought()
+    const { desk, usage, market } = await bought()
     usage.reportWindows(
       'claude',
       [{ label: '5-hour limit', usedPct: 95, resetsAt: NOON + 60 * MIN }],
@@ -224,20 +224,20 @@ describe('desk', () => {
     expect(desk.positions).toHaveLength(0)
     expect(desk.snapshot().trades[0]!.exitReason).toBe('usage-limit')
     expect(desk.pausedUntil).toBe(NOON + 30 * MIN)
-    st.now = NOON + 31 * MIN
+    market.now = NOON + 31 * MIN
     await desk.priceTick()
     expect(desk.pausedUntil).toBeNull()
     expect(desk.running).toBe(true)
   })
   it('grades past decisions, including skipped ones', async () => {
-    const { desk, store, st } = await bought({ answers: [answer('claude', 0.5)] })
-    st.now += 11_000
-    st.price = 1.12
+    const { desk, store, market } = await bought({ answers: [answer('claude', 0.5)] })
+    market.now += 11_000
+    market.price = 1.12
     await desk.priceTick()
     expect(store.decisions()[0]!.outcome).toBe(true)
   })
   it('resumes open positions after a restart', async () => {
-    const { desk, store, st } = await bought()
+    const { desk, store, market } = await bought()
     const again = new Desk({
       engine: real,
       store,
@@ -253,7 +253,7 @@ describe('desk', () => {
       },
       coins: { byMint: async () => [], byPool: async () => [] },
       judges: { judge: async () => ({ answers: [], failures: [] }) },
-      now: () => st.now,
+      now: () => market.now,
     })
     expect(again.positions).toEqual(desk.positions)
     again.positions = []
@@ -266,7 +266,7 @@ describe('desk', () => {
     expect(judge.mock.calls[0]![0]).toMatchObject({ bundlerPct: 3, axiom: { snipersPct: 1 } })
   })
   it('stops the agents while the user has control, keeps stops, then starts fresh', async () => {
-    const { desk, st, judge } = await bought()
+    const { desk, market, judge } = await bought()
     desk.takeOver()
     await desk.scan()
     expect(judge).toHaveBeenCalledTimes(1)
@@ -276,12 +276,16 @@ describe('desk', () => {
       running: true,
       nextScanAt: null,
     })
-    st.now += 5000
-    st.price = 0.8
+    market.now += 5000
+    market.price = 0.8
     await desk.priceTick()
     expect(desk.positions).toHaveLength(0)
     desk.handBack()
-    expect(desk.snapshot()).toMatchObject({ control: 'agents', candidates: [], nextScanAt: st.now })
+    expect(desk.snapshot()).toMatchObject({
+      control: 'agents',
+      candidates: [],
+      nextScanAt: market.now,
+    })
   })
   it('drops a judgment that arrives after the user took over', async () => {
     const { desk, judge } = setup()
@@ -321,6 +325,32 @@ describe('desk', () => {
         .map((trade) => trade.pickedBy)
         .toSorted(),
     ).toEqual(['agents', 'rule'])
+  })
+  it('opens one position per strategy when two coins are approved together', async () => {
+    const { desk, engine } = setup()
+    const other = { ...coin, mint: 'OTHER', symbol: 'OTHER' }
+    engine.funnel = () => ({
+      survivors: [coin, other].map((candidate) => ({
+        candidate,
+        score: { total: 80, parts: [] },
+        signals: [{ strategy: 'scalp', enter: true, strength: 1, reason: '' }],
+      })),
+      rejections: [],
+    })
+    desk.start(false)
+    await desk.scan()
+    expect(desk.positions).toHaveLength(1)
+  })
+  it('sells once when the user closes a position while prices are loading', async () => {
+    const { desk, market, store, engine } = await bought()
+    engine.fetchPrices = async (mints) => {
+      desk.closeOne(desk.positions[0]!.id)
+      return mints.map((mint) => ({ mint, priceUsd: 0.5, liquidityUsd: 5e5, at: market.now }))
+    }
+    await desk.priceTick()
+    expect(store.trades()).toHaveLength(1)
+    const account = desk.accounts.find((entry) => entry.strategy === 'scalp')!
+    expect(account.cashUsd).toBeCloseTo(account.startUsd + store.trades()[0]!.pnlUsd, 6)
   })
   it('close everything stops the desk', async () => {
     const { desk } = await bought()

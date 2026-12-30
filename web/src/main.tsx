@@ -10,6 +10,7 @@ import {
   Button,
   MODEL,
   Problem,
+  STRATEGY,
   post,
   signed,
   tone,
@@ -63,8 +64,6 @@ function Bar({
 }) {
   const now = useNow()
   const { error, busy, run } = useAction()
-  const total = desk.accounts.reduce((total, account) => total + account.equityUsd, 0)
-  const start = desk.accounts.reduce((total, account) => total + account.startUsd, 0)
   const signedIn = desk.axiom.state === 'signed-in'
   const next = desk.nextScanAt === null ? null : Math.ceil((desk.nextScanAt - now) / 1000)
   const begin = (practice: boolean) => {
@@ -74,13 +73,20 @@ function Bar({
   }
   return (
     <header className="flex flex-wrap items-center gap-x-6 gap-y-3 rounded-lg bg-panel px-4 py-3">
-      <div>
-        <h1 className="text-[13px] text-soft">Paper balance</h1>
-        <p className="flex items-baseline gap-2">
-          <b className="text-3xl leading-none font-semibold">{usd(total)}</b>
-          <span className={tone(total - start)}>{signed(total - start)}</span>
-        </p>
-      </div>
+      <h1 className="sr-only">Trading desk, paper money</h1>
+      <dl className="flex flex-wrap gap-x-7 gap-y-2">
+        {desk.accounts.map((account) => (
+          <div key={account.strategy}>
+            <dt className="text-[13px] text-soft">{STRATEGY[account.strategy]}</dt>
+            <dd className="flex items-baseline gap-2">
+              <b className="text-2xl leading-none font-semibold">{usd(account.equityUsd)}</b>
+              <span className={tone(account.equityUsd - account.startUsd)}>
+                {signed(account.equityUsd - account.startUsd)}
+              </span>
+            </dd>
+          </div>
+        ))}
+      </dl>
       <div className="min-w-0 flex-1 basis-56">
         <p className="font-semibold">
           {MODE[desk.mode]}

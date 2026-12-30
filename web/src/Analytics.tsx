@@ -3,14 +3,15 @@ import type { UTCTimestamp } from 'lightweight-charts'
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type {
-  AnalyticsReport,
+  DeskReport,
   DeskSnapshot,
   EquityPoint,
   PickedBy,
+  Projection,
   StrategyId,
   Trade,
 } from '../../shared/types.ts'
-import { Button, EXIT, MODEL, STRATEGY, get, pct, share, signed, tone } from './lib.tsx'
+import { Button, EXIT, MODEL, STRATEGY, get, pct, share, signed, tone, usd } from './lib.tsx'
 
 interface Backtest {
   generatedAt: number
@@ -121,6 +122,33 @@ const Section = ({
   </section>
 )
 
+function projectionRow(projection: Projection) {
+  const { strategy, trades, tradesNeeded, tradesPerDay, daysToDouble, balances } = projection
+  const waiting = `needs ${tradesNeeded - trades} more trades`
+  const balanceAfter = (days: number) => {
+    const balance = balances.find((entry) => entry.days === days)
+    if (!balance) return waiting
+    return (
+      <span key={days}>
+        <b>{usd(balance.middleUsd)}</b>
+        <span className="block text-[13px] text-soft">
+          {usd(balance.lowUsd, 0)} to {usd(balance.highUsd, 0)}
+        </span>
+      </span>
+    )
+  }
+  const doubling = daysToDouble === null ? 'not while losing' : `${Math.ceil(daysToDouble)} days`
+  return {
+    key: strategy,
+    cells: [
+      STRATEGY[strategy],
+      tradesPerDay === null ? waiting : tradesPerDay.toFixed(1),
+      ...[7, 30, 90].map(balanceAfter),
+      balances.length ? doubling : waiting,
+    ],
+  }
+}
+
 function pickRows(trades: Trade[]) {
   const names: Record<PickedBy, string> = {
     rule: 'Rule only',
@@ -188,7 +216,7 @@ function download(trades: Trade[]) {
   URL.revokeObjectURL(url)
 }
 
-function headline(report: AnalyticsReport): string {
+function headline(report: DeskReport): string {
   const closed = report.strategies.reduce((total, stats) => total + stats.trades, 0)
   if (!closed) return 'No finished trades yet'
   const best = report.strategies.find((stats) => stats.strategy === report.best)
@@ -199,12 +227,12 @@ function headline(report: AnalyticsReport): string {
 }
 
 export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }) {
-  const [report, setReport] = useState<AnalyticsReport | null>(null)
+  const [report, setReport] = useState<DeskReport | null>(null)
   const [test, setTest] = useState<Backtest | null>(null)
   const [failed, setFailed] = useState(false)
   const latest = desk.trades[0]?.id
   useEffect(() => {
-    const load = () => void get<AnalyticsReport>('analytics').then(setReport, () => setFailed(true))
+    const load = () => void get<DeskReport>('analytics').then(setReport, () => setFailed(true))
     load()
     const timer = setInterval(load, 30_000)
     return () => clearInterval(timer)
@@ -273,6 +301,22 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
                 : share(stats.confidenceProfitablePct),
             ],
           }))}
+        />
+      </Section>
+      <Section
+        title="If results stay the same"
+        note="Repeats each strategy’s own results so far at the same pace. Nine times out of ten the balance should land inside the range, but only if the market keeps behaving the same way."
+      >
+        <Table
+          head={[
+            'Strategy',
+            'Trades a day',
+            'After 7 days',
+            'After 30 days',
+            'After 90 days',
+            'Doubles in',
+          ]}
+          rows={report.projections.map(projectionRow)}
         />
       </Section>
       {report.equity.length > 1 && (

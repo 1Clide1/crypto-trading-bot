@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
-const here = (p: string) => fileURLToPath(new URL(p, import.meta.url))
+const here = (folder: string) => fileURLToPath(new URL(folder, import.meta.url))
 
 export default defineConfig({
   root: here('web'),

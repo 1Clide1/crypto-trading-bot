@@ -49,7 +49,7 @@ flowchart LR
 
 ### The strategies
 
-Three run side by side, each with its own pretend $1,000, so they can be compared fairly.
+Three run side by side, each with its own pretend $100, so they can be compared fairly.
 
 | Strategy | Buys                          | Sells at a loss of | Takes profit at |
 | -------- | ----------------------------- | ------------------ | --------------- |
@@ -93,11 +93,14 @@ checks. Until all of them pass, treat every strategy as unproven.
 `npm run backtest` replays the strategies on recent prices, and `npm run research` compares rules with
 random entries. Past results do not predict future ones. Most people who trade these coins lose money.
 
+Analytics also projects each strategy forward: what $100 could become in 7, 30 and 90 days if results
+stay the same, with a range instead of a single promise. It stays blank until a strategy has 20 trades.
+
 ## Dark and light
 
-| Dark                               | Light                                |
-| ---------------------------------- | ------------------------------------ |
-| ![Dark mode](docs/desk.png)        | ![Light mode](docs/desk-light.png)   |
+| Dark                        | Light                              |
+| --------------------------- | ---------------------------------- |
+| ![Dark mode](docs/desk.png) | ![Light mode](docs/desk-light.png) |
 
 ## For developers
 
@@ -110,11 +113,11 @@ server/desk.ts   the loop that ties it together
 web/             React and Tailwind interface
 ```
 
-| Command          | What it does                              |
-| ---------------- | ----------------------------------------- |
-| `npm run dev`    | Runs with live reload                     |
-| `npm run check`  | Types, lint, formatting and tests         |
-| `npm run format` | Formats everything with Prettier          |
+| Command          | What it does                      |
+| ---------------- | --------------------------------- |
+| `npm run dev`    | Runs with live reload             |
+| `npm run check`  | Types, lint, formatting and tests |
+| `npm run format` | Formats everything with Prettier  |
 
 Trade history and settings stay in `data/`, which git ignores. The server only listens on your own
 computer and refuses requests from other websites.

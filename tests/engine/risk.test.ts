@@ -13,7 +13,7 @@ const account: Account = {
 
 describe('risk sizing and vetoes', () => {
   it('sizes from riskPerTradePct and the stop, then applies caps', () => {
-    const v = risk({
+    const verdict = risk({
       account,
       strategy: 'scalp',
       candidate: candidate({ liquidityUsd: 1_000_000 }),
@@ -21,13 +21,12 @@ describe('risk sizing and vetoes', () => {
       open: [],
       settings,
     })
-    expect(v.ok).toBe(true)
-    // 1% of 1000 = $10 risk, scalp stop 6% => $166.67, capped by maxPositionPct 10% => $100
-    expect(v.sizeUsd).toBeCloseTo(100, 6)
+    expect(verdict.ok).toBe(true)
+    expect(verdict.sizeUsd).toBeCloseTo(100, 6)
   })
 
   it('caps size at 2% of pool liquidity', () => {
-    const v = risk({
+    const verdict = risk({
       account,
       strategy: 'scalp',
       candidate: candidate({ liquidityUsd: 1_000 }),
@@ -35,11 +34,11 @@ describe('risk sizing and vetoes', () => {
       open: [],
       settings: { ...settings, minLiquidityUsd: 0 },
     })
-    expect(v.sizeUsd).toBeLessThanOrEqual(20)
+    expect(verdict.sizeUsd).toBeLessThanOrEqual(20)
   })
 
   it('caps size at cash', () => {
-    const v = risk({
+    const verdict = risk({
       account: { ...account, cashUsd: 25 },
       strategy: 'scalp',
       candidate: candidate({ liquidityUsd: 1_000_000 }),
@@ -47,12 +46,12 @@ describe('risk sizing and vetoes', () => {
       open: [],
       settings,
     })
-    expect(v.ok).toBe(true)
-    expect(v.sizeUsd).toBe(25)
+    expect(verdict.ok).toBe(true)
+    expect(verdict.sizeUsd).toBe(25)
   })
 
   it('vetoes a second position in the same strategy', () => {
-    const v = risk({
+    const verdict = risk({
       account,
       strategy: 'scalp',
       candidate: candidate(),
@@ -60,12 +59,12 @@ describe('risk sizing and vetoes', () => {
       open: [position({ strategy: 'scalp' })],
       settings,
     })
-    expect(v.ok).toBe(false)
-    expect(v.veto).toBe('one-at-a-time')
+    expect(verdict.ok).toBe(false)
+    expect(verdict.veto).toBe('one-at-a-time')
   })
 
   it('vetoes when the daily loss limit is hit', () => {
-    const v = risk({
+    const verdict = risk({
       account: { ...account, equityUsd: 940, dayStartEquityUsd: 1000 },
       strategy: 'scalp',
       candidate: candidate(),
@@ -73,12 +72,12 @@ describe('risk sizing and vetoes', () => {
       open: [],
       settings,
     })
-    expect(v.ok).toBe(false)
-    expect(v.veto).toBe('daily-loss')
+    expect(verdict.ok).toBe(false)
+    expect(verdict.veto).toBe('daily-loss')
   })
 
   it('vetoes when round-trip costs eat the expected move', () => {
-    const v = risk({
+    const verdict = risk({
       account,
       strategy: 'scalp',
       candidate: candidate({ liquidityUsd: 200 }),
@@ -86,12 +85,12 @@ describe('risk sizing and vetoes', () => {
       open: [],
       settings: { ...settings, feePct: 5, minLiquidityUsd: 0 },
     })
-    expect(v.ok).toBe(false)
-    expect(v.veto).toBe('costs')
+    expect(verdict.ok).toBe(false)
+    expect(verdict.veto).toBe('costs')
   })
 
   it('vetoes low confidence', () => {
-    const v = risk({
+    const verdict = risk({
       account,
       strategy: 'scalp',
       candidate: candidate(),
@@ -99,7 +98,7 @@ describe('risk sizing and vetoes', () => {
       open: [],
       settings,
     })
-    expect(v.ok).toBe(false)
-    expect(v.veto).toBe('confidence')
+    expect(verdict.ok).toBe(false)
+    expect(verdict.veto).toBe('confidence')
   })
 })

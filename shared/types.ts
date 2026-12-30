@@ -241,7 +241,7 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Settings = {
   coinSource: 'both',
   browserId: null,
-  bankPerStrategyUsd: 1000,
+  bankPerStrategyUsd: 100,
   riskPerTradePct: 1,
   maxPositionPct: 10,
   dailyLossLimitPct: 5,
@@ -361,6 +361,18 @@ export interface AnalyticsReport {
   equity: EquityPoint[]
   readiness: Readiness
 }
+
+/** Where the balance could go if results stay as they are. Empty until there are enough trades. */
+export interface Projection {
+  strategy: StrategyId
+  trades: number
+  tradesNeeded: number
+  tradesPerDay: number | null
+  /** null while the average trade loses money. */
+  daysToDouble: number | null
+  balances: { days: number; lowUsd: number; middleUsd: number; highUsd: number }[]
+}
+export type DeskReport = AnalyticsReport & { projections: Projection[] }
 
 export type UsageLevel = 'ok' | 'warn' | 'stop' | 'unknown' | 'off'
 export interface ProviderUsage {

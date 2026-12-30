@@ -13,68 +13,78 @@ import { isExcludedToken } from './exclusions.ts'
  */
 
 export function emptyWindow(): Window {
-  return { priceChangePct: null, buyVolumeUsd: 0, sellVolumeUsd: 0, buys: 0, sells: 0, traders: 0, holderChangePct: null }
+  return {
+    priceChangePct: null,
+    buyVolumeUsd: 0,
+    sellVolumeUsd: 0,
+    buys: 0,
+    sells: 0,
+    traders: 0,
+    holderChangePct: null,
+  }
 }
 
 export function mapWindow(raw: unknown): Window {
-  const s = asRecord(raw)
-  if (!s) return emptyWindow()
+  const stats = asRecord(raw)
+  if (!stats) return emptyWindow()
   return {
-    priceChangePct: num(s.priceChange),
-    buyVolumeUsd: num(s.buyVolume) ?? 0,
-    sellVolumeUsd: num(s.sellVolume) ?? 0,
-    buys: num(s.numBuys) ?? 0,
-    sells: num(s.numSells) ?? 0,
-    traders: num(s.numTraders) ?? 0,
-    holderChangePct: num(s.holderChange),
+    priceChangePct: num(stats.priceChange),
+    buyVolumeUsd: num(stats.buyVolume) ?? 0,
+    sellVolumeUsd: num(stats.sellVolume) ?? 0,
+    buys: num(stats.numBuys) ?? 0,
+    sells: num(stats.numSells) ?? 0,
+    traders: num(stats.numTraders) ?? 0,
+    holderChangePct: num(stats.holderChange),
   }
 }
 
 function ageMinutes(createdAt: unknown, now: number): number | null {
   const iso = str(createdAt)
   if (!iso) return null
-  const t = Date.parse(iso)
-  if (!Number.isFinite(t)) return null
-  return Math.max(0, (now - t) / 60_000)
+  const created = Date.parse(iso)
+  if (!Number.isFinite(created)) return null
+  return Math.max(0, (now - created) / 60_000)
 }
 
 export function mapJupiterToken(raw: unknown, now: number): Candidate | null {
-  const t = asRecord(raw)
-  if (!t) return null
-  const mint = str(t.id)
-  const symbol = str(t.symbol)
-  const name = str(t.name)
+  const token = asRecord(raw)
+  if (!token) return null
+  const mint = str(token.id)
+  const symbol = str(token.symbol)
+  const name = str(token.name)
   if (!mint || !symbol || !name) return null
 
-  const tags = Array.isArray(t.tags) ? t.tags.filter((x): x is string => typeof x === 'string') : []
+  const tags = Array.isArray(token.tags)
+    ? token.tags.filter((tag): tag is string => typeof tag === 'string')
+    : []
   if (isExcludedToken({ mint, symbol, name, tags })) return null
 
-  const priceUsd = num(t.usdPrice)
-  const mcapUsd = num(t.mcap)
-  const liquidityUsd = num(t.liquidity)
+  const priceUsd = num(token.usdPrice)
+  const mcapUsd = num(token.mcap)
+  const liquidityUsd = num(token.liquidity)
   if (priceUsd === null || mcapUsd === null || liquidityUsd === null) return null
   if (!(priceUsd > 0) || !(mcapUsd > 0) || !(liquidityUsd >= 0)) return null
 
-  const audit = asRecord(t.audit)
-  const firstPool = asRecord(t.firstPool)
-  const pairAddress = str(t.graduatedPool) ?? str(firstPool?.id)
+  const audit = asRecord(token.audit)
+  const firstPool = asRecord(token.firstPool)
+  const pairAddress = str(token.graduatedPool) ?? str(firstPool?.id)
 
   return {
     mint,
     symbol,
     name,
-    icon: str(t.icon),
+    icon: str(token.icon),
     pairAddress,
     priceUsd,
     mcapUsd,
     liquidityUsd,
-    holderCount: num(t.holderCount),
-    ageMinutes: ageMinutes(firstPool?.createdAt ?? t.createdAt, now),
-    m5: mapWindow(t.stats5m),
-    h1: mapWindow(t.stats1h),
-    h6: mapWindow(t.stats6h),
-    h24: mapWindow(t.stats24h),
-    organicScore: num(t.organicScore),
+    holderCount: num(token.holderCount),
+    ageMinutes: ageMinutes(firstPool?.createdAt ?? token.createdAt, now),
+    m5: mapWindow(token.stats5m),
+    h1: mapWindow(token.stats1h),
+    h6: mapWindow(token.stats6h),
+    h24: mapWindow(token.stats24h),
+    organicScore: num(token.organicScore),
     topHoldersPct: num(audit?.topHoldersPercentage),
     devPct: num(audit?.devBalancePercentage),
     bundlerPct: null,
@@ -89,65 +99,60 @@ export function mapJupiterToken(raw: unknown, now: number): Candidate | null {
 
 export function mapJupiterList(raw: unknown, now: number): Candidate[] {
   if (!Array.isArray(raw)) return []
-  const out: Candidate[] = []
-  for (const row of raw) {
-    const c = mapJupiterToken(row, now)
-    if (c) out.push(c)
-  }
-  return out
+  return raw.flatMap((row) => {
+    const candidate = mapJupiterToken(row, now)
+    return candidate ? [candidate] : []
+  })
 }
 
-export function applyRugcheck(c: Candidate, raw: unknown): Candidate {
-  const r = asRecord(raw)
-  if (!r) return { ...c, bundlerPct: null }
-
-  const risks: string[] = []
-  if (Array.isArray(r.risks)) {
-    for (const item of r.risks) {
-      const rec = asRecord(item)
-      const name = str(rec?.name)
-      if (name) risks.push(name)
-    }
-  }
-
-  let pairAddress = c.pairAddress
-  let lpLockedPct: number | null = null
-  if (Array.isArray(r.markets) && r.markets.length > 0) {
-    let bestLiq = -1
-    let bestLocked: number | null = null
-    let bestPair: string | null = null
-    for (const m of r.markets) {
-      const market = asRecord(m)
-      if (!market) continue
+function bestMarket(markets: unknown[]): {
+  pairAddress: string | null
+  lpLockedPct: number | null
+} {
+  return markets.reduce<{ liq: number; pairAddress: string | null; lpLockedPct: number | null }>(
+    (best, entry) => {
+      const market = asRecord(entry)
+      if (!market) return best
       const lp = asRecord(market.lp)
       const liq = (num(lp?.lpLockedUSD) ?? 0) + (num(lp?.quoteUSD) ?? 0) + (num(lp?.baseUSD) ?? 0)
-      const locked = num(lp?.lpLockedPct)
-      const pubkey = str(market.pubkey)
-      if (liq > bestLiq) {
-        bestLiq = liq
-        bestLocked = locked
-        bestPair = pubkey
-      }
-    }
-    lpLockedPct = bestLocked
-    if (!pairAddress && bestPair) pairAddress = bestPair
-  }
+      if (liq <= best.liq) return best
+      return { liq, pairAddress: str(market.pubkey), lpLockedPct: num(lp?.lpLockedPct) }
+    },
+    { liq: -1, pairAddress: null, lpLockedPct: null },
+  )
+}
 
-  const token = asRecord(r.token)
-  let mintAuthorityDisabled = c.mintAuthorityDisabled
-  let freezeAuthorityDisabled = c.freezeAuthorityDisabled
-  if (mintAuthorityDisabled === null && token) {
-    mintAuthorityDisabled = token.mintAuthority == null ? true : false
-  }
-  if (freezeAuthorityDisabled === null && token) {
-    freezeAuthorityDisabled = token.freezeAuthority == null ? true : false
-  }
+export function applyRugcheck(candidate: Candidate, raw: unknown): Candidate {
+  const report = asRecord(raw)
+  if (!report) return { ...candidate, bundlerPct: null }
+
+  const risks = Array.isArray(report.risks)
+    ? report.risks.flatMap((item) => {
+        const name = str(asRecord(item)?.name)
+        return name ? [name] : []
+      })
+    : []
+
+  const market =
+    Array.isArray(report.markets) && report.markets.length > 0
+      ? bestMarket(report.markets)
+      : { pairAddress: null, lpLockedPct: null }
+
+  const token = asRecord(report.token)
+  const mintAuthorityDisabled =
+    candidate.mintAuthorityDisabled === null && token
+      ? token.mintAuthority == null
+      : candidate.mintAuthorityDisabled
+  const freezeAuthorityDisabled =
+    candidate.freezeAuthorityDisabled === null && token
+      ? token.freezeAuthority == null
+      : candidate.freezeAuthorityDisabled
 
   return {
-    ...c,
-    pairAddress,
-    insiderWallets: num(r.graphInsidersDetected),
-    lpLockedPct,
+    ...candidate,
+    pairAddress: candidate.pairAddress ?? market.pairAddress,
+    insiderWallets: num(report.graphInsidersDetected),
+    lpLockedPct: market.lpLockedPct,
     rugRisks: risks,
     mintAuthorityDisabled,
     freezeAuthorityDisabled,
@@ -155,20 +160,43 @@ export function applyRugcheck(c: Candidate, raw: unknown): Candidate {
   }
 }
 
+function positivePrice(value: unknown): number | null {
+  const parsed = typeof value === 'string' ? Number(value) : num(value)
+  return parsed !== null && Number.isFinite(parsed) && parsed > 0 ? parsed : null
+}
+
+export function mapDexScreenerTicks(raw: unknown, mints: string[], now: number): PriceTick[] {
+  if (!Array.isArray(raw)) return []
+  const wanted = new Set(mints)
+  const best = new Map<string, { priceUsd: number; liquidityUsd: number }>()
+  for (const row of raw) {
+    const pair = asRecord(row)
+    const base = asRecord(pair?.baseToken)
+    const mint = str(base?.address)
+    if (!mint || !wanted.has(mint)) continue
+    const priceUsd = positivePrice(pair?.priceUsd)
+    const liquidityUsd = num(asRecord(pair?.liquidity)?.usd)
+    if (priceUsd === null || liquidityUsd === null || !(liquidityUsd >= 0)) continue
+    const current = best.get(mint)
+    if (!current || liquidityUsd > current.liquidityUsd) {
+      best.set(mint, { priceUsd, liquidityUsd })
+    }
+  }
+  return [...best.entries()].map(([mint, tick]) => ({
+    mint,
+    priceUsd: tick.priceUsd,
+    liquidityUsd: tick.liquidityUsd,
+    at: now,
+  }))
+}
+
 export function mapPriceResponse(raw: unknown, now: number): PriceTick[] {
   const obj = asRecord(raw)
   if (!obj) return []
-  const ticks: PriceTick[] = []
-  for (const [mint, row] of Object.entries(obj)) {
-    const rec = asRecord(row)
-    const priceUsd = num(rec?.usdPrice)
-    if (priceUsd === null || !(priceUsd > 0)) continue
-    ticks.push({
-      mint,
-      priceUsd,
-      liquidityUsd: num(rec?.liquidity),
-      at: now,
-    })
-  }
-  return ticks
+  return Object.entries(obj).flatMap(([mint, row]) => {
+    const record = asRecord(row)
+    const priceUsd = positivePrice(record?.usdPrice)
+    if (priceUsd === null) return []
+    return [{ mint, priceUsd, liquidityUsd: num(record?.liquidity), at: now }]
+  })
 }

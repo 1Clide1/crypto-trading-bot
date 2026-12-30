@@ -9,11 +9,11 @@ import type {
   Trade,
 } from '../../shared/types.ts'
 import { buyFillPrice, feeUsd, sellFillPrice } from './fills.ts'
-import { cappedStopPct, strategyById } from './strategies.ts'
+import { strategyById } from './strategies.ts'
 
 const STALE_MS = 60_000
 
-export function buy(a: {
+export function buy(order: {
   strategy: StrategyId
   candidate: Candidate
   sizeUsd: number
@@ -23,11 +23,11 @@ export function buy(a: {
   now: number
   id: string
 }): { position: Position; fill: Fill } {
-  const { candidate: c, settings: s, now } = a
-  const sizeUsd = a.sizeUsd
-  const buyFee = feeUsd(sizeUsd, s.feePct, s.fixedFeeUsd)
+  const { candidate: coin, settings: settings, now } = order
+  const sizeUsd = order.sizeUsd
+  const buyFee = feeUsd(sizeUsd, settings.feePct, settings.fixedFeeUsd)
   const grossUsd = Math.max(0, sizeUsd - buyFee)
-  const { price, impactPct } = buyFillPrice(c.priceUsd, grossUsd, c.liquidityUsd)
+  const { price, impactPct } = buyFillPrice(coin.priceUsd, grossUsd, coin.liquidityUsd)
   const tokens = price > 0 ? grossUsd / price : 0
 
   const fill: Fill = {
@@ -42,12 +42,12 @@ export function buy(a: {
   }
 
   const position: Position = {
-    id: a.id,
-    strategy: a.strategy,
-    mint: c.mint,
-    symbol: c.symbol,
-    icon: c.icon,
-    pairAddress: c.pairAddress,
+    id: order.id,
+    strategy: order.strategy,
+    mint: coin.mint,
+    symbol: coin.symbol,
+    icon: coin.icon,
+    pairAddress: coin.pairAddress,
     openedAt: now,
     entryPrice: price,
     costUsd: sizeUsd,
@@ -56,117 +56,125 @@ export function buy(a: {
     realizedUsd: 0,
     feesUsd: buyFee,
     peakPrice: price,
-    lastPrice: c.priceUsd,
+    lastPrice: coin.priceUsd,
     lastPriceAt: now,
     takeProfitsHit: 0,
-    liquidityUsd: c.liquidityUsd,
-    confidence: a.confidence,
-    decisionId: a.decisionId,
+    liquidityUsd: coin.liquidityUsd,
+    confidence: order.confidence,
+    decisionId: order.decisionId,
   }
 
   return { position, fill }
 }
 
-export function mark(p: Position, tick: PriceTick): Position {
-  if (tick.mint !== p.mint) return p
-  const peak = Math.max(p.peakPrice, tick.priceUsd)
+export function mark(position: Position, tick: PriceTick): Position {
+  if (tick.mint !== position.mint) return position
+  const peak = Math.max(position.peakPrice, tick.priceUsd)
   return {
-    ...p,
+    ...position,
     lastPrice: tick.priceUsd,
     lastPriceAt: tick.at,
     peakPrice: peak,
-    liquidityUsd: tick.liquidityUsd ?? p.liquidityUsd,
+    liquidityUsd: tick.liquidityUsd ?? position.liquidityUsd,
   }
 }
 
 const PCT_EPS = 1e-9
 
-function gainPct(p: Position, price: number): number {
-  if (!(p.entryPrice > 0)) return 0
-  return ((price - p.entryPrice) / p.entryPrice) * 100
+function gainPct(position: Position, price: number): number {
+  if (!(position.entryPrice > 0)) return 0
+  return ((price - position.entryPrice) / position.entryPrice) * 100
 }
 
-function tpSellFraction(p: Position, sellFractionOfOriginal: number): number {
-  if (!(p.tokens > 0) || !(p.tokensRemaining > 0)) return 1
+function tpSellFraction(position: Position, sellFractionOfOriginal: number): number {
+  if (!(position.tokens > 0) || !(position.tokensRemaining > 0)) return 1
   if (sellFractionOfOriginal >= 0.999) return 1
-  const want = p.tokens * sellFractionOfOriginal
-  return Math.min(1, want / p.tokensRemaining)
+  const want = position.tokens * sellFractionOfOriginal
+  return Math.min(1, want / position.tokensRemaining)
 }
 
-export function exit(p: Position, s: Settings, now: number): ExitDecision | null {
-  if (!(p.tokensRemaining > 0)) return null
+export function exit(position: Position, settings: Settings, now: number): ExitDecision | null {
+  if (!(position.tokensRemaining > 0)) return null
 
-  if (now - p.lastPriceAt >= STALE_MS) {
-    return { sellFraction: 1, reason: 'stale-data', detail: `no fresh tick for ${Math.round((now - p.lastPriceAt) / 1000)}s` }
+  if (now - position.lastPriceAt >= STALE_MS) {
+    return {
+      sellFraction: 1,
+      reason: 'stale-data',
+      detail: `no fresh tick for ${Math.round((now - position.lastPriceAt) / 1000)}s`,
+    }
   }
 
-  const plan = strategyById(p.strategy).exit
-  const stopPct = Math.min(plan.stopPct, s.hardStopPct)
-  const stopPrice = p.entryPrice * (1 - stopPct / 100)
-  if (p.lastPrice <= stopPrice * (1 + PCT_EPS)) {
-    const gapped = p.lastPrice < stopPrice
+  const plan = strategyById(position.strategy).exit
+  const stopPct = Math.min(plan.stopPct, settings.hardStopPct)
+  const stopPrice = position.entryPrice * (1 - stopPct / 100)
+  if (position.lastPrice <= stopPrice * (1 + PCT_EPS)) {
+    const gapped = position.lastPrice < stopPrice
     return {
       sellFraction: 1,
       reason: 'stop',
       detail: gapped
-        ? `gapped through stop: last ${p.lastPrice} < stop ${stopPrice}`
-        : `stop ${stopPct}% hit at ${p.lastPrice}`,
+        ? `gapped through stop: last ${position.lastPrice} < stop ${stopPrice}`
+        : `stop ${stopPct}% hit at ${position.lastPrice}`,
     }
   }
 
-  const g = gainPct(p, p.lastPrice)
-  const nextTp = plan.takeProfits[p.takeProfitsHit]
-  if (nextTp && g + PCT_EPS >= nextTp.atPct) {
+  const gain = gainPct(position, position.lastPrice)
+  const nextTp = plan.takeProfits[position.takeProfitsHit]
+  if (nextTp && gain + PCT_EPS >= nextTp.atPct) {
     return {
-      sellFraction: tpSellFraction(p, nextTp.sellFraction),
+      sellFraction: tpSellFraction(position, nextTp.sellFraction),
       reason: 'take-profit',
-      detail: `take profit ${nextTp.atPct}% hit at ${g.toFixed(2)}%`,
+      detail: `take profit ${nextTp.atPct}% hit at ${gain.toFixed(2)}%`,
     }
   }
 
   if (plan.trail) {
-    const peakGain = gainPct(p, p.peakPrice)
+    const peakGain = gainPct(position, position.peakPrice)
     if (peakGain + PCT_EPS >= plan.trail.armPct) {
-      const trailPrice = p.peakPrice * (1 - plan.trail.trailPct / 100)
-      if (p.lastPrice <= trailPrice * (1 + PCT_EPS)) {
+      const trailPrice = position.peakPrice * (1 - plan.trail.trailPct / 100)
+      if (position.lastPrice <= trailPrice * (1 + PCT_EPS)) {
         return {
           sellFraction: 1,
           reason: 'trail',
-          detail: `trailed ${plan.trail.trailPct}% from peak ${p.peakPrice}`,
+          detail: `trailed ${plan.trail.trailPct}% from peak ${position.peakPrice}`,
         }
       }
     }
   }
 
-  const heldMin = (now - p.openedAt) / 60_000
+  const heldMin = (now - position.openedAt) / 60_000
   if (heldMin >= plan.maxHoldMinutes) {
-    return { sellFraction: 1, reason: 'time', detail: `held ${heldMin.toFixed(1)} min >= ${plan.maxHoldMinutes}` }
+    return {
+      sellFraction: 1,
+      reason: 'time',
+      detail: `held ${heldMin.toFixed(1)} min >= ${plan.maxHoldMinutes}`,
+    }
   }
 
   return null
 }
 
-export function liquidationValue(p: Position, s: Settings): number {
-  if (!(p.tokensRemaining > 0) || !(p.lastPrice > 0)) return 0
-  const midNotional = p.tokensRemaining * p.lastPrice
-  const { price } = sellFillPrice(p.lastPrice, midNotional, p.liquidityUsd)
-  const gross = p.tokensRemaining * price
-  const fee = feeUsd(gross, s.feePct, s.fixedFeeUsd)
+export function liquidationValue(position: Position, settings: Settings): number {
+  if (!(position.tokensRemaining > 0) || !(position.lastPrice > 0)) return 0
+  const midNotional = position.tokensRemaining * position.lastPrice
+  const { price } = sellFillPrice(position.lastPrice, midNotional, position.liquidityUsd)
+  const gross = position.tokensRemaining * price
+  const fee = feeUsd(gross, settings.feePct, settings.fixedFeeUsd)
   return Math.max(0, gross - fee)
 }
 
 export function sell(
-  p: Position,
-  d: ExitDecision,
-  s: Settings,
+  position: Position,
+  decision: ExitDecision,
+  settings: Settings,
   now: number,
 ): { position: Position; fill: Fill; trade: Trade | null } {
-  const frac = Math.max(0, Math.min(1, d.sellFraction))
-  const tokensSold = frac >= 0.999 ? p.tokensRemaining : p.tokensRemaining * frac
-  const midNotional = tokensSold * p.lastPrice
-  const { price, impactPct } = sellFillPrice(p.lastPrice, midNotional, p.liquidityUsd)
+  const frac = Math.max(0, Math.min(1, decision.sellFraction))
+  const tokensSold = frac >= 0.999 ? position.tokensRemaining : position.tokensRemaining * frac
+  const midNotional = tokensSold * position.lastPrice
+  const { price, impactPct } = sellFillPrice(position.lastPrice, midNotional, position.liquidityUsd)
   const grossUsd = tokensSold * price
-  const fee = feeUsd(grossUsd, s.feePct, s.fixedFeeUsd)
+  const fee = feeUsd(grossUsd, settings.feePct, settings.fixedFeeUsd)
   const netUsd = grossUsd - fee
 
   const fill: Fill = {
@@ -180,36 +188,37 @@ export function sell(
     at: now,
   }
 
-  const remaining = Math.max(0, p.tokensRemaining - tokensSold)
-  const closed = remaining <= p.tokens * 1e-12
-  const position: Position = {
-    ...p,
+  const remaining = Math.max(0, position.tokensRemaining - tokensSold)
+  const closed = remaining <= position.tokens * 1e-12
+  const updated: Position = {
+    ...position,
     tokensRemaining: closed ? 0 : remaining,
-    realizedUsd: p.realizedUsd + netUsd,
-    feesUsd: p.feesUsd + fee,
-    takeProfitsHit: d.reason === 'take-profit' ? p.takeProfitsHit + 1 : p.takeProfitsHit,
+    realizedUsd: position.realizedUsd + netUsd,
+    feesUsd: position.feesUsd + fee,
+    takeProfitsHit:
+      decision.reason === 'take-profit' ? position.takeProfitsHit + 1 : position.takeProfitsHit,
   }
 
-  let trade: Trade | null = null
-  if (closed) {
-    const proceedsUsd = position.realizedUsd
-    const pnlUsd = proceedsUsd - p.costUsd
-    trade = {
-      id: p.id,
-      strategy: p.strategy,
-      mint: p.mint,
-      symbol: p.symbol,
-      openedAt: p.openedAt,
-      closedAt: now,
-      costUsd: p.costUsd,
-      proceedsUsd,
-      pnlUsd,
-      pnlPct: p.costUsd > 0 ? (pnlUsd / p.costUsd) * 100 : 0,
-      feesUsd: position.feesUsd,
-      exitReason: d.reason,
-      confidence: p.confidence,
-    }
-  }
+  const trade: Trade | null = closed
+    ? {
+        id: position.id,
+        strategy: position.strategy,
+        mint: position.mint,
+        symbol: position.symbol,
+        openedAt: position.openedAt,
+        closedAt: now,
+        costUsd: position.costUsd,
+        proceedsUsd: updated.realizedUsd,
+        pnlUsd: updated.realizedUsd - position.costUsd,
+        pnlPct:
+          position.costUsd > 0
+            ? ((updated.realizedUsd - position.costUsd) / position.costUsd) * 100
+            : 0,
+        feesUsd: updated.feesUsd,
+        exitReason: decision.reason,
+        confidence: position.confidence,
+      }
+    : null
 
-  return { position, fill, trade }
+  return { position: updated, fill, trade }
 }
