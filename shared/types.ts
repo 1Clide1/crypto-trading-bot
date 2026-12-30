@@ -229,6 +229,8 @@ export interface ProviderUsage {
   configured: boolean
   via: string
   level: UsageLevel
+  /** Every limit the provider reports, not just the tightest one. */
+  windows: { label: string; usedPct: number; resetsAt: number }[]
   usedPct: number | null
   windowLabel: string | null
   resetsAt: number | null
@@ -255,9 +257,12 @@ export interface DeskSnapshot {
   mode: DeskMode
   modeDetail: string
   running: boolean
+  /** Running on public data only, without an Axiom window. */
+  practice: boolean
   pausedUntil: number | null
   axiom: { state: AxiomState; detail: string; url: string | null; browserId: string | null }
-  browsers: BrowserInfo[]
+  browsers: (BrowserInfo & { attachCommand: string })[]
+  attachPort: number
   usage: ProviderUsage[]
   routing: Routing
   accounts: Account[]

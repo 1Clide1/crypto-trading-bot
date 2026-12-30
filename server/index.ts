@@ -1,0 +1,137 @@
+import { createServer } from 'node:http'
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import { readFile } from 'node:fs/promises'
+import { extname, join, normalize, sep } from 'node:path'
+import { z } from 'zod'
+import { DEFAULT_SETTINGS } from '../shared/types.ts'
+import type { Settings } from '../shared/types.ts'
+import { engine } from './engine/index.ts'
+import { Store } from './store.ts'
+import { UsageTracker } from './agents/usage.ts'
+import { Judges } from './agents/judges.ts'
+import { closeClaude } from './agents/claude.ts'
+import { grokSignIn } from './agents/grok.ts'
+import { AxiomWindow, attachCommand } from './browser/axiom.ts'
+import { detectBrowsers } from './browser/detect.ts'
+import { Desk } from './desk.ts'
+
+const PORT = Number(process.env['PORT'] ?? 4321)
+const ATTACH_PORT = 9223
+const ORIGINS = new Set([`http://localhost:${PORT}`, `http://127.0.0.1:${PORT}`])
+const HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`])
+const built = process.argv.includes('--built')
+
+let dirty = true
+const changed = () => { dirty = true }
+const store = new Store(process.env['DESK_DB'])
+const usage = new UsageTracker(store)
+const judges = new Judges(usage)
+const axiom = new AxiomWindow(changed)
+const desk = new Desk({ engine, store, usage, judges, axiom, onChange: changed })
+const [browsers] = await Promise.all([detectBrowsers(), judges.refreshSignIns()])
+
+const num = (min: number, max: number) => z.number().min(min).max(max)
+const model = z.string().regex(/^[\w.-]{2,60}$/)
+const settingsSchema: z.ZodType<Settings> = z.object({
+  browserId: z.string().nullable(), bankPerStrategyUsd: num(50, 1_000_000), riskPerTradePct: num(0.1, 3), maxPositionPct: num(1, 25), dailyLossLimitPct: num(1, 20), hardStopPct: num(2, 10),
+  minMcapUsd: num(50_000, 1e10), maxMcapUsd: num(100_000, 1e12), minLiquidityUsd: num(10_000, 1e9), maxTopHoldersPct: num(5, 100), maxBundlerPct: num(0, 100), minScore: num(0, 100), minConfidence: num(0.5, 0.95),
+  scanSeconds: num(30, 900), agentsPerProvider: z.number().int().min(1).max(3), claudeModel: model, grokModel: model,
+  usageWarnPct: num(10, 95), usageStopPct: num(20, 98), grokDailyTokenBudget: num(10_000, 1e10), feePct: num(0, 10), fixedFeeUsd: num(0, 20),
+}).refine((s) => s.usageWarnPct < s.usageStopPct, 'The warning level must be below the stop level.').refine((s) => s.minMcapUsd < s.maxMcapUsd, 'Minimum market cap must be below the maximum.')
+
+const snapshot = () => ({ ...desk.snapshot(), browsers: browsers.map((b) => ({ ...b, attachCommand: attachCommand(b, ATTACH_PORT) })), attachPort: ATTACH_PORT })
+type Body = Record<string, unknown>
+function choose(body: Body) {
+  const b = browsers.find((x) => x.id === body['browserId'])
+  if (!b) throw new Error('Choose a browser first.')
+  desk.updateSettings({ ...desk.settings, browserId: b.id })
+  return b
+}
+
+const actions: Record<string, (body: Body) => unknown> = {
+  'axiom/open': (b) => { void axiom.open(choose(b)) },
+  'axiom/attach': (b) => { void axiom.attach(choose(b), ATTACH_PORT) },
+  'axiom/confirm': () => axiom.confirmSignedIn(),
+  'axiom/close': () => axiom.close(),
+  'desk/start': (b) => desk.start(b['practice'] === true),
+  'desk/stop': () => desk.stop(),
+  'desk/kill': () => desk.kill(),
+  'desk/close': (b) => desk.closeOne(String(b['id'])),
+  'desk/reset': () => desk.resetPaper(),
+  settings: (b) => desk.updateSettings(settingsSchema.parse({ ...DEFAULT_SETTINGS, ...desk.settings, ...b })),
+  'models/refresh': () => judges.refreshSignIns(),
+  'models/grok-sign-in': async () => { await grokSignIn(); await judges.refreshSignIns() },
+}
+
+const clients = new Set<ServerResponse>()
+setInterval(() => {
+  if (!dirty || !clients.size) return
+  dirty = false
+  const data = `data: ${JSON.stringify(snapshot())}\n\n`
+  for (const c of clients) c.write(data)
+}, 500)
+
+const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' }
+function json(res: ServerResponse, code: number, v: unknown) {
+  res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(v))
+}
+async function readBody(req: IncomingMessage): Promise<Body> {
+  let s = ''
+  for await (const c of req) {
+    s += c
+    if (s.length > 100_000) throw new Error('Request too large.')
+  }
+  return s ? JSON.parse(s) : {}
+}
+
+const vite = built ? null : await (await import('vite')).createServer({ server: { middlewareMode: true, hmr: { port: PORT + 1 } }, appType: 'spa' })
+
+const server = createServer(async (req, res) => {
+  // Only this machine's own page may talk to the desk, even if another site tries.
+  if (!HOSTS.has(req.headers.host ?? '')) return void res.writeHead(403).end()
+  const url = new URL(req.url ?? '/', `http://localhost:${PORT}`)
+  if (!url.pathname.startsWith('/api/')) {
+    if (vite) return void vite.middlewares(req, res)
+    const root = join(process.cwd(), 'dist')
+    const file = normalize(join(root, url.pathname === '/' ? 'index.html' : url.pathname))
+    if (!file.startsWith(root + sep)) return void res.writeHead(403).end()
+    return void readFile(file).then((d) => res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' }).end(d), () => res.writeHead(404).end())
+  }
+  const name = url.pathname.slice(5)
+  try {
+    if (req.method === 'GET' && name === 'stream') {
+      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' })
+      res.write(`data: ${JSON.stringify(snapshot())}\n\n`)
+      clients.add(res)
+      return void req.on('close', () => clients.delete(res))
+    }
+    if (req.method === 'GET' && name === 'analytics') return json(res, 200, desk.analytics())
+    if (req.method === 'GET' && name === 'backtest') return json(res, 200, await readFile('data/backtest.json', 'utf8').then(JSON.parse, () => null))
+    const act = req.method === 'POST' && Object.hasOwn(actions, name) ? actions[name] : undefined
+    if (!act) return json(res, 404, { error: 'Not found' })
+    if (!ORIGINS.has(req.headers.origin ?? '')) return json(res, 403, { error: 'Wrong origin' })
+    await act(await readBody(req))
+    changed()
+    json(res, 200, { ok: true })
+  } catch (e) {
+    json(res, 400, { error: e instanceof z.ZodError ? e.issues.map((i) => [i.path.join('.'), i.message].filter(Boolean).join(': ')).join('; ') : (e as Error).message })
+  }
+})
+server.on('error', (e: NodeJS.ErrnoException) => {
+  console.error(e.code === 'EADDRINUSE' ? `Port ${PORT} is busy. The desk may already be running at http://localhost:${PORT}` : e)
+  process.exit(1)
+})
+server.listen(PORT, '127.0.0.1', () => console.log(`Trading desk: http://localhost:${PORT}  (paper money only)`))
+
+let closing = false
+async function shutdown() {
+  if (closing) return
+  closing = true
+  desk.shutdown()
+  closeClaude()
+  await axiom.close()
+  await vite?.close()
+  store.close()
+  process.exit(0)
+}
+for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK'] as const) process.on(s, () => void shutdown())
