@@ -242,6 +242,9 @@ export interface ProviderUsage {
   sustainableSeats: number | null
 }
 
+/** Which models the desk is using. When one runs low the desk moves to the one with more left. */
+export interface Routing { active: ProviderId[]; preferred: ProviderId | null; detail: string }
+
 export interface BrowserInfo { id: string; name: string; engine: 'chromium' | 'firefox'; path: string }
 export type AxiomState = 'closed' | 'opening' | 'waiting-for-sign-in' | 'signed-in' | 'error'
 export type DeskMode = 'idle' | 'scanning' | 'judging' | 'holding' | 'paused' | 'halted'
@@ -256,6 +259,7 @@ export interface DeskSnapshot {
   axiom: { state: AxiomState; detail: string; url: string | null; browserId: string | null }
   browsers: BrowserInfo[]
   usage: ProviderUsage[]
+  routing: Routing
   accounts: Account[]
   positions: Position[]
   candidates: ScoredCandidate[]

@@ -1,0 +1,20 @@
+# Trading desk: rules for anyone (human or model) working here
+
+## Usage tracking is mandatory
+- Every call the app makes to Claude or Grok goes through `server/agents`, and is recorded by the usage tracker there. No side-channel model calls.
+- The UI always shows a usage visualizer for both models.
+- At 90% used (`usageStopPct`) the user is told, with the time usage resets.
+- When one model runs out, the desk moves to the one with more usage left and says so. Only when neither is available does it close every open position and pause until the earliest reset.
+
+## Money
+- Paper trading only. No code path may place, sign or confirm a real order until the user asks for that stage by name.
+- Stops, sizing and limits are code. No model can widen a stop, raise a size or skip a veto.
+- `null` means unknown. Never turn it into zero, and never show an estimate as a measurement.
+- Never store Axiom credentials or browser profiles. Each launch uses a fresh profile that is deleted on exit.
+
+## Design sources
+The three X posts the user linked are inspiration, not requirements. The Jev model is not used.
+
+## Code
+- TypeScript run directly by Node (erasable syntax only, `.ts` in import paths). `shared/` is the contract between halves; change it only with agreement.
+- `npm run typecheck` and `npm test` pass before a commit.
