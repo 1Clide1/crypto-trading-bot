@@ -87,7 +87,6 @@ export function mapJupiterToken(raw: unknown, now: number): Candidate | null {
     organicScore: num(token.organicScore),
     topHoldersPct: num(audit?.topHoldersPercentage),
     devPct: num(audit?.devBalancePercentage),
-    bundlerPct: null,
     insiderWallets: null,
     mintAuthorityDisabled: bool(audit?.mintAuthorityDisabled),
     freezeAuthorityDisabled: bool(audit?.freezeAuthorityDisabled),
@@ -124,7 +123,7 @@ function bestMarket(markets: unknown[]): {
 
 export function applyRugcheck(candidate: Candidate, raw: unknown): Candidate {
   const report = asRecord(raw)
-  if (!report) return { ...candidate, bundlerPct: null }
+  if (!report) return candidate
 
   const risks = Array.isArray(report.risks)
     ? report.risks.flatMap((item) => {
@@ -156,7 +155,6 @@ export function applyRugcheck(candidate: Candidate, raw: unknown): Candidate {
     rugRisks: risks,
     mintAuthorityDisabled,
     freezeAuthorityDisabled,
-    bundlerPct: null,
   }
 }
 

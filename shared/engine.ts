@@ -28,7 +28,7 @@ export interface Engine {
   score(c: Candidate, s: Settings): Score
   /** Cheapest check first. `benched` = mints currently benched (skip silently). */
   funnel(cs: Candidate[], s: Settings, benched: ReadonlySet<string>, now: number): FunnelResult
-  /** Facts that need enrichment (authorities, bundlers, insiders). null = passes. */
+  /** Facts that need enrichment (authorities, holders, risks). null = passes. */
   factCheck(c: Candidate, s: Settings, now: number): FunnelResult['rejections'][number] | null
   /** Sizing plus hard vetoes. */
   risk(a: {

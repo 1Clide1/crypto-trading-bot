@@ -2,7 +2,6 @@ import { StrictMode, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { DeskMode, DeskSnapshot } from '../../shared/types.ts'
 import { AgentTeam } from './Agents.tsx'
-import { Connection } from './Connection.tsx'
 import { Coins, Feed, Judges, Trades } from './Desk.tsx'
 import { Settings } from './Settings.tsx'
 import type { Tab } from './Settings.tsx'
@@ -53,17 +52,6 @@ function useUsageAlerts(desk: DeskSnapshot | null) {
   }, [desk])
 }
 
-/** Calls the user back when Axiom needs them, such as after being signed out. */
-function useSignInAlert(desk: DeskSnapshot | null) {
-  const state = desk?.axiom.state
-  const detail = desk?.axiom.detail ?? ''
-  useEffect(() => {
-    if (state !== 'waiting-for-sign-in' || !document.hidden) return
-    if ('Notification' in window && Notification.permission === 'granted')
-      new Notification('Axiom needs you', { body: detail })
-  }, [state, detail])
-}
-
 function Bar({
   desk,
   theme,
@@ -77,12 +65,11 @@ function Bar({
 }) {
   const now = useNow()
   const { error, busy, run } = useAction()
-  const signedIn = desk.axiom.state === 'signed-in'
   const next = desk.nextScanAt === null ? null : Math.ceil((desk.nextScanAt - now) / 1000)
-  const begin = (practice: boolean) => {
+  const begin = () => {
     if ('Notification' in window && Notification.permission === 'default')
       void Notification.requestPermission()
-    void run(() => post('desk/start', { practice }))
+    void run(() => post('desk/start'))
   }
   return (
     <header className="glass flex flex-wrap items-center gap-x-6 gap-y-3 rounded-2xl px-4 py-3">
@@ -123,11 +110,9 @@ function Bar({
             Stop
           </Button>
         ) : (
-          <>
-            <Button look="main" disabled={busy} onClick={() => begin(!signedIn)}>
-              Start agents
-            </Button>
-          </>
+          <Button look="main" disabled={busy} onClick={begin}>
+            Start agents
+          </Button>
         )}
         {desk.positions.length > 0 && (
           <Button look="danger" disabled={busy} onClick={() => void run(() => post('desk/kill'))}>
@@ -146,14 +131,12 @@ function App() {
   const [theme, setTheme] = useState(document.documentElement.dataset['theme'] ?? 'dark')
   const [tab, setTab] = useState<Tab | null>(null)
   useUsageAlerts(desk)
-  useSignInAlert(desk)
   if (!desk)
     return (
       <p className="p-6">
         {online ? 'Connecting to the desk.' : 'The desk is not running. Start it with "npm start".'}
       </p>
     )
-  const connected = desk.axiom.state === 'waiting-for-sign-in' || desk.axiom.state === 'signed-in'
   const flip = () => {
     const next = theme === 'dark' ? 'light' : 'dark'
     document.documentElement.dataset['theme'] = next
@@ -176,7 +159,6 @@ function App() {
         </div>
         <AgentTeam provider="grok" desk={desk} />
       </div>
-      {connected && <Connection desk={desk} />}
       <div className="grid gap-3 *:max-h-[34rem] *:min-h-72 md:grid-cols-2 2xl:grid-cols-4">
         <Coins desk={desk} />
         <Judges desk={desk} />

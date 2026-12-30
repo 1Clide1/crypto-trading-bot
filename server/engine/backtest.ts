@@ -5,7 +5,7 @@
  * so results are optimistic.
  *
  * Candle inputs that live trading has, and this replay does not:
- * - holderCount, holderChange, organicScore, bundlerPct, insiderWallets
+ * - holderCount, holderChange, organicScore, insiderWallets
  * - mint/freeze authorities, top holders, LP lock, RugCheck risks
  * - true buy vs sell volume (split is inferred from candle direction)
  * - historical mcap and liquidity (held at the snapshot taken at run time)
@@ -136,7 +136,6 @@ export function candidateAt(meta: PoolMeta, candles: Candle[], index: number): C
     organicScore: null,
     topHoldersPct: null,
     devPct: null,
-    bundlerPct: null,
     insiderWallets: null,
     mintAuthorityDisabled: true,
     freezeAuthorityDisabled: true,
@@ -404,7 +403,7 @@ export async function runBacktest(): Promise<{ table: string; trades: ReplayTrad
     "BIAS: today's trending pools are survivors. Coins that already died are not in this sample, so results are optimistic.",
   )
   console.log(
-    'APPROXIMATED INPUTS: holderCount, holderChange, organicScore, bundlerPct, insiderWallets, authorities, top holders, LP lock, rug risks.',
+    'APPROXIMATED INPUTS: holderCount, holderChange, organicScore, insiderWallets, authorities, top holders, LP lock, rug risks.',
   )
   console.log(
     'APPROXIMATED INPUTS: buy/sell volume split inferred from candle direction; mcap and liquidity held at the snapshot taken now.',
@@ -450,7 +449,6 @@ export async function runBacktest(): Promise<{ table: string; trades: ReplayTrad
       'holderCount',
       'holderChange',
       'organicScore',
-      'bundlerPct',
       'insiderWallets',
       'authorities',
       'topHoldersPct',

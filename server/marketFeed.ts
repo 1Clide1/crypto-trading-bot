@@ -6,12 +6,12 @@ const SHOWN = 40
 interface FeedDeps {
   /** null = nothing new for now; the last prices stay, with their age. */
   trending: () => Promise<Candidate[] | null>
-  /** False while nobody is looking or Axiom's own feed is on screen. */
+  /** False while nobody is looking. */
   isNeeded: () => boolean
   onChange: () => void
 }
 
-/** Real coins that are moving now, for the times when Axiom's feed is not on screen. */
+/** The live prices on the trading screen. */
 export class LiveMarketFeed {
   current: MarketFeed = { at: null, coins: [], error: null }
   #deps: FeedDeps

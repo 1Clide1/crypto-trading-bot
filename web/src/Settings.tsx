@@ -9,7 +9,6 @@ import type {
 } from '../../shared/types.ts'
 import { Analytics } from './Analytics.tsx'
 import { RealMoney } from './RealMoney.tsx'
-import { Connect } from './View.tsx'
 import { Button, MODEL, Problem, STRATEGY, post, useAction } from './lib.tsx'
 
 type NumberKey = { [Key in keyof Values]: Values[Key] extends number ? Key : never }[keyof Values]
@@ -40,11 +39,10 @@ const TRADING: Field[] = [
     key: 'minMcapUsd',
     label: 'Smallest market cap',
     unit: '$',
-    help: 'Most new Pulse coins are far below $1M.',
+    help: 'Most new coins are far below $1M.',
   },
   { key: 'maxMcapUsd', label: 'Largest market cap', unit: '$' },
   { key: 'minLiquidityUsd', label: 'Smallest liquidity', unit: '$' },
-  { key: 'maxBundlerPct', label: 'Highest bundler share', unit: '%' },
   { key: 'maxTopHoldersPct', label: 'Highest top-10 holder share', unit: '%' },
   { key: 'minScore', label: 'Lowest score to consider', unit: 'of 100' },
   { key: 'pilotSeconds', label: 'Agents steer every', unit: 'seconds' },
@@ -231,7 +229,7 @@ function Models({ desk }: { desk: DeskSnapshot }) {
           disabled={busy}
           onChange={(event) => save({ autoStart: event.target.checked })}
         />
-        Start the agents by themselves once a model and Axiom are signed in
+        Start the agents by themselves once a model is signed in
       </label>
       <Problem>{error}</Problem>
       <div>
@@ -278,7 +276,6 @@ const FILTER_NAMES: Record<keyof SearchSettings, string> = {
   maxMcapUsd: 'Largest market cap',
   minLiquidityUsd: 'Smallest liquidity',
   maxTopHoldersPct: 'Highest top-10 holder share',
-  maxBundlerPct: 'Highest bundler share',
   minScore: 'Lowest score',
   scanSeconds: 'Seconds between looks',
 }
@@ -375,17 +372,6 @@ function Trading({ desk }: { desk: DeskSnapshot }) {
   const [sure, setSure] = useState(false)
   return (
     <div className="space-y-8">
-      <Choice
-        name="source"
-        legend="Find coins from"
-        value={desk.settings.coinSource}
-        options={[
-          { value: 'both', label: 'Axiom Pulse and trending' },
-          { value: 'pulse', label: 'Axiom Pulse only' },
-          { value: 'trending', label: 'Trending only' },
-        ]}
-        onPick={(coinSource) => void run(() => post('settings', { coinSource }))}
-      />
       <AgentPilot desk={desk} />
       <AgentTuning desk={desk} />
       <Numbers fields={TRADING} desk={desk} />
@@ -431,7 +417,7 @@ function Trading({ desk }: { desk: DeskSnapshot }) {
   )
 }
 
-const TABS = ['Analytics', 'Trading', 'Agents and usage', 'Real money', 'Axiom'] as const
+const TABS = ['Analytics', 'Trading', 'Agents and usage', 'Real money'] as const
 export type Tab = (typeof TABS)[number]
 
 export function Settings(props: {
@@ -448,16 +434,6 @@ export function Settings(props: {
     Trading: <Trading desk={props.desk} />,
     'Agents and usage': <Models desk={props.desk} />,
     'Real money': <RealMoney desk={props.desk} />,
-    Axiom: (
-      <div>
-        <p className="max-w-prose">
-          On December 30 Axiom kept asking for a human check whenever this app controlled its
-          window, so agents cannot work there. The desk does not try to get around that. If Axiom
-          gives you permission, connect it here.
-        </p>
-        <Connect desk={props.desk} />
-      </div>
-    ),
   }
   return (
     <dialog

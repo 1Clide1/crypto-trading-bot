@@ -17,22 +17,7 @@ export interface Window {
   holderChangePct: number | null
 }
 
-/** Holder figures as shown on Axiom's coin page. null = not shown or not readable. */
-export interface AxiomStats {
-  top10Pct: number | null
-  devPct: number | null
-  snipersPct: number | null
-  insidersPct: number | null
-  bundlersPct: number | null
-  lpBurnedPct: number | null
-  mcapUsd: number | null
-  liquidityUsd: number | null
-}
-
-export type CoinSource = 'pulse' | 'trending' | 'both'
-
 export interface Candidate {
-  axiom?: AxiomStats | null
   mint: string
   symbol: string
   name: string
@@ -50,9 +35,7 @@ export interface Candidate {
   organicScore: number | null
   topHoldersPct: number | null
   devPct: number | null
-  /** Share of supply bought by bundled wallets. Only Axiom shows this; null until read there. */
-  bundlerPct: number | null
-  /** RugCheck's count of linked insider wallets. Related to bundling, but not the same number. */
+  /** RugCheck's count of linked insider wallets. */
   insiderWallets: number | null
   mintAuthorityDisabled: boolean | null
   freezeAuthorityDisabled: boolean | null
@@ -232,13 +215,7 @@ export interface RiskVerdict {
 /** The filters agents may adjust. Stops, sizes, loss limits and confidence are not among them. */
 export type SearchSettings = Pick<
   Settings,
-  | 'minMcapUsd'
-  | 'maxMcapUsd'
-  | 'minLiquidityUsd'
-  | 'maxTopHoldersPct'
-  | 'maxBundlerPct'
-  | 'minScore'
-  | 'scanSeconds'
+  'minMcapUsd' | 'maxMcapUsd' | 'minLiquidityUsd' | 'maxTopHoldersPct' | 'minScore' | 'scanSeconds'
 >
 export interface Tuning {
   provider: ProviderId
@@ -250,13 +227,11 @@ export interface Tuning {
 export interface Settings {
   /** Let agents adjust the search filters within safe ranges. */
   agentTuning: boolean
-  /** Let agents steer the Axiom window: tabs, scrolling, opening coins. */
+  /** Let agents work the trading screen: tabs, scrolling, opening coins. */
   agentPilot: boolean
   pilotSeconds: number
-  /** Start the agents by themselves once a model and Axiom are both signed in. */
+  /** Start the agents by themselves once a model is signed in. */
   autoStart: boolean
-  coinSource: CoinSource
-  browserId: string | null
   bankPerStrategyUsd: number
   /** Percent of the bank lost if a stop fills exactly at its level. */
   riskPerTradePct: number
@@ -268,7 +243,6 @@ export interface Settings {
   maxMcapUsd: number
   minLiquidityUsd: number
   maxTopHoldersPct: number
-  maxBundlerPct: number
   minScore: number
   minConfidence: number
   scanSeconds: number
@@ -288,8 +262,6 @@ export const DEFAULT_SETTINGS: Settings = {
   agentPilot: true,
   pilotSeconds: 30,
   autoStart: true,
-  coinSource: 'both',
-  browserId: null,
   bankPerStrategyUsd: 100,
   riskPerTradePct: 1,
   maxPositionPct: 10,
@@ -299,7 +271,6 @@ export const DEFAULT_SETTINGS: Settings = {
   maxMcapUsd: 500_000_000,
   minLiquidityUsd: 75_000,
   maxTopHoldersPct: 35,
-  maxBundlerPct: 15,
   minScore: 60,
   minConfidence: 0.6,
   scanSeconds: 60,
@@ -524,7 +495,7 @@ export interface MarketFeed {
   error: string | null
 }
 
-/** One command an agent gave the browser script, and what came of it. */
+/** One command an agent gave the trading screen, and what came of it. */
 export interface PilotStep {
   at: number
   provider: ProviderId
@@ -532,27 +503,6 @@ export interface PilotStep {
   reason: string
   result: string
 }
-/** Where the script's mouse is, as fractions of the Axiom view. */
-export interface Pointer {
-  x: number
-  y: number
-  at: number
-}
-
-export interface ConnectionCheck {
-  key: string
-  label: string
-  status: 'waiting' | 'running' | 'pass' | 'warn' | 'fail'
-  detail: string
-}
-export interface ConnectionTest {
-  running: boolean
-  finishedAt: number | null
-  checks: ConnectionCheck[]
-  /** The lines of Axiom's page around the stats, to help fix a misread. No account details. */
-  report: string | null
-}
-
 export type UsageLevel = 'ok' | 'warn' | 'stop' | 'unknown' | 'off'
 export interface ProviderUsage {
   provider: ProviderId
@@ -581,22 +531,13 @@ export interface Routing {
   detail: string
 }
 
-export interface BrowserInfo {
-  id: string
-  name: string
-  engine: 'chromium' | 'firefox'
-  path: string
-}
-/** signing-in: an ordinary window is open for the user, which the app cannot see into. */
-export type AxiomState =
-  'closed' | 'opening' | 'signing-in' | 'waiting-for-sign-in' | 'signed-in' | 'error'
 export type DeskMode =
   'idle' | 'handed-over' | 'scanning' | 'judging' | 'holding' | 'paused' | 'halted'
 
 export interface FeedEvent {
   id: number
   at: number
-  who: 'desk' | 'claude' | 'grok' | 'risk' | 'broker' | 'browser'
+  who: 'desk' | 'claude' | 'grok' | 'risk' | 'broker'
   level: 'info' | 'good' | 'bad' | 'warn'
   text: string
   mint?: string
@@ -606,22 +547,15 @@ export interface DeskSnapshot {
   mode: DeskMode
   modeDetail: string
   running: boolean
-  /** Running on public data only, without an Axiom window. */
-  practice: boolean
-  /** Who controls the Axiom window. While it is the user, the agents do nothing except run stops. */
+  /** Who controls the trading screen. While it is the user, the agents do nothing except run stops. */
   control: 'agents' | 'user'
   /** Study mode: watch only this coin. */
   study: { mint: string; symbol: string } | null
   pausedUntil: number | null
-  axiom: { state: AxiomState; detail: string; url: string | null; browserId: string | null }
-  browsers: (BrowserInfo & { attachCommand: string })[]
-  attachPort: number
   usage: ProviderUsage[]
   routing: Routing
   agents: AgentActivity[]
-  connection: ConnectionTest
   pilotSteps: PilotStep[]
-  pointer: Pointer | null
   marketFeed: MarketFeed
   terminal: TerminalState
   live: LiveState

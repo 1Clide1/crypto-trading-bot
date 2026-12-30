@@ -161,34 +161,6 @@ function authoritiesPart(coin: Candidate): ScorePart {
   )
 }
 
-function bundlerPart(coin: Candidate, settings: Settings): ScorePart {
-  if (coin.bundlerPct === null) {
-    return part(
-      'bundler',
-      'Bundler share',
-      1,
-      6,
-      'bundler share unknown (Axiom has not been read); costs points, not a veto',
-    )
-  }
-  if (coin.bundlerPct > settings.maxBundlerPct) {
-    return part(
-      'bundler',
-      'Bundler share',
-      0,
-      6,
-      `bundler ${coin.bundlerPct.toFixed(1)}% above max ${settings.maxBundlerPct}%`,
-    )
-  }
-  return part(
-    'bundler',
-    'Bundler share',
-    6 * (1 - coin.bundlerPct / Math.max(settings.maxBundlerPct, 1)),
-    6,
-    `bundler ${coin.bundlerPct.toFixed(1)}%`,
-  )
-}
-
 export function scoreCandidate(coin: Candidate, settings: Settings): Score {
   const flowTotal = coin.m5.buyVolumeUsd + coin.m5.sellVolumeUsd
   const flow =
@@ -222,25 +194,7 @@ export function scoreCandidate(coin: Candidate, settings: Settings): Score {
     flow,
     concentrationPart(coin, settings),
     authoritiesPart(coin),
-    bundlerPart(coin, settings),
   ]
-  const total = clamp(
-    parts.reduce((sum, scorePart) => sum + scorePart.points, 0),
-    0,
-    100,
-  )
-  return { total, parts }
-}
-
-/**
- * Pre-Axiom funnel score. Unknown bundler share is left out of the denominator.
- * After Axiom fills bundlerPct, callers should use score.total.
- */
-export function knowableScore(coin: Candidate, score: Score): number {
-  if (coin.bundlerPct !== null) return score.total
-  const bundler = score.parts.find((scorePart) => scorePart.key === 'bundler')
-  const earned = score.total - (bundler?.points ?? 0)
-  const knowable = 100 - (bundler?.max ?? 0)
-  if (!(knowable > 0)) return 0
-  return clamp((earned / knowable) * 100, 0, 100)
+  const sumOf = (key: 'points' | 'max') => parts.reduce((sum, scorePart) => sum + scorePart[key], 0)
+  return { total: clamp((sumOf('points') / sumOf('max')) * 100, 0, 100), parts }
 }

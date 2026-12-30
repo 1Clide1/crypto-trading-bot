@@ -14,10 +14,14 @@ import {
 } from '@solana/kit'
 import type { Address, Blockhash } from '@solana/kit'
 import { generateKeyPairSync } from 'node:crypto'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { CONFIRMATION, LiveBroker, TEST_CONFIRMATION } from '../server/live/broker.ts'
 import { SOL } from '../server/live/jupiter.ts'
 import type { SwapService } from '../server/live/jupiter.ts'
+import { savedKey } from '../server/live/savedKey.ts'
 import { openWallet } from '../server/live/wallet.ts'
 import type { TradingWallet } from '../server/live/wallet.ts'
 import { Store } from '../server/store.ts'
@@ -317,6 +321,20 @@ describe('real money', () => {
     await live.paperBought(paper('A'))
     expect(live.state.enabled).toBe(false)
     expect(service.execute).not.toHaveBeenCalled()
+  })
+})
+
+describe('savedKey', () => {
+  it('reads the key from .env without exposing it to programs the app starts', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'desk-env-'))
+    const file = join(folder, '.env')
+    writeFileSync(file, '# mine\nSOLANA_PRIVATE_KEY=" abc "\n')
+    expect(savedKey(file)).toBe('abc')
+    expect(process.env['SOLANA_PRIVATE_KEY']).toBeUndefined()
+    writeFileSync(file, 'SOLANA_PRIVATE_KEY=\n')
+    expect(savedKey(file)).toBeNull()
+    rmSync(folder, { recursive: true })
+    expect(savedKey(file)).toBeNull()
   })
 })
 

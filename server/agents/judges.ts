@@ -128,17 +128,8 @@ export function judgeState(coin: Candidate) {
     organic_score_0_to_100: rounded(coin.organicScore),
     top_10_holders_pct: rounded(coin.topHoldersPct),
     developer_pct: rounded(coin.devPct),
-    bundled_wallets_pct: rounded(coin.bundlerPct),
     linked_insider_wallets: coin.insiderWallets,
     liquidity_locked_pct: rounded(coin.lpLockedPct),
-    ...(coin.axiom
-      ? {
-          axiom_snipers_pct: rounded(coin.axiom.snipersPct),
-          axiom_insiders_pct: rounded(coin.axiom.insidersPct),
-          axiom_top_10_pct: rounded(coin.axiom.top10Pct),
-          axiom_developer_pct: rounded(coin.axiom.devPct),
-        }
-      : {}),
   }
 }
 
@@ -226,7 +217,7 @@ export class Judges {
     }
   }
 
-  /** Asks for the next browser command. The models take turns, so both explore. */
+  /** Asks for the next command. The models take turns, so both explore. */
   async steer(
     request: string,
     settings: Settings,

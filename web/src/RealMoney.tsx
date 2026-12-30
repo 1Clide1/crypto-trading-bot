@@ -31,7 +31,11 @@ function Key() {
       </label>
       <ul className="mt-2 list-disc space-y-1 pl-5 text-[13px] text-soft">
         <li>
-          It is kept in memory until the app closes. It is never saved, shown or sent anywhere.
+          A key entered here is kept in memory until the app closes. It is never shown or sent.
+        </li>
+        <li>
+          To skip this step, put the key in the <code>.env</code> file. The app then connects the
+          wallet at every start, with real money off.
         </li>
         <li>
           Whoever has this key controls everything in the account, so use one with little in it.

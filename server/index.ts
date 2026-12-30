@@ -12,19 +12,16 @@ import { UsageTracker } from './agents/usage.ts'
 import { Judges } from './agents/judges.ts'
 import { closeClaude } from './agents/claude.ts'
 import { SignIns } from './agents/signIn.ts'
-import { AxiomWindow, attachCommand } from './browser/axiom.ts'
-import { coinsFromPools, coinsInTab, fetchCoins, minuteBars } from './axiomFeed.ts'
+import { coinsInTab, fetchCoins, minuteBars } from './coinFeed.ts'
 import { TERMINAL_TABS, Terminal } from './terminal.ts'
 import { LiveMarketFeed } from './marketFeed.ts'
-import { detectBrowsers } from './browser/detect.ts'
 import { LiveBroker } from './live/broker.ts'
 import { roundTripCostPct } from './live/jupiter.ts'
+import { savedKey } from './live/savedKey.ts'
 import { openWallet } from './live/wallet.ts'
-import { ConnectionTester } from './connectionTest.ts'
 import { Desk } from './desk.ts'
 
 const PORT = Number(process.env['PORT'] ?? 4321)
-const ATTACH_PORT = 9223
 const ORIGINS = new Set([`http://localhost:${PORT}`, `http://127.0.0.1:${PORT}`])
 const HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`])
 const built = process.argv.includes('--built')
@@ -38,11 +35,6 @@ const store = new Store(process.env['DESK_DB'])
 const usage = new UsageTracker(store)
 const judges = new Judges(usage)
 judges.onActivity = changed
-const axiom = new AxiomWindow(() => {
-  tester.follow()
-  changed()
-})
-const tester = new ConnectionTester({ axiom, coinsByPool: coinsFromPools, onChange: changed })
 const terminal: Terminal = new Terminal({
   rows: () => marketFeed.current.coins,
   onTab: () => marketFeed.refresh(true),
@@ -51,7 +43,7 @@ const terminal: Terminal = new Terminal({
     return coin ? engine.enrich(coin) : null
   },
   bars: minuteBars,
-  mayAct: () => axiom.control === 'agents',
+  mayAct: () => desk.control === 'agents',
   onChange: changed,
 })
 const live = new LiveBroker({
@@ -68,8 +60,7 @@ const desk: Desk = new Desk({
   store,
   usage,
   judges,
-  axiom,
-  coins: { byMint: fetchCoins, byPool: coinsFromPools },
+  coins: { byMint: fetchCoins },
   onChange: changed,
 })
 const signIns = new SignIns({
@@ -79,18 +70,28 @@ const signIns = new SignIns({
   onChange: changed,
   announce: (provider, good, text) => desk.say(provider, good ? 'good' : 'warn', text),
 })
-const browsers = await detectBrowsers()
 const marketFeed: LiveMarketFeed = new LiveMarketFeed({
   trending: () => coinsInTab(terminal.state.tab),
   isNeeded: () => clients.size > 0,
   onChange: changed,
 })
+/** Connects the wallet from .env. Real money stays off until the user turns it on. */
+async function connectSavedWallet() {
+  const key = savedKey(process.env['DESK_ENV'] ?? '.env')
+  if (!key) return
+  try {
+    await live.connect(await openWallet(key))
+    desk.say('broker', 'info', 'Connected the wallet from .env. Real money is off.')
+  } catch (error) {
+    desk.say('broker', 'warn', `The wallet in .env: ${(error as Error).message}`)
+  }
+}
+void connectSavedWallet()
 marketFeed.start()
 void signIns.watch()
 
 setInterval(() => {
-  if (tester.result.finishedAt === null) tester.follow()
-  desk.startIfReady(tester.result.finishedAt !== null)
+  desk.startIfReady()
   void desk.pilotTurn()
   void terminal.refreshCoin()
   live.reconcile()
@@ -110,8 +111,6 @@ const settingsSchema: z.ZodType<Settings> = z
     agentTuning: z.boolean(),
     agentPilot: z.boolean(),
     pilotSeconds: num(10, 300),
-    coinSource: z.enum(['pulse', 'trending', 'both']),
-    browserId: z.string().nullable(),
     bankPerStrategyUsd: num(20, 1_000_000),
     riskPerTradePct: num(0.1, 3),
     maxPositionPct: num(1, 25),
@@ -121,7 +120,6 @@ const settingsSchema: z.ZodType<Settings> = z
     maxMcapUsd: num(100_000, 1e12),
     minLiquidityUsd: num(10_000, 1e9),
     maxTopHoldersPct: num(5, 100),
-    maxBundlerPct: num(0, 100),
     minScore: num(0, 100),
     minConfidence: num(0.5, 0.95),
     scanSeconds: num(30, 900),
@@ -145,37 +143,12 @@ const settingsSchema: z.ZodType<Settings> = z
 
 const snapshot = () => ({
   ...desk.snapshot(),
-  browsers: browsers.map((browser) => ({
-    ...browser,
-    attachCommand: attachCommand(browser, ATTACH_PORT),
-  })),
-  attachPort: ATTACH_PORT,
-  connection: tester.result,
   marketFeed: marketFeed.current,
   terminal: terminal.state,
   live: live.state,
   signIns: signIns.state,
 })
 const provider = z.enum(['claude', 'grok'])
-const at = z.number().min(0).max(1)
-const inputSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('click'), x: at, y: at }),
-  z.object({ type: z.literal('wheel'), x: at, y: at, dy: num(-2000, 2000) }),
-  z.object({ type: z.literal('text'), text: z.string().min(1).max(200) }),
-  z.object({
-    type: z.literal('key'),
-    key: z.enum([
-      'Enter',
-      'Backspace',
-      'Tab',
-      'Escape',
-      'ArrowUp',
-      'ArrowDown',
-      'ArrowLeft',
-      'ArrowRight',
-    ]),
-  }),
-])
 const limitsSchema = z.object({
   strategy: z.enum(['scalp', 'pullback', 'runner']),
   tradeUsd: num(1, 100),
@@ -186,27 +159,8 @@ const terminalSchema = z.object({
   target: z.string().max(60),
 })
 type Body = Record<string, unknown>
-function choose(body: Body) {
-  const browser = browsers.find((browser) => browser.id === body['browserId'])
-  if (!browser) throw new Error('Choose a browser first.')
-  desk.updateSettings({ ...desk.settings, browserId: browser.id })
-  return browser
-}
 
 const actions: Record<string, (body: Body) => unknown> = {
-  'axiom/open': (body) => {
-    desk.stoppedByUser = false
-    void axiom.open(choose(body))
-  },
-  'axiom/attach': (body) => {
-    desk.stoppedByUser = false
-    void axiom.attach(choose(body), ATTACH_PORT)
-  },
-  'axiom/confirm': () => axiom.confirmSignedIn(),
-  'axiom/test': () => tester.run(),
-  'axiom/close': () => axiom.close(),
-  'view/input': (body) => axiom.input(inputSchema.parse(body)),
-  'view/focus': () => axiom.focusWindow(),
   'live/connect': async (body) => {
     await live.connect(await openWallet(z.string().max(500).parse(body['secret'])))
   },
@@ -218,7 +172,7 @@ const actions: Record<string, (body: Body) => unknown> = {
   'live/sell': () => live.sellAll(),
   'terminal/act': async (body) => {
     const { action, target } = terminalSchema.parse(body)
-    if (desk.running && axiom.control === 'agents') throw new Error('Press Take over first.')
+    if (desk.running && desk.control === 'agents') throw new Error('Press Take over first.')
     if (action === 'feed') terminal.showFeed()
     else if (action === 'tab')
       await terminal.showTab(TERMINAL_TABS.find((tab) => tab === target) ?? 'Rising')
@@ -236,7 +190,7 @@ const actions: Record<string, (body: Body) => unknown> = {
             .regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/, 'That is not a Solana token address.')
             .parse(body['mint']),
     ),
-  'desk/start': (body) => desk.start(body['practice'] === true),
+  'desk/start': () => desk.start(),
   'desk/stop': () => {
     desk.stoppedByUser = true
     desk.stop()
@@ -314,14 +268,6 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       void marketFeed.refresh()
       return void req.on('close', () => clients.delete(res))
     }
-    if (req.method === 'GET' && name === 'view') {
-      const frame = await axiom.frame()
-      res.writeHead(frame ? 200 : 204, {
-        'content-type': 'image/jpeg',
-        'cache-control': 'no-store',
-      })
-      return void res.end(frame)
-    }
     if (req.method === 'GET' && name === 'analytics') return json(res, 200, desk.analytics())
     if (req.method === 'GET' && name === 'backtest')
       return json(
@@ -373,7 +319,6 @@ async function shutdown() {
   closeClaude()
   signIns.stop()
   marketFeed.stop()
-  await axiom.close()
   await vite?.close()
   store.close()
   process.exit(0)

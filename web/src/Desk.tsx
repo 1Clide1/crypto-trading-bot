@@ -81,7 +81,7 @@ export function Coins({ desk }: { desk: DeskSnapshot }) {
                     {Math.round(score.total)}
                   </span>
                   <span className="col-span-3 truncate text-[13px] text-soft">
-                    {big(coin.mcapUsd)} cap, bundlers {share(coin.bundlerPct)}
+                    {big(coin.mcapUsd)} cap, top holders {share(coin.topHoldersPct)}
                     {signals.some((signal) => signal.enter) &&
                       `, ${signals
                         .filter((signal) => signal.enter)
@@ -314,7 +314,6 @@ const WHO: Record<FeedEvent['who'], string> = {
   grok: 'Grok',
   risk: 'Limits',
   broker: 'Trades',
-  browser: 'Browser',
 }
 const WHO_TONE: Partial<Record<FeedEvent['who'], string>> = {
   claude: 'text-claude',

@@ -6,7 +6,6 @@ const KEYS = [
   'maxMcapUsd',
   'minLiquidityUsd',
   'maxTopHoldersPct',
-  'maxBundlerPct',
   'minScore',
   'scanSeconds',
 ] as const
@@ -21,7 +20,6 @@ export function rangesFor(user: Settings): Record<keyof SearchSettings, Range> {
     maxMcapUsd: [Math.min(user.maxMcapUsd, 20_000_000), user.maxMcapUsd],
     minLiquidityUsd: [user.minLiquidityUsd, Math.max(user.minLiquidityUsd, 1_000_000)],
     maxTopHoldersPct: [Math.min(user.maxTopHoldersPct, 15), user.maxTopHoldersPct],
-    maxBundlerPct: [Math.min(user.maxBundlerPct, 3), user.maxBundlerPct],
     minScore: [Math.min(user.minScore, 45), Math.max(user.minScore, 80)],
     scanSeconds: [30, 300],
   }

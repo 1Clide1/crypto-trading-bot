@@ -8,7 +8,7 @@ import {
   mapPriceResponse,
   mapWindow,
 } from '../../server/engine/map.ts'
-import { knowableScore, scoreCandidate } from '../../server/engine/score.ts'
+import { scoreCandidate } from '../../server/engine/score.ts'
 import { factCheck } from '../../server/engine/funnel.ts'
 import { candidate, settings } from './helpers.ts'
 
@@ -36,7 +36,6 @@ describe('null handling and recorded fixtures', () => {
     const rows = load('jup-toptrending-5m.json')
     const mapped = mapJupiterList(rows, 1_700_000_000_000)
     expect(mapped.length).toBeGreaterThan(0)
-    expect(mapped.every((coin) => coin.bundlerPct === null)).toBe(true)
     expect(
       mapped.some(
         (coin) => coin.symbol === 'cbBTC' || coin.symbol === 'GLDx' || coin.symbol === 'GOOGLx',
@@ -74,13 +73,11 @@ describe('null handling and recorded fixtures', () => {
     expect(coin!.holderCount).toBeNull()
     expect(coin!.organicScore).toBeNull()
     expect(coin!.m5.holderChangePct).toBeNull()
-    expect(coin!.bundlerPct).toBeNull()
   })
 
-  it('never fills bundlerPct from RugCheck insiders', () => {
-    const coin = candidate({ bundlerPct: null, insiderWallets: null })
+  it('adds RugCheck facts without changing the rest', () => {
+    const coin = candidate({ insiderWallets: null })
     const enriched = applyRugcheck(coin, load('rugcheck-2027.json'))
-    expect(enriched.bundlerPct).toBeNull()
     expect(enriched.insiderWallets).toBe(2499)
     expect(enriched.lpLockedPct).toBe(100)
     expect(enriched.pairAddress).toBeTruthy()
@@ -93,14 +90,10 @@ describe('null handling and recorded fixtures', () => {
     expect(ticks.every((tick) => tick.liquidityUsd !== null)).toBe(true)
   })
 
-  it('explains unknown bundler share and does not treat it as a fact veto', () => {
-    const coin = candidate({ bundlerPct: null })
-    const score = scoreCandidate(coin, settings)
-    const bund = score.parts.find((part) => part.key === 'bundler')
-    expect(bund?.detail).toMatch(/unknown/)
-    expect(bund!.points).toBeLessThan(bund!.max)
-    expect(factCheck(coin, settings, Date.now())).toBeNull()
-    expect(knowableScore(coin, score)).toBeGreaterThan(score.total)
+  it('scores out of 100, whatever the parts add up to', () => {
+    const { total, parts } = scoreCandidate(candidate({}), settings)
+    const sumOf = (key: 'points' | 'max') => parts.reduce((sum, part) => sum + part[key], 0)
+    expect(total).toBeCloseTo((sumOf('points') / sumOf('max')) * 100, 6)
   })
 
   it('scores a $5M coin above a $1M coin on the log mcap scale', () => {

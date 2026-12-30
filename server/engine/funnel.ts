@@ -6,7 +6,7 @@ import type {
   Settings,
 } from '../../shared/types.ts'
 import { isExcludedToken } from './exclusions.ts'
-import { knowableScore, scoreCandidate } from './score.ts'
+import { scoreCandidate } from './score.ts'
 import { signalsFor } from './strategies.ts'
 
 function rejection(
@@ -40,16 +40,6 @@ export function preEnrichFacts(coin: Candidate, settings: Settings, now: number)
       'facts',
       'top-holders',
       `top holders ${coin.topHoldersPct.toFixed(1)}% > ${settings.maxTopHoldersPct}%`,
-      60,
-      now,
-    )
-  }
-  if (coin.bundlerPct !== null && coin.bundlerPct > settings.maxBundlerPct) {
-    return rejection(
-      coin,
-      'facts',
-      'bundler',
-      `bundler ${coin.bundlerPct.toFixed(1)}% > ${settings.maxBundlerPct}%`,
       60,
       now,
     )
@@ -88,16 +78,6 @@ export function factCheck(coin: Candidate, settings: Settings, now: number): Rej
       'facts',
       'top-holders',
       `top holders ${coin.topHoldersPct.toFixed(1)}% > ${settings.maxTopHoldersPct}%`,
-      60,
-      now,
-    )
-  }
-  if (coin.bundlerPct !== null && coin.bundlerPct > settings.maxBundlerPct) {
-    return rejection(
-      coin,
-      'facts',
-      'bundler',
-      `bundler ${coin.bundlerPct.toFixed(1)}% > ${settings.maxBundlerPct}%`,
       60,
       now,
     )
@@ -179,14 +159,13 @@ export function funnel(
     }
 
     const score = scoreCandidate(coin, settings)
-    const gate = knowableScore(coin, score)
-    if (gate < settings.minScore) {
+    if (score.total < settings.minScore) {
       rejections.push(
         rejection(
           coin,
           'signal',
           'min-score',
-          `knowable score ${gate.toFixed(1)} < ${settings.minScore}`,
+          `knowable score ${score.total.toFixed(1)} < ${settings.minScore}`,
           1,
           now,
         ),

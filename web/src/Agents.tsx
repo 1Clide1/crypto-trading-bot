@@ -172,7 +172,7 @@ function Agent({ agent, desk }: { agent: AgentActivity; desk: DeskSnapshot }) {
   )
 }
 
-/** One model's agents, hovering beside the Axiom view. */
+/** One model's agents, hovering beside the trading screen. */
 export function AgentTeam({ provider, desk }: { provider: ProviderId; desk: DeskSnapshot }) {
   const { error, busy, run } = useAction()
   const connected = desk.usage.some((usage) => usage.provider === provider && usage.configured)

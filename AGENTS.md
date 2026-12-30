@@ -10,15 +10,14 @@
 ## Money
 
 - Real money goes only through `server/live`. It is off at every launch, and only the user can turn it on, in the app, with a typed confirmation and their own limits. Agents have no command that reaches it, and no one turns it on for the user.
-- The wallet key stays in memory. Never log, store, return or ask for it in a chat.
+- The wallet key comes from the app's Real money tab or from the user's own `.env` file, which git ignores. Only `server/live/savedKey.ts` reads that file. Never put the key in code, comments, tests, `process.env`, logs, the database, a reply or a prompt, and never ask for it in a chat.
 - Stops, sizing and limits are code. No model can widen a stop, raise a size or skip a veto.
-- Never try to get past a bot check, on Axiom or anywhere else: no hiding automation, no solving checks. When a site refuses, the app stops and says so.
-- Agents steer Axiom through the typed commands in `server/agents/pilot.ts`. The script in `server/browser/commands.ts` carries them out: feed tabs, scrolling, coin links and the feed filter. It may point at a buy or sell button, never press it, until the user asks for the real-money stage by name.
+- Never try to get past a bot check: no hiding automation, no solving checks. The app uses public data and official APIs, and does not control other sites. When a site refuses, the app stops and says so.
+- Agents work the app's own trading screen (`server/terminal.ts`) through the typed commands in `server/agents/pilot.ts`. Anything that is not a known command on something they can see is refused.
 - Agents may adjust only the search filters in `server/agents/tuning.ts`. Safety filters can get stricter than the user set them, never looser.
 - A coin is bought once, by one strategy, and never again, whatever the result. Clearing paper results starts a new record.
 - Profits are sold in several slices (clipping). A stop-loss sells everything at once.
 - `null` means unknown. Never turn it into zero, and never show an estimate as a measurement.
-- Never store Axiom credentials or browser profiles. Each launch uses a fresh profile that is deleted on exit.
 
 ## Design sources
 

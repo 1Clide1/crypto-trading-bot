@@ -5,12 +5,12 @@ code runs the trades, and every result is recorded so you can see which strategy
 
 **It trades with pretend money unless you turn real money on yourself.** See [Real money](#real-money).
 
-![Taking over the Axiom window and handing it back to the agents](docs/takeover.gif)
+![Agents working the trading screen](docs/agents.gif)
 
 ## Start it
 
-You need [Node.js](https://nodejs.org) 24 or newer, [Claude Code](https://claude.com/claude-code)
-signed in, and Chrome, Edge, Floorp or another Chrome or Firefox based browser.
+You need [Node.js](https://nodejs.org) 24 or newer, and [Claude Code](https://claude.com/claude-code)
+signed in.
 
 ```bash
 npm install
@@ -31,8 +31,8 @@ Open <http://localhost:4321>.
 
 ```mermaid
 flowchart LR
-  A[Axiom Pulse and<br>trending lists] --> B[Cheap checks<br>size, liquidity, score]
-  B --> C[Safety facts<br>bundlers, holders, authorities]
+  A[Trending Solana coins] --> B[Cheap checks<br>size, liquidity, score]
+  B --> C[Safety facts<br>holders, authorities, risks]
   C --> D[Claude and Grok<br>answer in parallel]
   D --> E[Hard limits<br>size, daily loss, fees]
   E --> F[Paper buy]
@@ -43,8 +43,8 @@ flowchart LR
 - **Code does the maths and has the last word.** The agents give probabilities. They cannot change a
   stop, raise a size or skip a limit.
 - **Selling never waits for an agent.** Prices are checked on a separate clock.
-- **Unknown is never treated as fine.** A bundler share that cannot be read costs points and is shown
-  as unknown.
+- **Unknown is never treated as fine.** A missing safety fact costs points or rules the coin out, and is
+  shown as unknown.
 
 ### The strategies
 
@@ -63,7 +63,7 @@ A sudden drop can fill below the stop. Paper trades copy that, along with fees a
 
 ### Meet the agents
 
-Three Claude and three Grok characters hover beside the Axiom view and say what they concluded. One
+Three Claude and three Grok characters hover beside the trading screen and say what they concluded. One
 watches the buying, one looks for the catch, and one checks who holds the coin.
 
 Automatic mode asks one Claude and one Grok per coin, for up to three coins at once. Four more join a
@@ -71,27 +71,17 @@ coin only when the two disagree or the call is close.
 
 ## Take over at any time
 
-The Axiom window is shown live inside the app. Press **Take over** and the agents stop; your clicks and
-keys go to Axiom. Open paper trades keep their stops. Press **Hand back to agents** and they start a
-fresh loop.
+Press **Take over** and the agents stop, so you can use the trading screen yourself. Open paper trades
+keep their stops. Press **Hand back to agents** and they start a fresh loop.
 
 ## The trading screen
 
 The centre of the app is its own live market: rising, busiest and new coins, with a page and a chart for
 each. Agents work it in front of you. You see their pointer move, and what they did and why underneath.
 
-**About Axiom.** The app can open Axiom, but Axiom kept asking for a human check whenever its window was
-controlled by an app. The desk does not try to get around that, so agents do not trade there.
-
-### How agents control the browser
-
-An agent looks at the page and gives one command at a time: open the feed, switch tab, scroll, open a
-coin, consider buying, sell, or wait. A script checks the command and carries it out, and the result goes
-back to the agent, so it learns from each step. You see its mouse move, and its command and reason under the
-view. Buying and selling use paper money: the script can point at Axiom's order buttons but never presses
-them. Turn steering off in **Settings, Trading**.
-
-`npm run test:browser` checks the script against a page full of traps in a real browser.
+An agent looks at the screen and gives one command at a time: open the feed, switch tab, scroll, open a
+coin, consider buying, sell, or wait. Code checks the command and carries it out, and the result goes back
+to the agent, so it learns from each step. Turn this off in **Settings, Trading**.
 
 Agents may adjust the search filters every 15 minutes, and say why. They can be stricter than you about
 safety, never looser, and cannot change stops, trade sizes or loss limits. See or undo their changes in
@@ -116,8 +106,9 @@ no paid plan. It is **off every time the app starts**, and only you can turn it 
 Real money**:
 
 1. Make a separate Solana wallet with an amount you can afford to lose.
-2. Enter that account's private key in the app. It stays in memory until the app closes. Never paste a
-   key into a chat, a file or a website, and never enter a recovery phrase anywhere.
+2. Copy `.env.example` to `.env` and put that account's private key in it. Git ignores `.env`, and the
+   app connects the wallet at every start. Or enter the key in the app each time, and it is never saved.
+   Never paste a key into a chat or a website, and never enter a recovery phrase anywhere.
 3. Type `TEST TRADE` to buy BONK with 15% of the wallet and sell it straight back. Links to both
    transactions show that it worked.
 4. To let it trade, choose a strategy, the size of each trade and the most you accept to lose in total,
@@ -125,7 +116,7 @@ Real money**:
 
 Before signing, the app does a trial run of every swap and refuses it if it would take more than agreed,
 bring back less, or touch any other coin. The agents cannot reach the wallet or change a limit. Real
-coins are sold even after you turn it off, and after a restart as soon as you enter the key again.
+coins are sold even after you turn it off, and after a restart as soon as the wallet is connected again.
 
 Costs on a $10 trade: usually 0.2% to 2.3% for getting in and out, plus about $0.05 that Solana holds as a deposit for each new coin. On a $1 trade that deposit alone is 5%.
 
@@ -141,8 +132,8 @@ checks. Until all of them pass, treat every strategy as unproven.
 
 **First results are negative.** We replayed 36 simple buy-the-rise rules on 35 recent coins, and none
 made money after fees. On the 26 coins this app would accept, the scalping rule lost 4.7% per trade,
-close to the 4% it pays in fees on a $10 trade. Buying at random lost 4.0%. The agents and the Axiom
-holder data were not part of that test, so whether they add an edge is what the paper trading is for.
+close to the 4% it pays in fees on a $10 trade. Buying at random lost 4.0%. The agents were not
+part of that test, so whether they add an edge is what the paper trading is for.
 
 Smaller coins did worse, not better. Getting in and out of a $10 trade cost about 19% under $1M market
 cap, 10% from $1M to $10M and 4% above $10M, so the minimum stays at $1M.
@@ -167,7 +158,8 @@ stay the same, with a range instead of a single promise. It stays blank until a 
 shared/          types shared by server, engine and web
 server/engine/   market data, scoring, strategies, limits, paper fills, analytics
 server/agents/   Claude, Grok, usage tracking
-server/browser/  finding browsers and controlling the Axiom window
+server/live/     real trades through Jupiter, off by default
+server/terminal.ts  the trading screen the agents work
 server/desk.ts   the loop that ties it together
 web/             React and Tailwind interface
 ```
@@ -180,5 +172,3 @@ web/             React and Tailwind interface
 
 Trade history and settings stay in `data/`, which git ignores. The server only listens on your own
 computer and refuses requests from other websites.
-
-Check Axiom's terms on automated use before you rely on this with your account.

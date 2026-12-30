@@ -1,12 +1,18 @@
 import type { PilotStep, Position, ProviderId } from '../../shared/types.ts'
-import type { FeedTab, PageView } from '../browser/commands.ts'
 
-/** Everything an agent can ask the browser script to do. Anything else is refused. */
+/** What an agent can see on the trading screen. */
+export interface PageView {
+  page: 'feed' | 'coin'
+  tabs: string[]
+  coins: { mint: string; text: string }[]
+}
+
+/** Everything an agent can ask the trading screen to do. Anything else is refused. */
 export type PilotCommand =
   | { action: 'open_feed' }
-  | { action: 'switch_tab'; tab: FeedTab }
+  | { action: 'switch_tab'; tab: string }
   | { action: 'scroll'; direction: 'up' | 'down' }
-  | { action: 'open_coin'; pool: string; label: string }
+  | { action: 'open_coin'; mint: string; label: string }
   | { action: 'consider_buying' }
   | { action: 'sell'; positionId: string; symbol: string }
   | { action: 'wait' }
@@ -42,7 +48,7 @@ export const PILOT_SCHEMA = {
   additionalProperties: false,
 }
 
-export const PILOT_PROMPT = `You steer a browser on a crypto trading site for a paper-trading desk. You give one command at a time and a script carries it out.
+export const PILOT_PROMPT = `You work the screen of a paper-trading desk for crypto coins. You give one command at a time and a script carries it out.
 Commands:
 - open_feed: go to the live list of coins.
 - switch_tab: show another tab of the feed.
@@ -95,7 +101,7 @@ export function readCommand(answer: unknown, seen: PilotView): PilotCommand | st
     case 'open_coin': {
       const coin = seen.view.coins[pick]
       return coin
-        ? { action: 'open_coin', pool: coin.pool, label: nameOf(coin.text) }
+        ? { action: 'open_coin', mint: coin.mint, label: nameOf(coin.text) }
         : 'That coin is not on the page'
     }
     case 'sell': {
@@ -129,18 +135,17 @@ const describe = (command: PilotCommand): string => {
 }
 
 export interface PilotHands {
-  look: () => Promise<PageView | null>
+  look: () => PageView
   openFeed: () => Promise<string>
-  switchTab: (tab: FeedTab) => Promise<string>
+  switchTab: (tab: string) => Promise<string>
   scroll: (direction: 'up' | 'down') => Promise<string>
-  openCoin: (pool: string) => Promise<string>
+  openCoin: (mint: string) => Promise<string>
   considerBuying: () => Promise<string>
   sell: (positionId: string, reason: string) => Promise<string>
 }
 
 interface PilotDeps {
-  /** Asked for each time: agents may be on the app's own screen or in Axiom. */
-  hands: () => PilotHands
+  hands: PilotHands
   positions: () => Position[]
   ask: (request: string) => Promise<{ provider: ProviderId; value: unknown } | null>
   /** False as soon as the user takes over or stops the desk. */
@@ -148,7 +153,7 @@ interface PilotDeps {
   onStep: () => void
 }
 
-/** Lets an agent steer the browser one checked command at a time. */
+/** Lets an agent work the screen one checked command at a time. */
 export class Pilot {
   steps: PilotStep[] = []
   /** Grows while the agents find nothing to do, so quiet markets use little of their usage. */
@@ -161,9 +166,12 @@ export class Pilot {
   /** One command, or a few in a row while a coin the agent opened is still on screen. */
   async turn(followUps = 2): Promise<void> {
     const { hands, positions, ask, mayAct } = this.#deps
-    const view = mayAct() ? await hands().look() : null
-    if (!view) return
-    const seen = { view, positions: positions(), recent: this.steps.slice(0, 6).toReversed() }
+    if (!mayAct()) return
+    const seen = {
+      view: hands.look(),
+      positions: positions(),
+      recent: this.steps.slice(0, 6).toReversed(),
+    }
     const answer = await ask(pilotRequest(seen))
     // The page and the positions may have changed while the agent was thinking.
     if (!answer || !mayAct()) return
@@ -189,7 +197,7 @@ export class Pilot {
   }
 
   async #carryOut(command: PilotCommand, reason: string): Promise<string> {
-    const hands = this.#deps.hands()
+    const { hands } = this.#deps
     try {
       switch (command.action) {
         case 'open_feed':
@@ -199,7 +207,7 @@ export class Pilot {
         case 'scroll':
           return await hands.scroll(command.direction)
         case 'open_coin':
-          return await hands.openCoin(command.pool)
+          return await hands.openCoin(command.mint)
         case 'consider_buying':
           return await hands.considerBuying()
         case 'sell':

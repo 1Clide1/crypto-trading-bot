@@ -1,5 +1,5 @@
 import type { Bar, Candidate, FeedCoin, TerminalState, TerminalTab } from '../shared/types.ts'
-import type { PageView } from './browser/commands.ts'
+import type { PageView } from './agents/pilot.ts'
 
 export const TERMINAL_TABS: TerminalTab[] = ['Rising', 'Busiest', 'New']
 const ROWS_IN_VIEW = 12
@@ -56,7 +56,7 @@ export class Terminal {
         const name = coin.symbol.replace(/[^\p{L}\p{N}]/gu, '').slice(0, 14)
         const moves = `5m ${percent(coin.change5mPct)}, 1h ${percent(coin.change1hPct)}`
         return {
-          pool: coin.mint,
+          mint: coin.mint,
           text: `${name} ${dollars(coin.mcapUsd)} cap, ${moves}, ${coin.buys} buys ${coin.sells} sells`,
         }
       }),

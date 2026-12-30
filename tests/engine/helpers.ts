@@ -40,7 +40,6 @@ export function candidate(over: Partial<Candidate> = {}): Candidate {
     organicScore: 70,
     topHoldersPct: 20,
     devPct: 1,
-    bundlerPct: null,
     insiderWallets: null,
     mintAuthorityDisabled: true,
     freezeAuthorityDisabled: true,

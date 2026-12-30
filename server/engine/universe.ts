@@ -51,7 +51,7 @@ export async function enrich(candidate: Candidate, signal?: AbortSignal): Promis
     const raw = await fetchJson(url, { signal, timeoutMs: 10_000, minIntervalMs: 250 })
     return applyRugcheck(candidate, raw)
   } catch {
-    return { ...candidate, bundlerPct: null }
+    return candidate
   }
 }
 

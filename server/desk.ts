@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Engine } from '../shared/engine.ts'
 import type {
-  AxiomStats,
   Account,
   Candidate,
   Decision,
@@ -27,7 +26,6 @@ import type { PilotHands } from './agents/pilot.ts'
 import type { SearchReview } from './agents/tuning.ts'
 import { projectBalance } from './projection.ts'
 import type { Judges } from './agents/judges.ts'
-import type { AxiomWindow } from './browser/axiom.ts'
 import { TERMINAL_TABS } from './terminal.ts'
 import type { Terminal } from './terminal.ts'
 import type { LiveBroker } from './live/broker.ts'
@@ -42,7 +40,7 @@ const emptyReview = (): SearchReview => ({
   bought: 0,
   turnedDownBy: {},
 })
-/** How long a scan lets an agent finish what it is doing in the window. */
+/** How long a scan lets an agent finish what it is doing on screen. */
 const PILOT_PATIENCE_MS = 15_000
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 /** Sending a swap costs well under a cent; this rounds up. */
@@ -65,32 +63,12 @@ export interface DeskDeps {
   store: Store
   usage: UsageTracker
   judges: Pick<Judges, 'judge' | 'prepare' | 'activity' | 'tune' | 'steer'>
-  axiom: Pick<
-    AxiomWindow,
-    | 'state'
-    | 'detail'
-    | 'url'
-    | 'browserId'
-    | 'showCoin'
-    | 'readPulse'
-    | 'showFeed'
-    | 'control'
-    | 'look'
-    | 'switchTab'
-    | 'scroll'
-    | 'openCoin'
-    | 'pointAtOrder'
-    | 'openPool'
-    | 'pointer'
-  >
-  /** The app's own screen, used whenever Axiom is not. */
   terminal: Pick<
     Terminal,
     'state' | 'look' | 'gesture' | 'showFeed' | 'showTab' | 'scroll' | 'showCoin'
   >
   coins: {
     byMint(mints: string[], signal?: AbortSignal): Promise<Candidate[]>
-    byPool(pools: string[], signal?: AbortSignal): Promise<Candidate[]>
   }
   /** Repeats trades with real money when the user has turned that on. */
   live?: Pick<LiveBroker, 'paperBought' | 'paperSold'>
@@ -118,7 +96,8 @@ export class Desk {
   #piloting: Promise<void> | null = null
   #pilotedAt = 0
   #pilot: Pilot
-  practice = false
+  /** While it is the user, the agents do nothing except run stops. */
+  control: 'agents' | 'user' = 'agents'
   pausedUntil: number | null = null
   study: { mint: string; symbol: string } | null = null
   positions: Position[]
@@ -153,7 +132,7 @@ export class Desk {
   constructor(deps: DeskDeps) {
     this.#deps = deps
     this.#pilot = new Pilot({
-      hands: () => (this.practice ? this.#terminalHands() : this.#axiomHands()),
+      hands: this.#hands(),
       positions: () => this.positions,
       ask: (request) => this.#deps.judges.steer(request, this.settings),
       mayAct: () => this.#mayPilot(),
@@ -201,36 +180,25 @@ export class Desk {
     this.#deps.onChange?.()
   }
 
-  start(practice: boolean) {
+  start() {
     if (this.running) return
-    if (!practice && this.#deps.axiom.state !== 'signed-in')
-      throw new Error('Sign in to Axiom first, or start in practice mode.')
     const route = this.#deps.usage.routing(this.settings)
     if (route.active.length === 0) throw new Error(route.detail)
     this.running = true
     this.stoppedByUser = false
     this.#reviewedAt = this.#now()
     this.#deps.judges.prepare(this.settings)
-    this.practice = practice
     this.pausedUntil = null
     this.#abort = new AbortController()
-    this.#deps.axiom.control = 'agents'
-    this.say(
-      'desk',
-      'info',
-      practice
-        ? 'Started on live market data. Paper money only.'
-        : 'Started. The desk is driving the Axiom window. Paper money only.',
-    )
+    this.control = 'agents'
+    this.say('desk', 'info', 'Started on live market data. Paper money only.')
     this.#schedule(0)
   }
-  /** Starts by itself once Axiom and a model are signed in, unless the user pressed Stop. */
-  startIfReady(axiomTested: boolean) {
-    const { axiom, usage } = this.#deps
+  /** Starts by itself once a model is signed in, unless the user pressed Stop. */
+  startIfReady() {
     if (this.running || this.stoppedByUser || !this.settings.autoStart) return
-    if (axiom.control === 'user' || usage.routing(this.settings).active.length === 0) return
-    if (axiom.state === 'signed-in' && axiomTested) this.start(false)
-    else if (axiom.state === 'closed' || axiom.state === 'error') this.start(true)
+    if (this.control === 'user' || !this.#deps.usage.routing(this.settings).active.length) return
+    this.start()
   }
   /** Stops looking for new coins. Open positions keep their stops. */
   stop() {
@@ -260,13 +228,12 @@ export class Desk {
     if (position)
       this.#sell(position, { sellFraction: 1, reason: 'manual', detail: 'You closed it.' })
   }
-  /** The user takes the window. Anything the agents were in the middle of is dropped. */
-  /** The browser commands an agent may give, each ending in a plain sentence it can learn from. */
-  #terminalHands(): PilotHands {
+  /** The commands an agent may give, each ending in a plain sentence it can learn from. */
+  #hands(): PilotHands {
     const { terminal } = this.#deps
     const TAKEN = 'The user took over'
     return {
-      look: () => Promise.resolve(terminal.look()),
+      look: () => terminal.look(),
       openFeed: async () => {
         if (!(await terminal.gesture('feed'))) return TAKEN
         terminal.showFeed()
@@ -304,40 +271,11 @@ export class Desk {
     })
     return 'Sold on paper'
   }
-  #axiomHands(): PilotHands {
-    const { axiom } = this.#deps
-    return {
-      look: () => axiom.look(),
-      openFeed: () => axiom.showFeed().then(() => 'The feed is open'),
-      switchTab: async (tab) => ((await axiom.switchTab(tab)) ? `Showing ${tab}` : 'Tab not found'),
-      scroll: (direction) => axiom.scroll(direction).then(() => 'Scrolled'),
-      openCoin: async (pool) => {
-        if (!(await axiom.openCoin(pool))) return 'It did not open'
-        const { axiom: stats } = await axiom.showCoin(pool)
-        const share = (name: string, value: number | null | undefined) =>
-          value == null ? `${name} unknown` : `${name} ${value}%`
-        const cap = stats?.mcapUsd
-          ? `$${Math.round(stats.mcapUsd).toLocaleString('en-US')}`
-          : 'unknown'
-        return `Its page is open: market cap ${cap}, ${share('bundlers', stats?.bundlersPct)}, ${share('top 10', stats?.top10Pct)}`
-      },
-      considerBuying: () => this.#considerOpenCoin(this.#abort.signal),
-      sell: async (positionId, reason) => {
-        const position = this.positions.find((open) => open.id === positionId)
-        if (position?.pairAddress) await axiom.pointAtOrder('sell', position.pairAddress)
-        return this.#sellForAgent(positionId, reason)
-      },
-    }
-  }
   /** Puts the coin on screen through the same filters, judges and limits as any other. */
   async #considerOpenCoin(signal: AbortSignal): Promise<string> {
-    const { axiom, coins, engine, store, terminal } = this.#deps
-    const pool = axiom.openPool
+    const { coins, engine, store, terminal } = this.#deps
     const mint = terminal.state.coin?.details.mint
-    const found = this.practice
-      ? await coins.byMint(mint ? [mint] : [], signal)
-      : await coins.byPool(pool ? [pool] : [], signal)
-    const coin = found[0]
+    const coin = (await coins.byMint(mint ? [mint] : [], signal))[0]
     if (!coin) return 'No market data for this coin yet'
     if (this.#bought.has(coin.mint)) return 'Already bought once'
     if (store.benched(this.#now()).has(coin.mint)) return 'It was turned down recently'
@@ -358,17 +296,15 @@ export class Desk {
       : `Not bought: ${decision?.reason ?? 'no answer'}`
   }
   #mayPilot() {
-    const { axiom } = this.#deps
     return (
       this.running &&
       !this.study &&
       this.settings.agentPilot &&
-      axiom.control === 'agents' &&
-      (this.practice || axiom.state === 'signed-in') &&
+      this.control === 'agents' &&
       this.pausedUntil === null
     )
   }
-  /** One agent command. Skipped while a scan is using the window. */
+  /** One agent command. Skipped while a scan is running. */
   async pilotTurn() {
     if (this.#piloting || this.#scanning === this.#abort || !this.#mayPilot()) return
     if (
@@ -383,9 +319,10 @@ export class Desk {
     this.#pilotedAt = this.#now()
   }
 
+  /** The user takes the screen. Anything the agents were in the middle of is dropped. */
   takeOver() {
-    if (this.#deps.axiom.control === 'user') return
-    this.#deps.axiom.control = 'user'
+    if (this.control === 'user') return
+    this.control = 'user'
     this.#abort.abort()
     if (this.#scanTimer) clearTimeout(this.#scanTimer)
     this.#nextScan = null
@@ -395,10 +332,10 @@ export class Desk {
     )
     this.say('desk', 'warn', 'You took over. The agents stopped.')
   }
-  /** Gives the window back. The agents start a fresh loop and keep nothing from before. */
+  /** Gives the screen back. The agents start a fresh loop and keep nothing from before. */
   handBack() {
-    if (this.#deps.axiom.control === 'agents') return
-    this.#deps.axiom.control = 'agents'
+    if (this.control === 'agents') return
+    this.control = 'agents'
     this.#candidates = []
     this.#abort = new AbortController()
     this.say(
@@ -428,7 +365,7 @@ export class Desk {
         ? `Study mode: watching only ${this.study.symbol}.`
         : 'Study mode off. Watching the whole market.',
     )
-    if (this.running && this.#deps.axiom.control === 'agents') this.#schedule(0)
+    if (this.running && this.control === 'agents') this.#schedule(0)
   }
   /** The user's filters, with the agents' current adjustments on top. */
   #searchSettings(): Settings {
@@ -475,7 +412,7 @@ export class Desk {
   }
 
   #schedule(ms: number) {
-    if (!this.running || this.#deps.axiom.control === 'user') return
+    if (!this.running || this.control === 'user') return
     if (this.#scanTimer) clearTimeout(this.#scanTimer)
     this.#nextScan = this.#now() + ms
     const run = this.#abort
@@ -517,7 +454,7 @@ export class Desk {
     }
     if (this.positions.length)
       this.closeAll('usage-limit', 'No model has usage left, so the position was closed.')
-    if (this.running && this.#deps.axiom.control === 'agents') {
+    if (this.running && this.control === 'agents') {
       const resets = all
         .filter((usage) => usage.configured && usage.resetsAt !== null)
         .map((usage) => usage.resetsAt!)
@@ -528,25 +465,22 @@ export class Desk {
   }
 
   async scan() {
-    if (this.#scanning === this.#abort || !this.running || this.#deps.axiom.control === 'user')
-      return
+    if (this.#scanning === this.#abort || !this.running || this.control === 'user') return
     this.#scanning = this.#abort
     await Promise.race([this.#piloting, sleep(PILOT_PATIENCE_MS)])
     if (this.#interrupted(this.#scanning.signal)) return
     const settings = this.#searchSettings()
-    const { engine, store, axiom } = this.#deps
+    const { engine, store } = this.#deps
     const abort = this.#abort
     try {
       if (!this.checkUsage()) return
-      if (!this.practice && axiom.state !== 'signed-in')
-        return this.#set('paused', `Your turn: ${axiom.detail}`)
       const busy = new Set(this.positions.map((position) => position.strategy))
       if (engine.strategies.every((strategy) => busy.has(strategy.id)))
         return this.#set('holding', 'Every strategy has an open position.')
       this.#set('scanning', 'Reading the market.')
       this.#lastScan = this.#now()
       if (this.study) return await this.#studyCoin(abort.signal)
-      const universe = await this.#market(abort.signal)
+      const universe = await engine.fetchUniverse(abort.signal)
       this.#scanned += universe.length
       const funnel = engine.funnel(universe, settings, store.benched(this.#now()), this.#now())
       funnel.rejections.forEach((rejection) => this.#reject(rejection))
@@ -577,7 +511,6 @@ export class Desk {
         )
         await Promise.all(ready.map((scored) => this.#decide(scored, abort.signal)))
       }
-      if (!this.practice) await axiom.showFeed()
       await this.#reviewSearch(abort.signal)
       if (!this.#interrupted(abort.signal) && this.pausedUntil === null)
         this.#set(
@@ -599,26 +532,6 @@ export class Desk {
   /** True once the user stopped the desk or took over while this work was in progress. */
   #interrupted(signal: AbortSignal) {
     return signal.aborted || !this.running
-  }
-
-  /** Coins on Axiom's Pulse page, the public trending lists, or both. */
-  async #market(signal: AbortSignal): Promise<Candidate[]> {
-    const { engine, axiom, coins } = this.#deps
-    const usePulse = !this.practice && this.settings.coinSource !== 'trending'
-    const pulse = usePulse
-      ? await axiom
-          .readPulse()
-          .then((pools) => coins.byPool(pools, signal))
-          .catch(() => [])
-      : []
-    if (usePulse && !pulse.length)
-      this.say('browser', 'warn', 'No coins could be read from Pulse this time.')
-    if (this.settings.coinSource === 'pulse' && !this.practice) return pulse
-    const seen = new Set(pulse.map((coin) => coin.mint))
-    return [
-      ...pulse,
-      ...(await engine.fetchUniverse(signal)).filter((coin) => !seen.has(coin.mint)),
-    ]
   }
 
   /** Study mode skips the market filter, so every look at the coin teaches something. */
@@ -651,34 +564,10 @@ export class Desk {
       this.#set(this.positions.length ? 'holding' : 'scanning', `Watching ${coin.symbol}.`)
   }
 
-  /** Prefers what Axiom shows, unless it is so far from public data that it was probably misread. */
-  #withAxiomFigures(coin: Candidate, stats: AxiomStats | null): Candidate {
-    const prefer = (shown: number | null | undefined, known: number, name: string) => {
-      if (shown == null || !(known > 0)) return known
-      if (shown < known * 2 && shown > known / 2) return shown
-      this.say(
-        'browser',
-        'warn',
-        `${coin.symbol}: Axiom's ${name} looks misread. Using public data.`,
-      )
-      return known
-    }
-    return {
-      ...coin,
-      axiom: stats,
-      bundlerPct: stats?.bundlersPct ?? null,
-      mcapUsd: prefer(stats?.mcapUsd, coin.mcapUsd, 'market cap'),
-      liquidityUsd: prefer(stats?.liquidityUsd, coin.liquidityUsd, 'liquidity'),
-    }
-  }
-
-  /** Adds contract facts and Axiom's bundler share. null = a hard fact ruled it out. */
+  /** Adds contract facts. null = a hard fact ruled it out. */
   async #inspect(scored: ScoredCandidate, signal: AbortSignal): Promise<ScoredCandidate | null> {
-    const { engine, axiom } = this.#deps
-    const facts = await engine.enrich(scored.candidate, signal)
-    const stats =
-      !this.practice && facts.pairAddress ? (await axiom.showCoin(facts.pairAddress)).axiom : null
-    const coin = this.#withAxiomFigures(facts, stats)
+    const { engine } = this.#deps
+    const coin = await engine.enrich(scored.candidate, signal)
     const updated = {
       ...scored,
       candidate: coin,
@@ -850,23 +739,11 @@ export class Desk {
       cashUsd: account.cashUsd - position.costUsd,
     }))
     this.#revalue()
-    if (coin.pairAddress && !this.practice) void this.#rehearseOrder(coin.symbol, coin.pairAddress)
     this.say(
       'broker',
       'info',
       `Paper buy ${coin.symbol} for $${position.costUsd.toFixed(2)} (${strategy}). Price impact ${fill.impactPct.toFixed(2)}%.`,
       coin.mint,
-    )
-  }
-  /** Checks that the script could find Axiom's real button, without pressing it. */
-  async #rehearseOrder(symbol: string, pool: string) {
-    const label = await this.#deps.axiom.pointAtOrder('buy', pool).catch(() => null)
-    this.say(
-      'browser',
-      label ? 'info' : 'warn',
-      label
-        ? `Found Axiom's "${label}" button for ${symbol}. Not pressed: this is paper money.`
-        : `Could not find Axiom's buy button for ${symbol}.`,
     )
   }
   #sell(position: Position, exit: ExitDecision) {
@@ -1019,31 +896,20 @@ export class Desk {
     })
   }
 
-  snapshot(): Omit<
-    DeskSnapshot,
-    'browsers' | 'attachPort' | 'connection' | 'signIns' | 'marketFeed' | 'terminal' | 'live'
-  > {
+  snapshot(): Omit<DeskSnapshot, 'signIns' | 'marketFeed' | 'terminal' | 'live'> {
     const now = this.#now()
-    const { axiom, usage, store, engine } = this.#deps
+    const { usage, store, engine } = this.#deps
     return {
       mode: this.#mode,
       modeDetail: this.#detail,
       running: this.running,
-      practice: this.practice,
-      control: axiom.control,
+      control: this.control,
       study: this.study,
       pausedUntil: this.pausedUntil,
-      axiom: {
-        state: axiom.state,
-        detail: axiom.detail,
-        url: axiom.url,
-        browserId: axiom.browserId,
-      },
       usage: usage.all(this.settings, now),
       agents: this.#deps.judges.activity,
       tuning: this.#tuning,
       pilotSteps: this.#pilot.steps,
-      pointer: axiom.pointer,
       routing: usage.routing(this.settings, now),
       accounts: this.accounts,
       positions: this.positions,
