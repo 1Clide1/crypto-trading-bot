@@ -90,9 +90,12 @@ No strategy wins 99% of its trades. The analytics tab uses a goal that can be me
 that the average trade makes money after fees, over at least 200 trades and 14 days, plus five other
 checks. Until all of them pass, treat every strategy as unproven.
 
-**First results are negative.** On 35 recent coins, none of 36 simple buy-the-rise rules made money after
-fees, and none beat buying at random moments. The agents and the Axiom holder data were not part of that
-test, so whether they add an edge is what the paper trading is for.
+**First results are negative.** We replayed 36 simple buy-the-rise rules on 35 recent coins, and none
+made money after fees. On the 26 coins this app would accept, the scalping rule lost 4.7% per trade,
+close to the 4% it pays in fees on a $10 trade. Buying at random lost 4.0%. The agents and the Axiom
+holder data were not part of that test, so whether they add an edge is what the paper trading is for.
+
+`npm run research` covers all 35 coins, including 9 the app would reject, so its losses look larger.
 
 `npm run backtest` replays the strategies on recent prices, and `npm run research` compares rules with
 random entries. Past results do not predict future ones. Most people who trade these coins lose money.
