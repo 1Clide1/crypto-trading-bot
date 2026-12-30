@@ -1,17 +1,20 @@
-import type { Candidate, MarketFeed } from '../shared/types.ts'
+import type { Candidate, MarketFeed, RankedCoin } from '../shared/types.ts'
 
 const REFRESH_MS = 8_000
 const SHOWN = 40
 
 interface FeedDeps {
+  coins: () => Promise<Candidate[]>
   /** null = nothing new for now; the last prices stay, with their age. */
-  trending: () => Promise<Candidate[] | null>
-  /** False while nobody is looking. */
+  prices: (mints: string[]) => Promise<Map<string, number> | null>
+  rank: (coins: Candidate[]) => RankedCoin[]
+  onRanked: (ranked: RankedCoin[]) => void
+  /** False while neither the user nor an agent is looking. */
   isNeeded: () => boolean
   onChange: () => void
 }
 
-/** The live prices on the trading screen. */
+/** The one feed on the trading screen: ranked coins at live prices. */
 export class LiveMarketFeed {
   current: MarketFeed = { at: null, coins: [], error: null }
   #deps: FeedDeps
@@ -29,20 +32,25 @@ export class LiveMarketFeed {
     if (this.#timer) clearInterval(this.#timer)
   }
 
-  /** Forced when another tab is opened. */
-  async refresh(force = false) {
-    const isFresh = !force && Date.now() - this.#askedAt < REFRESH_MS - 500
-    if ((this.#busy && !force) || isFresh || !this.#deps.isNeeded()) return
+  async refresh() {
+    const isFresh = Date.now() - this.#askedAt < REFRESH_MS - 500
+    if (this.#busy || isFresh || !this.#deps.isNeeded()) return
     this.#busy = true
     this.#askedAt = Date.now()
     const before = new Map(this.current.coins.map((coin) => [coin.mint, coin.priceUsd]))
     try {
-      const coins = await this.#deps.trending()
-      if (!coins) return
+      const listed = this.#deps.rank(await this.#deps.coins()).slice(0, SHOWN)
+      const prices = await this.#deps.prices(listed.map(({ coin }) => coin.mint))
+      if (!prices && this.current.coins.length) return
+      const ranked = listed.map((entry) => ({
+        ...entry,
+        coin: { ...entry.coin, priceUsd: prices?.get(entry.coin.mint) ?? entry.coin.priceUsd },
+      }))
+      this.#deps.onRanked(ranked)
       this.current = {
         at: Date.now(),
         error: null,
-        coins: coins.slice(0, SHOWN).map((coin) => ({
+        coins: ranked.map(({ coin, priority, status, why }) => ({
           mint: coin.mint,
           symbol: coin.symbol,
           name: coin.name,
@@ -56,6 +64,9 @@ export class LiveMarketFeed {
           liquidityUsd: coin.liquidityUsd,
           buys: coin.m5.buys,
           sells: coin.m5.sells,
+          priority,
+          status,
+          why,
         })),
       }
     } catch (error) {

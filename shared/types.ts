@@ -426,8 +426,41 @@ export interface FeedCoin {
   liquidityUsd: number
   buys: number
   sells: number
+  /** 0 to 100. The feed is sorted by it. */
+  priority: number
+  status: FeedStatus
+  why: string
 }
-export type TerminalTab = 'Rising' | 'Busiest' | 'New'
+/** ready: a strategy wants to buy it now. done: not available again, or not for a while. */
+export type FeedStatus = 'ready' | 'waiting' | 'done'
+export interface RankedCoin {
+  coin: Candidate
+  status: FeedStatus
+  /** A strategy wants to buy it, even if the desk already has or recently turned it down. */
+  isWanted: boolean
+  priority: number
+  why: string
+}
+export type PickGroup = 'ready' | 'top' | 'rest'
+/** A coin as it stood in the feed, and what its price did in the next hour. */
+export interface FeedPick {
+  mint: string
+  group: PickGroup
+  at: number
+  priceUsd: number
+  /** missed: there was no price an hour later, or the app was closed. */
+  outcome: 'pending' | 'known' | 'missed'
+  changePct: number | null
+}
+/** How one part of the feed did after an hour, with the expected cost of trading taken off. */
+export interface PickResult {
+  group: PickGroup
+  known: number
+  pending: number
+  missed: number
+  avgPct: number | null
+  wonPct: number | null
+}
 export interface Bar {
   time: number
   open: number
@@ -443,7 +476,6 @@ export interface TerminalCoin {
 /** What the app's own trading screen shows. */
 export interface TerminalState {
   page: 'feed' | 'coin'
-  tab: TerminalTab
   /** First visible row of the feed. */
   scroll: number
   coin: TerminalCoin | null
@@ -557,6 +589,7 @@ export interface DeskSnapshot {
   agents: AgentActivity[]
   pilotSteps: PilotStep[]
   marketFeed: MarketFeed
+  pickResults: PickResult[]
   terminal: TerminalState
   live: LiveState
   /** The agents' current adjustments to the user's settings. */

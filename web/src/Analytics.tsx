@@ -6,6 +6,7 @@ import type {
   DeskReport,
   DeskSnapshot,
   EquityPoint,
+  PickGroup,
   PickedBy,
   Projection,
   StrategyId,
@@ -147,6 +148,12 @@ function projectionRow(projection: Projection) {
       balances.length ? doubling : 'not yet',
     ],
   }
+}
+
+const PLACE: Record<PickGroup, string> = {
+  ready: 'Ready: a strategy wanted it',
+  top: 'Top 10, not ready',
+  rest: 'The rest',
 }
 
 function pickRows(trades: Trade[]) {
@@ -324,6 +331,38 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
           <EquityChart points={report.equity} theme={theme} />
         </Section>
       )}
+      <Section
+        title="Does the feed put the right coins first?"
+        note="What each listed coin would have made one hour later, bought or not, after the expected cost of trading. The order works if Ready does best and the rest does worst. Below about 100 coins, a difference is mostly luck."
+      >
+        <Table
+          head={[
+            'Place in the feed',
+            'Coins',
+            'Made money',
+            'Average',
+            'Being timed',
+            'No price later',
+          ]}
+          rows={desk.pickResults.map((result) => ({
+            key: result.group,
+            cells: [
+              PLACE[result.group],
+              result.known,
+              result.wonPct === null ? 'none yet' : share(result.wonPct),
+              result.avgPct === null ? (
+                'none yet'
+              ) : (
+                <span key="average" className={tone(result.avgPct)}>
+                  {pct(result.avgPct, 2)}
+                </span>
+              ),
+              result.pending,
+              result.missed,
+            ],
+          }))}
+        />
+      </Section>
       <Section
         title="Results by market cap"
         note="Shows whether smaller or larger coins work better for your own trades."

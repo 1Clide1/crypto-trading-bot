@@ -1,7 +1,7 @@
 import { CandlestickSeries, createChart } from 'lightweight-charts'
 import type { IChartApi, ISeriesApi, UTCTimestamp } from 'lightweight-charts'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { Bar, DeskSnapshot, FeedCoin, TerminalCoin } from '../../shared/types.ts'
+import type { Bar, DeskSnapshot, FeedCoin, PickGroup, TerminalCoin } from '../../shared/types.ts'
 import {
   Button,
   Problem,
@@ -11,17 +11,13 @@ import {
   post,
   price,
   share,
+  signed,
   tone,
   usd,
   useAction,
   useNow,
 } from './lib.tsx'
 
-const TABS = [
-  ['Rising', 'Gaining most in 5 minutes'],
-  ['Busiest', 'Most traded this hour'],
-  ['New', 'Just launched'],
-] as const
 type Act = (action: string, target?: string) => void
 
 /** The agents' hand: glides to whatever they are about to press, then ripples. */
@@ -73,11 +69,25 @@ function Row({ coin, act }: { coin: FeedCoin; act: Act }) {
         type="button"
         data-target={`coin:${coin.mint}`}
         onClick={() => act('open', coin.mint)}
-        className="grid h-13 w-full grid-cols-[minmax(0,1.5fr)_repeat(3,minmax(0,1fr))] items-center gap-x-4 border-t border-line px-5 text-left hover:bg-well md:grid-cols-[minmax(0,1.6fr)_repeat(4,minmax(0,1fr))_minmax(0,1.3fr)]"
+        className="grid h-13 w-full grid-cols-[3rem_minmax(0,1.9fr)_repeat(3,minmax(0,1fr))] items-center gap-x-4 border-t border-line px-5 text-left hover:bg-well md:grid-cols-[3rem_minmax(0,2.6fr)_repeat(4,minmax(0,0.8fr))_minmax(0,1.1fr)]"
       >
+        <b className={`text-lg leading-none ${coin.status === 'done' ? 'text-soft' : ''}`}>
+          {Math.round(coin.priority)}
+        </b>
         <span className="min-w-0">
-          <b className="block truncate text-[15px] leading-tight">{coin.symbol}</b>
-          <span className="block truncate text-[13px] leading-tight text-soft">{coin.name}</span>
+          <span className="flex items-baseline gap-2">
+            <b className="truncate text-[15px] leading-tight" title={coin.name}>
+              {coin.symbol}
+            </b>
+            {coin.status === 'ready' && (
+              <b className="rounded-full bg-mint px-2 text-[13px] leading-tight text-on-fill">
+                Ready
+              </b>
+            )}
+          </span>
+          <span className="block truncate text-[13px] leading-tight text-soft" title={coin.why}>
+            {coin.why}
+          </span>
         </span>
         <span className="text-right">{big(coin.mcapUsd)}</span>
         <span className="text-right max-md:hidden">{big(coin.liquidityUsd)}</span>
@@ -105,17 +115,50 @@ function Row({ coin, act }: { coin: FeedCoin; act: Act }) {
   )
 }
 
+const GROUP: Record<PickGroup, string> = { ready: 'Ready', top: 'Top 10', rest: 'The rest' }
+
+/** Paper profit so far, and whether the order of the feed is any good. */
+function Profit({ desk }: { desk: DeskSnapshot }) {
+  const profit = desk.accounts.reduce(
+    (total, account) => total + account.equityUsd - account.startUsd,
+    0,
+  )
+  return (
+    <dl className="flex flex-wrap gap-x-7 gap-y-1 px-5 pt-3">
+      <div>
+        <dt className="text-[13px] text-soft">Paper profit</dt>
+        <dd className={`text-lg leading-tight font-semibold ${tone(profit)}`}>{signed(profit)}</dd>
+      </div>
+      {desk.pickResults.map(({ group, known, avgPct, pending }) => (
+        <div key={group}>
+          <dt className="text-[13px] text-soft">{GROUP[group]}, 1 hour later</dt>
+          <dd className="leading-tight">
+            <b className={`text-lg ${tone(avgPct ?? 0)}`}>
+              {avgPct === null ? 'not yet' : pct(avgPct)}
+            </b>{' '}
+            <span className="text-[13px] text-soft">
+              {avgPct === null ? `${pending} being timed` : `${known} coins`}
+            </span>
+          </dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
 function Feed({ desk, act }: { desk: DeskSnapshot; act: Act }) {
   const list = useRef<HTMLUListElement>(null)
-  const { scroll, tab } = desk.terminal
+  const { scroll } = desk.terminal
   useEffect(() => {
     const row = list.current?.children[scroll] as HTMLElement | undefined
     if (row) list.current?.scrollTo({ top: row.offsetTop - list.current.offsetTop })
-  }, [scroll, tab])
+  }, [scroll])
   return (
     <>
-      <div className="grid grid-cols-[minmax(0,1.5fr)_repeat(3,minmax(0,1fr))] gap-x-4 px-5 pt-3 pb-1 text-[13px] text-soft md:grid-cols-[minmax(0,1.6fr)_repeat(4,minmax(0,1fr))_minmax(0,1.3fr)]">
-        <span>Coin</span>
+      <Profit desk={desk} />
+      <div className="grid grid-cols-[3rem_minmax(0,1.9fr)_repeat(3,minmax(0,1fr))] gap-x-4 px-5 pt-3 pb-1 text-[13px] text-soft md:grid-cols-[3rem_minmax(0,2.6fr)_repeat(4,minmax(0,0.8fr))_minmax(0,1.1fr)]">
+        <span>Priority</span>
+        <span>Coin, and why it is here</span>
         <span className="text-right">Market cap</span>
         <span className="text-right max-md:hidden">Liquidity</span>
         <span className="text-right">Price</span>
@@ -252,7 +295,7 @@ function CoinPage({
 export function Terminal({ desk, theme }: { desk: DeskSnapshot; theme: string }) {
   const now = useNow()
   const { error, run } = useAction()
-  const { page, tab, coin } = desk.terminal
+  const { page, coin } = desk.terminal
   const { at } = desk.marketFeed
   const act: Act = (action, target = '') => void run(() => post('terminal/act', { action, target }))
   return (
@@ -263,19 +306,14 @@ export function Terminal({ desk, theme }: { desk: DeskSnapshot; theme: string })
             Back to feed
           </Button>
         )}
-        {TABS.map(([name, meaning]) => (
-          <button
-            key={name}
-            type="button"
-            title={meaning}
-            data-target={`tab:${name}`}
-            aria-pressed={page === 'feed' && tab === name}
-            onClick={() => act('tab', name)}
-            className={`min-h-9 rounded-full px-4 font-medium ${page === 'feed' && tab === name ? 'bg-violet text-on-fill' : 'text-soft hover:bg-well'}`}
-          >
-            {name}
-          </button>
-        ))}
+        {page === 'feed' && (
+          <p className="min-w-0">
+            <b>Best first.</b>{' '}
+            <span className="text-soft">
+              Coins a strategy wants to buy now, then the best of the rest.
+            </span>
+          </p>
+        )}
         <span className="ml-auto text-[13px] text-soft">
           {at === null ? '' : `Real prices, ${Math.max(0, Math.round((now - at) / 1000))}s ago`}
         </span>

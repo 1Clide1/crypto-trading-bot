@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { LiveMarketFeed } from '../server/marketFeed.ts'
-import type { Candidate } from '../shared/types.ts'
+import type { Candidate, RankedCoin } from '../shared/types.ts'
 
 const activity = { priceChangePct: 4, buys: 9, sells: 3 }
 const coinAt = (priceUsd: number) =>
@@ -8,34 +8,53 @@ const coinAt = (priceUsd: number) =>
 
 afterEach(() => vi.useRealTimers())
 
+const setup = (isNeeded = true) => {
+  const coins = vi.fn(async () => [coinAt(1)])
+  const prices = vi.fn(async (): Promise<Map<string, number> | null> => new Map([['M', 1]]))
+  const onRanked = vi.fn<(ranked: RankedCoin[]) => void>()
+  const feed = new LiveMarketFeed({
+    coins,
+    prices,
+    rank: (found) =>
+      found.map((coin) => ({ coin, status: 'ready', isWanted: true, priority: 80, why: 'Dip' })),
+    onRanked,
+    isNeeded: () => isNeeded,
+    onChange: vi.fn(),
+  })
+  return { coins, prices, onRanked, feed }
+}
+
 describe('LiveMarketFeed', () => {
-  it('shows price moves, and asks at most once per refresh however many pages connect', async () => {
+  it('shows ranked coins at live prices, asking at most once per refresh', async () => {
     vi.useFakeTimers({ now: 1_000_000 })
-    const trending = vi.fn(async () => [coinAt(1)])
-    const feed = new LiveMarketFeed({ trending, isNeeded: () => true, onChange: vi.fn() })
+    const { feed, coins, prices, onRanked } = setup()
     await feed.refresh()
     await feed.refresh()
-    expect(trending).toHaveBeenCalledTimes(1)
-    expect(feed.current.coins[0]!.tickPct).toBeNull()
-    trending.mockResolvedValue([coinAt(1.1)])
+    expect(coins).toHaveBeenCalledTimes(1)
+    expect(feed.current.coins[0]).toMatchObject({ priority: 80, why: 'Dip', tickPct: null })
+    prices.mockResolvedValue(new Map([['M', 1.1]]))
     vi.setSystemTime(1_008_000)
     await feed.refresh()
     expect(feed.current.coins[0]!.tickPct).toBeCloseTo(10)
+    expect(onRanked.mock.lastCall![0][0]!.coin.priceUsd).toBe(1.1)
   })
-  it('keeps the last prices and says so when the source fails', async () => {
+  it('keeps the last prices and their age when there is nothing new or the source fails', async () => {
     vi.useFakeTimers({ now: 1_000_000 })
-    const trending = vi.fn(async () => [coinAt(1)])
-    const feed = new LiveMarketFeed({ trending, isNeeded: () => true, onChange: vi.fn() })
+    const { feed, prices } = setup()
     await feed.refresh()
-    trending.mockRejectedValue(new Error('offline'))
+    prices.mockResolvedValueOnce(null)
     vi.setSystemTime(1_008_000)
+    await feed.refresh()
+    expect(feed.current).toMatchObject({ error: null, at: 1_000_000 })
+    prices.mockRejectedValue(new Error('offline'))
+    vi.setSystemTime(1_016_000)
     await feed.refresh()
     expect(feed.current).toMatchObject({ error: 'offline', at: 1_000_000 })
     expect(feed.current.coins).toHaveLength(1)
   })
   it('stays quiet when nobody needs it', async () => {
-    const trending = vi.fn(async () => [])
-    await new LiveMarketFeed({ trending, isNeeded: () => false, onChange: vi.fn() }).refresh()
-    expect(trending).not.toHaveBeenCalled()
+    const { feed, coins } = setup(false)
+    await feed.refresh()
+    expect(coins).not.toHaveBeenCalled()
   })
 })

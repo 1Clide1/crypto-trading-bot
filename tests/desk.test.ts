@@ -21,7 +21,6 @@ import type { Candidate, FeedCoin, JudgeAnswer, PriceTick, ProviderId } from '..
 
 const FEED: PageView = {
   page: 'feed',
-  tabs: ['Busiest'],
   coins: [{ mint: 'M', text: 'COIN $5M' }],
 }
 const NOON = new Date(2026, 11, 30, 12).getTime()
@@ -72,6 +71,9 @@ const feedCoin: FeedCoin = {
   liquidityUsd: 5e5,
   buys: 90,
   sells: 30,
+  priority: 80,
+  status: 'ready',
+  why: 'Scalp',
 }
 const answer = (
   provider: ProviderId,
@@ -133,7 +135,6 @@ function setup(
   }
   const terminal = new Terminal({
     rows: () => [feedCoin],
-    onTab: async () => undefined,
     coin: async () => coin,
     bars: async () => [],
     mayAct: () => desk.control === 'agents',
@@ -612,6 +613,12 @@ describe('working the screen', () => {
     expect(world.judge).not.toHaveBeenCalled()
     expect(world.desk.snapshot().pilotSteps[0]!.result).toMatch(/turned down recently/)
   })
+  it('does not ask an agent while the feed is still empty', async () => {
+    const { desk, steer, terminal } = await quietMarket()
+    vi.spyOn(terminal, 'look').mockReturnValue({ page: 'feed', coins: [] })
+    await desk.pilotTurn()
+    expect(steer).not.toHaveBeenCalled()
+  })
   it('asks less often while there is nothing to do', async () => {
     const world = await quietMarket()
     world.steer.mockResolvedValue(says('wait'))
@@ -671,10 +678,7 @@ describe('working the screen', () => {
     refuse('switch_tab', 'Withdraw')
     refuse('sell', '1')
     expect(typeof readCommand(null, seen)).toBe('string')
-    expect(readCommand({ action: 'switch_tab', target: 'busiest' }, seen)).toEqual({
-      action: 'switch_tab',
-      tab: 'Busiest',
-    })
+    expect(readCommand({ action: 'open_coin', target: '1' }, seen)).toMatchObject({ mint: 'M' })
   })
 })
 

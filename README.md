@@ -76,11 +76,21 @@ keep their stops. Press **Hand back to agents** and they start a fresh loop.
 
 ## The trading screen
 
-The centre of the app is its own live market: rising, busiest and new coins, with a page and a chart for
-each. Agents work it in front of you. You see their pointer move, and what they did and why underneath.
+The centre of the app is one live feed of Solana coins, best first, with a page and a chart for each. It
+merges what is trending and most traded on Jupiter, from every launchpad, and leaves out coins that break
+your size and safety limits. Each coin has a priority from 0 to 100 and the reason for it:
 
-An agent looks at the screen and gives one command at a time: open the feed, switch tab, scroll, open a
-coin, consider buying, sell, or wait. Code checks the command and carries it out, and the result goes back
+- **Ready, 50 to 100:** a strategy wants to buy it now. Quality and the strength of the signal decide the order.
+- **Waiting, up to 50:** within the limits, but no strategy wants it yet.
+- **Bottom of the list:** already traded, or recently turned down.
+
+The feed also keeps score of itself. It records what every listed coin would have made an hour later, after
+costs, whether or not it was bought. If "Ready" does not beat the rest, the order is not worth following.
+
+Agents work the feed in front of you, from the top. You see their pointer move, and what they did and why
+underneath.
+
+An agent looks at the screen and gives one command at a time: open the feed, scroll, open a coin, consider buying, sell, or wait. Code checks the command and carries it out, and the result goes back
 to the agent, so it learns from each step. Turn this off in **Settings, Trading**.
 
 Agents may adjust the search filters every 15 minutes, and say why. They can be stricter than you about

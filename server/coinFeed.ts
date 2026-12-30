@@ -1,9 +1,8 @@
-import type { Bar, Candidate, TerminalTab } from '../shared/types.ts'
+import type { Bar, Candidate } from '../shared/types.ts'
 import { parseOhlcv } from './engine/backtest.ts'
-import { isExcludedToken } from './engine/exclusions.ts'
 import { mapJupiterList, mapPriceResponse } from './engine/map.ts'
 import { asRecord, fetchJson, num, str } from './engine/http.ts'
-import { isWatchingPrices } from './engine/universe.ts'
+import { fetchUniverse, isWatchingPrices } from './engine/universe.ts'
 
 const ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/
 export const isAddress = (text: string) => ADDRESS.test(text)
@@ -26,46 +25,38 @@ export async function fetchCoins(mints: string[], signal?: AbortSignal): Promise
   return mapJupiterList(lists.flat(), Date.now()).filter((coin) => wanted.has(coin.mint))
 }
 
-const LIST_AGE_MS = 60_000
-/** Prices in the list refresh less often while open trades need the same source. */
+/** Prices on screen refresh less often while open trades need the same source. */
 const SHARED_PRICE_AGE_MS = 24_000
-const LISTS: Record<TerminalTab, string> = {
-  Rising: 'toptrending/5m?limit=60',
-  Busiest: 'toptraded/1h?limit=60',
-  New: 'recent',
+const market = {
+  at: 0,
+  coins: [] as Candidate[],
+  loading: null as Promise<Candidate[]> | null,
+  pricedAt: 0,
 }
-const lists = new Map<TerminalTab, { at: number; coins: Candidate[] }>()
-const prices = { at: 0 }
 
-/** The coins in a tab. Asked once a minute, because scans need the same source. */
-async function listFor(tab: TerminalTab): Promise<Candidate[]> {
-  const known = lists.get(tab)
-  if (known && Date.now() - known.at < LIST_AGE_MS) return known.coins
-  const raw = await fetchJson(`https://lite-api.jup.ag/tokens/v2/${LISTS[tab]}`, {
+/** Every list merged. Scans and the screen share one copy, so each list is loaded only once. */
+export function latestCoins(maxAgeMs: number): Promise<Candidate[]> {
+  if (market.coins.length && Date.now() - market.at < maxAgeMs) return Promise.resolve(market.coins)
+  market.loading ??= fetchUniverse()
+    .then((coins) => {
+      if (coins.length) Object.assign(market, { coins, at: Date.now() })
+      return coins
+    })
+    .finally(() => {
+      market.loading = null
+    })
+  return market.loading
+}
+
+/** Live prices by coin, or null when it is too soon to ask again. */
+export async function screenPrices(mints: string[]): Promise<Map<string, number> | null> {
+  if (isWatchingPrices() && Date.now() - market.pricedAt < SHARED_PRICE_AGE_MS) return null
+  market.pricedAt = Date.now()
+  const raw = await fetchJson(`https://lite-api.jup.ag/price/v3?ids=${mints.join(',')}`, {
+    timeoutMs: 3_000,
     minIntervalMs: 1_000,
   })
-  const coins = mapJupiterList(raw, Date.now())
-    .filter((coin) => !isExcludedToken(coin))
-    .slice(0, 40)
-  lists.set(tab, { at: Date.now(), coins })
-  return coins
-}
-
-/** A tab's coins at live prices, or null when it is too soon to ask again. */
-export async function coinsInTab(tab: TerminalTab): Promise<Candidate[] | null> {
-  const isNew = !lists.has(tab)
-  if (!isNew && isWatchingPrices() && Date.now() - prices.at < SHARED_PRICE_AGE_MS) return null
-  const coins = await listFor(tab)
-  if (!coins.length) return []
-  prices.at = Date.now()
-  const raw = await fetchJson(
-    `https://lite-api.jup.ag/price/v3?ids=${coins.map((coin) => coin.mint).join(',')}`,
-    { timeoutMs: 3_000, minIntervalMs: 1_000 },
-  )
-  const priceOf = new Map(
-    mapPriceResponse(raw, Date.now()).map((tick) => [tick.mint, tick.priceUsd]),
-  )
-  return coins.map((coin) => ({ ...coin, priceUsd: priceOf.get(coin.mint) ?? coin.priceUsd }))
+  return new Map(mapPriceResponse(raw, Date.now()).map((tick) => [tick.mint, tick.priceUsd]))
 }
 
 const depthOf = (pair: unknown) => num(asRecord(asRecord(pair)?.['liquidity'])?.['usd']) ?? 0

@@ -1,7 +1,6 @@
-import type { Bar, Candidate, FeedCoin, TerminalState, TerminalTab } from '../shared/types.ts'
+import type { Bar, Candidate, FeedCoin, TerminalState } from '../shared/types.ts'
 import type { PageView } from './agents/pilot.ts'
 
-export const TERMINAL_TABS: TerminalTab[] = ['Rising', 'Busiest', 'New']
 const ROWS_IN_VIEW = 12
 /** Long enough for a person watching to see the pointer arrive before the page changes. */
 const GESTURE_MS = 900
@@ -9,8 +8,6 @@ const BARS_MAX_AGE_MS = 30_000
 
 interface TerminalDeps {
   rows: () => FeedCoin[]
-  /** Loads the list for the tab that was just opened. */
-  onTab: () => Promise<void>
   coin: (mint: string) => Promise<Candidate | null>
   bars: (mint: string) => Promise<Bar[]>
   /** False as soon as the user takes over. */
@@ -27,7 +24,7 @@ const dollars = (value: number) => `$${Math.round(value).toLocaleString('en-US')
  * and the user work it through the same few actions, and its state is what the page shows.
  */
 export class Terminal {
-  state: TerminalState = { page: 'feed', tab: 'Rising', scroll: 0, coin: null, pointer: null }
+  state: TerminalState = { page: 'feed', scroll: 0, coin: null, pointer: null }
   #deps: TerminalDeps
   constructor(deps: TerminalDeps) {
     this.#deps = deps
@@ -51,13 +48,12 @@ export class Terminal {
     const visible = page === 'feed' ? this.#deps.rows().slice(scroll, scroll + ROWS_IN_VIEW) : []
     return {
       page,
-      tabs: TERMINAL_TABS,
       coins: visible.map((coin) => {
         const name = coin.symbol.replace(/[^\p{L}\p{N}]/gu, '').slice(0, 14)
         const moves = `5m ${percent(coin.change5mPct)}, 1h ${percent(coin.change1hPct)}`
         return {
           mint: coin.mint,
-          text: `${name} ${dollars(coin.mcapUsd)} cap, ${moves}, ${coin.buys} buys ${coin.sells} sells`,
+          text: `${name} ${dollars(coin.mcapUsd)} cap, ${moves}, ${coin.buys} buys ${coin.sells} sells, priority ${Math.round(coin.priority)}, ${coin.status}: ${coin.why}`,
         }
       }),
     }
@@ -65,10 +61,6 @@ export class Terminal {
 
   showFeed() {
     this.#update({ page: 'feed', coin: null })
-  }
-  async showTab(tab: TerminalTab) {
-    this.#update({ page: 'feed', coin: null, tab, scroll: 0 })
-    await this.#deps.onTab()
   }
   scroll(direction: 'up' | 'down') {
     const step = direction === 'down' ? ROWS_IN_VIEW : -ROWS_IN_VIEW

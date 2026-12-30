@@ -12,8 +12,9 @@ import { UsageTracker } from './agents/usage.ts'
 import { Judges } from './agents/judges.ts'
 import { closeClaude } from './agents/claude.ts'
 import { SignIns } from './agents/signIn.ts'
-import { coinsInTab, fetchCoins, minuteBars } from './coinFeed.ts'
-import { TERMINAL_TABS, Terminal } from './terminal.ts'
+import { fetchCoins, latestCoins, minuteBars, screenPrices } from './coinFeed.ts'
+import { PickRecord } from './pickRecord.ts'
+import { Terminal } from './terminal.ts'
 import { LiveMarketFeed } from './marketFeed.ts'
 import { LiveBroker } from './live/broker.ts'
 import { roundTripCostPct } from './live/jupiter.ts'
@@ -21,6 +22,9 @@ import { savedKey } from './live/savedKey.ts'
 import { openWallet } from './live/wallet.ts'
 import { Desk } from './desk.ts'
 
+/** A scan buys, so it needs newer figures than the screen, whose prices are updated separately. */
+const SCAN_AGE_MS = 15_000
+const SCREEN_AGE_MS = 75_000
 const PORT = Number(process.env['PORT'] ?? 4321)
 const ORIGINS = new Set([`http://localhost:${PORT}`, `http://127.0.0.1:${PORT}`])
 const HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`])
@@ -37,7 +41,6 @@ const judges = new Judges(usage)
 judges.onActivity = changed
 const terminal: Terminal = new Terminal({
   rows: () => marketFeed.current.coins,
-  onTab: () => marketFeed.refresh(true),
   coin: async (mint) => {
     const coin = (await fetchCoins([mint]))[0]
     return coin ? engine.enrich(coin) : null
@@ -56,7 +59,7 @@ const desk: Desk = new Desk({
   live,
   costPct: roundTripCostPct,
   terminal,
-  engine,
+  engine: { ...engine, fetchUniverse: () => latestCoins(SCAN_AGE_MS) },
   store,
   usage,
   judges,
@@ -70,9 +73,21 @@ const signIns = new SignIns({
   onChange: changed,
   announce: (provider, good, text) => desk.say(provider, good ? 'good' : 'warn', text),
 })
+const picks = new PickRecord({
+  store,
+  prices: (mints) => engine.fetchPrices(mints),
+  costPct: () => {
+    const { feePct, fixedFeeUsd, bankPerStrategyUsd, maxPositionPct } = desk.settings
+    const tradeUsd = (bankPerStrategyUsd * maxPositionPct) / 100
+    return 2 * (feePct + (fixedFeeUsd / tradeUsd) * 100)
+  },
+})
 const marketFeed: LiveMarketFeed = new LiveMarketFeed({
-  trending: () => coinsInTab(terminal.state.tab),
-  isNeeded: () => clients.size > 0,
+  coins: () => latestCoins(SCREEN_AGE_MS),
+  prices: screenPrices,
+  rank: (coins) => desk.rank(coins),
+  onRanked: (ranked) => picks.note(ranked),
+  isNeeded: () => clients.size > 0 || desk.running,
   onChange: changed,
 })
 /** Connects the wallet from .env. Real money stays off until the user turns it on. */
@@ -95,6 +110,7 @@ setInterval(() => {
   void desk.pilotTurn()
   void terminal.refreshCoin()
   live.reconcile()
+  void picks.check()
 }, 1000)
 
 // An unexpected background error must not stop the price checks on open trades.
@@ -144,6 +160,7 @@ const settingsSchema: z.ZodType<Settings> = z
 const snapshot = () => ({
   ...desk.snapshot(),
   marketFeed: marketFeed.current,
+  pickResults: picks.results,
   terminal: terminal.state,
   live: live.state,
   signIns: signIns.state,
@@ -155,7 +172,7 @@ const limitsSchema = z.object({
   maxLossUsd: num(1, 500),
 })
 const terminalSchema = z.object({
-  action: z.enum(['feed', 'tab', 'open']),
+  action: z.enum(['feed', 'open']),
   target: z.string().max(60),
 })
 type Body = Record<string, unknown>
@@ -174,8 +191,6 @@ const actions: Record<string, (body: Body) => unknown> = {
     const { action, target } = terminalSchema.parse(body)
     if (desk.running && desk.control === 'agents') throw new Error('Press Take over first.')
     if (action === 'feed') terminal.showFeed()
-    else if (action === 'tab')
-      await terminal.showTab(TERMINAL_TABS.find((tab) => tab === target) ?? 'Rising')
     else if (!(await terminal.showCoin(target))) throw new Error('No data for that coin.')
   },
   'desk/take-over': () => desk.takeOver(),
@@ -201,7 +216,10 @@ const actions: Record<string, (body: Body) => unknown> = {
     desk.kill()
   },
   'desk/close': (body) => desk.closeOne(String(body['id'])),
-  'desk/reset': () => desk.resetPaper(),
+  'desk/reset': () => {
+    desk.resetPaper()
+    picks.clear()
+  },
   settings: (body) =>
     desk.updateSettings(settingsSchema.parse({ ...DEFAULT_SETTINGS, ...desk.settings, ...body })),
   'models/refresh': () => signIns.refresh(),

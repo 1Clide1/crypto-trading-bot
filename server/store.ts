@@ -2,7 +2,15 @@ import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync } from 'node:fs'
 import type { LiveLedger } from './live/broker.ts'
 import { DEFAULT_SETTINGS } from '../shared/types.ts'
-import type { Account, Decision, EquityPoint, Position, Settings, Trade } from '../shared/types.ts'
+import type {
+  Account,
+  Decision,
+  EquityPoint,
+  FeedPick,
+  Position,
+  Settings,
+  Trade,
+} from '../shared/types.ts'
 
 export interface UsageCall {
   at: number
@@ -80,6 +88,12 @@ export class Store {
   calls(since: number) {
     return this.#list<UsageCall>('call', since)
   }
+  picks() {
+    return this.#list<FeedPick>('pick')
+  }
+  savePick(pick: FeedPick) {
+    this.#put('pick', `${pick.group}:${pick.mint}:${pick.at}`, pick.at, pick)
+  }
   bench(mint: string, until: number) {
     this.#db.prepare('INSERT OR REPLACE INTO bench VALUES (?,?)').run(mint, until)
   }
@@ -108,7 +122,7 @@ export class Store {
   /** Clears paper results so a new experiment starts clean. Settings and usage history stay. */
   resetPaper() {
     this.#db.exec(
-      "DELETE FROM docs WHERE kind IN ('account','position','trade','decision','equity'); DELETE FROM bench;",
+      "DELETE FROM docs WHERE kind IN ('account','position','trade','decision','equity','pick'); DELETE FROM bench;",
     )
   }
   close() {

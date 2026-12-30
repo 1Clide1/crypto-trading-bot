@@ -12,6 +12,7 @@ import type {
   PickedBy,
   Position,
   PriceTick,
+  RankedCoin,
   Rejection,
   ScoredCandidate,
   Settings,
@@ -24,9 +25,9 @@ import { agreedStrategy, combine } from './agents/judges.ts'
 import { Pilot } from './agents/pilot.ts'
 import type { PilotHands } from './agents/pilot.ts'
 import type { SearchReview } from './agents/tuning.ts'
+import { priorityOf, rankCoins } from './engine/priority.ts'
 import { projectBalance } from './projection.ts'
 import type { Judges } from './agents/judges.ts'
-import { TERMINAL_TABS } from './terminal.ts'
 import type { Terminal } from './terminal.ts'
 import type { LiveBroker } from './live/broker.ts'
 
@@ -63,10 +64,7 @@ export interface DeskDeps {
   store: Store
   usage: UsageTracker
   judges: Pick<Judges, 'judge' | 'prepare' | 'activity' | 'tune' | 'steer'>
-  terminal: Pick<
-    Terminal,
-    'state' | 'look' | 'gesture' | 'showFeed' | 'showTab' | 'scroll' | 'showCoin'
-  >
+  terminal: Pick<Terminal, 'state' | 'look' | 'gesture' | 'showFeed' | 'scroll' | 'showCoin'>
   coins: {
     byMint(mints: string[], signal?: AbortSignal): Promise<Candidate[]>
   }
@@ -238,13 +236,6 @@ export class Desk {
         if (!(await terminal.gesture('feed'))) return TAKEN
         terminal.showFeed()
         return 'The feed is open'
-      },
-      switchTab: async (name) => {
-        const tab = TERMINAL_TABS.find((known) => known === name)
-        if (!tab) return 'Tab not found'
-        if (!(await terminal.gesture(`tab:${tab}`))) return TAKEN
-        await terminal.showTab(tab)
-        return `Showing ${tab}`
       },
       scroll: (direction) => {
         terminal.scroll(direction)
@@ -499,9 +490,10 @@ export class Desk {
         'info',
         `Checked ${universe.length} coins. ${funnel.survivors.length} passed, ${pool.length} worth a closer look.`,
       )
+      const best = pool.toSorted((left, right) => priorityOf(right) - priorityOf(left))
       // Facts first, then every surviving coin is judged at the same time.
       const ready = (
-        await Promise.all(pool.slice(0, 3).map((scored) => this.#inspect(scored, abort.signal)))
+        await Promise.all(best.slice(0, 3).map((scored) => this.#inspect(scored, abort.signal)))
       ).filter((ready) => ready !== null)
       if (this.#interrupted(abort.signal)) return
       if (ready.length && this.checkUsage()) {
@@ -896,7 +888,17 @@ export class Desk {
     })
   }
 
-  snapshot(): Omit<DeskSnapshot, 'signIns' | 'marketFeed' | 'terminal' | 'live'> {
+  /** The one feed: every coin within the limits, best first. */
+  rank(coins: Candidate[]): RankedCoin[] {
+    const known = {
+      held: new Set(this.positions.map((position) => position.mint)),
+      bought: this.#bought,
+      benched: this.#deps.store.benched(this.#now()),
+    }
+    return rankCoins(coins, this.#searchSettings(), known, this.#now())
+  }
+
+  snapshot(): Omit<DeskSnapshot, 'signIns' | 'marketFeed' | 'pickResults' | 'terminal' | 'live'> {
     const now = this.#now()
     const { usage, store, engine } = this.#deps
     return {
