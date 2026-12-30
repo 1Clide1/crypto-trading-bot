@@ -143,7 +143,11 @@ export function Judges({ desk }: { desk: DeskSnapshot }) {
   const latest = desk.decisions[0]
   return (
     <Panel title="What the agents think" side={latest ? time(latest.at) : undefined}>
-      {latest ? <Verdict decision={latest} /> : <Empty>Their first judgment appears here.</Empty>}
+      {latest ? (
+        <Verdict decision={latest} />
+      ) : (
+        <Empty>Their full reasoning on each coin is kept here.</Empty>
+      )}
       {desk.decisions.length > 1 && (
         <ul className="min-h-0 flex-1 overflow-y-auto border-t border-line text-[13px]">
           {desk.decisions.slice(1).map((decision) => (

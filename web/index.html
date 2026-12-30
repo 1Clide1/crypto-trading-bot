@@ -10,9 +10,7 @@
     />
     <script>
       // Set before first paint so the page never flashes the wrong theme.
-      document.documentElement.dataset.theme =
-        localStorage.theme ??
-        (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')
+      document.documentElement.dataset.theme = localStorage.theme ?? 'dark'
     </script>
   </head>
   <body>

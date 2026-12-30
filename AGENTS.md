@@ -11,6 +11,8 @@
 
 - Paper trading only. No code path may place, sign or confirm a real order until the user asks for that stage by name.
 - Stops, sizing and limits are code. No model can widen a stop, raise a size or skip a veto.
+- A coin is bought once, by one strategy, and never again, whatever the result. Clearing paper results starts a new record.
+- Profits are sold in several slices (clipping). A stop-loss sells everything at once.
 - `null` means unknown. Never turn it into zero, and never show an estimate as a measurement.
 - Never store Axiom credentials or browser profiles. Each launch uses a fresh profile that is deleted on exit.
 

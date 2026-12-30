@@ -25,6 +25,8 @@ export interface AxiomStats {
   insidersPct: number | null
   bundlersPct: number | null
   lpBurnedPct: number | null
+  mcapUsd: number | null
+  liquidityUsd: number | null
 }
 
 export type CoinSource = 'pulse' | 'trending' | 'both'
@@ -140,6 +142,19 @@ export interface Position {
   decisionId: string | null
   /** Who wanted this trade: the strategy's own rule, the agents' pick, or both. */
   pickedBy?: PickedBy
+  /** Market cap at the moment of buying. */
+  entryMcapUsd?: number
+}
+/** Results grouped by the coin's market cap when it was bought. */
+export interface CapBand {
+  label: string
+  minUsd: number
+  /** null = no upper limit. */
+  maxUsd: number | null
+  trades: number
+  winRatePct: number | null
+  avgPnlPct: number | null
+  netPnlUsd: number
 }
 export type PickedBy = 'rule' | 'agents' | 'both'
 
@@ -186,6 +201,8 @@ export interface Trade {
   exitReason: ExitReason
   confidence: number | null
   pickedBy?: PickedBy
+  /** Market cap at the moment of buying. */
+  entryMcapUsd?: number
 }
 
 export interface PriceTick {
@@ -360,6 +377,7 @@ export interface AnalyticsReport {
   judges: JudgeStats[]
   equity: EquityPoint[]
   readiness: Readiness
+  capBands: CapBand[]
 }
 
 /** Where the balance could go if results stay as they are. Empty until there are enough trades. */
@@ -373,6 +391,29 @@ export interface Projection {
   balances: { days: number; lowUsd: number; middleUsd: number; highUsd: number }[]
 }
 export type DeskReport = AnalyticsReport & { projections: Projection[] }
+
+/** What one agent is doing now, and the last thing it concluded. */
+export interface AgentActivity {
+  provider: ProviderId
+  seat: string
+  thinkingAbout: string[]
+  said: { symbol: string; text: string; pUpFirst: number; at: number } | null
+  problem: string | null
+}
+
+export interface ConnectionCheck {
+  key: string
+  label: string
+  status: 'waiting' | 'running' | 'pass' | 'warn' | 'fail'
+  detail: string
+}
+export interface ConnectionTest {
+  running: boolean
+  finishedAt: number | null
+  checks: ConnectionCheck[]
+  /** The lines of Axiom's page around the stats, to help fix a misread. No account details. */
+  report: string | null
+}
 
 export type UsageLevel = 'ok' | 'warn' | 'stop' | 'unknown' | 'off'
 export interface ProviderUsage {
@@ -437,6 +478,8 @@ export interface DeskSnapshot {
   attachPort: number
   usage: ProviderUsage[]
   routing: Routing
+  agents: AgentActivity[]
+  connection: ConnectionTest
   accounts: Account[]
   positions: Position[]
   candidates: ScoredCandidate[]

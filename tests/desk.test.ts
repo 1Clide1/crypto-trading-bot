@@ -10,7 +10,9 @@ import {
   parseAnswer,
 } from '../server/agents/judges.ts'
 import { readLimits } from '../server/agents/claude.ts'
-import { AxiomWindow, parseBundlers, parseStats, readState } from '../server/browser/axiom.ts'
+import { AxiomWindow } from '../server/browser/axiom.ts'
+import { excerptOf, parseBundlers, parseStats, readState } from '../server/browser/reading.ts'
+import { ConnectionTester } from '../server/connectionTest.ts'
 import { toBrowser } from '../server/browser/detect.ts'
 import { Desk } from '../server/desk.ts'
 import type { Engine } from '../shared/engine.ts'
@@ -120,6 +122,8 @@ function setup(
     insidersPct: 0,
     bundlersPct: 3,
     lpBurnedPct: 100,
+    mcapUsd: 5.2e6,
+    liquidityUsd: 9e9,
   }
   const axiom = {
     state: options.axiom ?? 'signed-in',
@@ -127,7 +131,7 @@ function setup(
     url: null,
     browserId: null,
     control: 'agents' as 'agents' | 'user',
-    showCoin: vi.fn(async () => ({ axiom: stats })),
+    showCoin: vi.fn(async () => ({ axiom: stats, excerpt: 'Bundlers\n3%' })),
     readPulse: vi.fn(async () => ['P']),
   }
   const coins = { byMint: vi.fn(async () => [coin]), byPool: vi.fn(async () => [coin]) }
@@ -141,7 +145,7 @@ function setup(
     usage,
     axiom,
     coins,
-    judges: { judge, prepare: vi.fn() },
+    judges: { judge, prepare: vi.fn(), activity: [] },
     now: () => market.now,
   })
   open.push(desk)
@@ -248,11 +252,15 @@ describe('desk', () => {
         url: null,
         browserId: null,
         control: 'agents',
-        showCoin: async () => ({ axiom: null }),
+        showCoin: async () => ({ axiom: null, excerpt: '' }),
         readPulse: async () => [],
       },
       coins: { byMint: async () => [], byPool: async () => [] },
-      judges: { judge: async () => ({ answers: [], failures: [] }), prepare: vi.fn() },
+      judges: {
+        judge: async () => ({ answers: [], failures: [] }),
+        prepare: vi.fn(),
+        activity: [],
+      },
       now: () => market.now,
     })
     expect(again.positions).toEqual(desk.positions)
@@ -314,17 +322,32 @@ describe('desk', () => {
     expect(bench.axiom.readPulse).not.toHaveBeenCalled()
     expect(
       bench.desk.positions.map((position) => [position.strategy, position.pickedBy]).toSorted(),
-    ).toEqual([
-      ['runner', 'agents'],
-      ['scalp', 'rule'],
-    ])
+    ).toEqual([['runner', 'agents']])
     bench.desk.closeAll('manual', '')
     expect(
       bench.store
         .trades()
         .map((trade) => trade.pickedBy)
         .toSorted(),
-    ).toEqual(['agents', 'rule'])
+    ).toEqual(['agents'])
+  })
+  it('never buys the same coin twice, even after a win, a loss or a restart', async () => {
+    const { desk, market, store, judge } = await bought()
+    market.now += 5000
+    market.price = 0.5
+    await desk.priceTick()
+    expect(store.trades()).toHaveLength(1)
+    market.price = 1
+    await desk.scan()
+    expect(judge).toHaveBeenCalledTimes(1)
+    await desk.setStudy('M')
+    await desk.scan()
+    expect(desk.positions).toHaveLength(0)
+    expect(store.decisions().at(-1)!.reason).toMatch(/already bought/i)
+  })
+  it('uses Axiom figures, but not one that is clearly misread', async () => {
+    const { judge } = await bought()
+    expect(judge.mock.calls[0]![0]).toMatchObject({ mcapUsd: 5.2e6, liquidityUsd: 5e5 })
   })
   it('opens one position per strategy when two coins are approved together', async () => {
     const { desk, engine } = setup()
@@ -510,7 +533,42 @@ describe('browser', () => {
       insidersPct: 1,
       bundlersPct: 4.35,
       lpBurnedPct: 100,
+      mcapUsd: null,
+      liquidityUsd: null,
     })
+  })
+  it('reads market cap and liquidity, and leaves account details out of reports', () => {
+    const page =
+      'Balance\n$9,999\nDeposit\nMC\n$4.25M\nLiquidity\n$310.5K\nBundlers\n4%\nWallet\nabc'
+    expect(parseStats(page)).toMatchObject({
+      mcapUsd: 4_250_000,
+      liquidityUsd: 310_500,
+      bundlersPct: 4,
+    })
+    expect(excerptOf(page)).toContain('$4.25M')
+    expect(excerptOf(page)).not.toMatch(/9,999|abc/)
+  })
+  it('tests the whole connection once the user is signed in', async () => {
+    const { axiom } = setup()
+    const tester = new ConnectionTester({
+      axiom,
+      coinsByPool: async () => [coin],
+      onChange: vi.fn(),
+    })
+    axiom.state = 'waiting-for-sign-in'
+    tester.follow()
+    expect(tester.result.checks.map((check) => check.status).slice(0, 4)).toEqual([
+      'pass',
+      'pass',
+      'waiting',
+      'waiting',
+    ])
+    axiom.state = 'signed-in'
+    await tester.run()
+    expect(tester.result.checks.every((check) => check.status === 'pass')).toBe(true)
+    axiom.readPulse.mockResolvedValueOnce([])
+    await tester.run()
+    expect(tester.result.checks.find((check) => check.key === 'pulse')!.status).toBe('fail')
   })
   it('refuses clicks unless the user has taken over', async () => {
     await expect(new AxiomWindow(() => {}).input({ type: 'click', x: 0, y: 0 })).rejects.toThrow(

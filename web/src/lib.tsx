@@ -103,7 +103,7 @@ export const tone = (change: number) =>
 
 const LOOK = {
   main: 'bg-ink text-panel hover:opacity-85',
-  plain: 'border border-line bg-panel text-ink hover:bg-well',
+  plain: 'border border-line bg-well text-ink hover:border-ink',
   danger: 'border border-down text-down hover:bg-down hover:text-panel',
 }
 export function Button({
@@ -115,7 +115,7 @@ export function Button({
     <button
       type="button"
       {...props}
-      className={`inline-flex min-h-9 items-center justify-center gap-2 rounded-md px-3 font-medium whitespace-nowrap transition ${LOOK[look]} ${className}`}
+      className={`inline-flex min-h-9 items-center justify-center gap-2 rounded-full px-4 font-medium whitespace-nowrap transition ${LOOK[look]} ${className}`}
     />
   )
 }
@@ -131,7 +131,7 @@ export function Panel({
   className?: string
 }) {
   return (
-    <section className={`flex min-h-0 min-w-0 flex-col rounded-lg bg-panel ${className}`}>
+    <section className={`glass flex min-h-0 min-w-0 flex-col rounded-2xl ${className}`}>
       <header className="flex flex-wrap items-baseline justify-between gap-x-3 px-4 pt-3 pb-2">
         <h2 className="text-[15px] font-semibold">{title}</h2>
         {side && <div className="text-[13px] text-soft">{side}</div>}

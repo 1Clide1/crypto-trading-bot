@@ -15,6 +15,7 @@ import { grokSignIn } from './agents/grok.ts'
 import { AxiomWindow, attachCommand } from './browser/axiom.ts'
 import { coinsFromPools, fetchCoins } from './axiomFeed.ts'
 import { detectBrowsers } from './browser/detect.ts'
+import { ConnectionTester } from './connectionTest.ts'
 import { Desk } from './desk.ts'
 
 const PORT = Number(process.env['PORT'] ?? 4321)
@@ -30,7 +31,12 @@ const changed = () => {
 const store = new Store(process.env['DESK_DB'])
 const usage = new UsageTracker(store)
 const judges = new Judges(usage)
-const axiom = new AxiomWindow(changed)
+judges.onActivity = changed
+const axiom = new AxiomWindow(() => {
+  tester.follow()
+  changed()
+})
+const tester = new ConnectionTester({ axiom, coinsByPool: coinsFromPools, onChange: changed })
 const desk = new Desk({
   engine,
   store,
@@ -86,6 +92,7 @@ const snapshot = () => ({
     attachCommand: attachCommand(browser, ATTACH_PORT),
   })),
   attachPort: ATTACH_PORT,
+  connection: tester.result,
 })
 const at = z.number().min(0).max(1)
 const inputSchema = z.discriminatedUnion('type', [
@@ -122,6 +129,9 @@ const actions: Record<string, (body: Body) => unknown> = {
     void axiom.attach(choose(body), ATTACH_PORT)
   },
   'axiom/confirm': () => axiom.confirmSignedIn(),
+  'axiom/test': () => {
+    void tester.run()
+  },
   'axiom/close': () => axiom.close(),
   'view/input': (body) => axiom.input(inputSchema.parse(body)),
   'view/focus': () => axiom.focusWindow(),

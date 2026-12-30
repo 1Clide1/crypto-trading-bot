@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Engine } from '../shared/engine.ts'
 import type {
+  AxiomStats,
   Account,
   Candidate,
   Decision,
@@ -39,7 +40,7 @@ export interface DeskDeps {
   engine: Engine
   store: Store
   usage: UsageTracker
-  judges: Pick<Judges, 'judge' | 'prepare'>
+  judges: Pick<Judges, 'judge' | 'prepare' | 'activity'>
   axiom: Pick<
     AxiomWindow,
     'state' | 'detail' | 'url' | 'browserId' | 'showCoin' | 'readPulse' | 'control'
@@ -65,6 +66,8 @@ export class Desk {
   study: { mint: string; symbol: string } | null = null
   positions: Position[]
   accounts: Account[]
+  /** Coins that were ever bought. They are never bought again, whatever the result. */
+  #bought: Set<string>
   #deps: DeskDeps
   #now: () => number
   #mode: DeskMode = 'idle'
@@ -99,6 +102,7 @@ export class Desk {
       (strategy) =>
         saved.find((account) => account.strategy === strategy.id) ?? this.#newAccount(strategy.id),
     )
+    this.#bought = new Set([...this.positions, ...deps.store.trades()].map((entry) => entry.mint))
     this.#pending = deps.store.decisions().filter((decision) => decision.resolvedAt === null)
     this.#day = midnight(this.#now())
     this.#priceTimer = setInterval(() => void this.priceTick(), 2000)
@@ -238,6 +242,7 @@ export class Desk {
     if (this.running || this.positions.length)
       throw new Error('Stop the desk and close open positions first.')
     this.#deps.store.resetPaper()
+    this.#bought = new Set()
     this.#pending = []
     this.accounts = this.accounts.map((account) => this.#newAccount(account.strategy))
     this.say('desk', 'info', 'Paper results cleared.')
@@ -315,13 +320,12 @@ export class Desk {
       if (this.study) return await this.#studyCoin(abort.signal)
       const universe = await this.#market(abort.signal)
       this.#scanned += universe.length
-      const held = new Set(this.positions.map((position) => position.mint))
       const funnel = engine.funnel(universe, settings, store.benched(this.#now()), this.#now())
       funnel.rejections.forEach((rejection) => this.#reject(rejection))
       if (this.#interrupted(abort.signal)) return
       const pool = funnel.survivors.filter(
         (scored) =>
-          !held.has(scored.candidate.mint) &&
+          !this.#bought.has(scored.candidate.mint) &&
           scored.signals.some((signal) => signal.enter && !busy.has(signal.strategy)),
       )
       this.#candidates = funnel.survivors.slice(0, 12)
@@ -414,13 +418,34 @@ export class Desk {
       this.#set(this.positions.length ? 'holding' : 'scanning', `Watching ${coin.symbol}.`)
   }
 
+  /** Prefers what Axiom shows, unless it is so far from public data that it was probably misread. */
+  #withAxiomFigures(coin: Candidate, stats: AxiomStats | null): Candidate {
+    const prefer = (shown: number | null | undefined, known: number, name: string) => {
+      if (shown == null || !(known > 0)) return known
+      if (shown < known * 2 && shown > known / 2) return shown
+      this.say(
+        'browser',
+        'warn',
+        `${coin.symbol}: Axiom's ${name} looks misread. Using public data.`,
+      )
+      return known
+    }
+    return {
+      ...coin,
+      axiom: stats,
+      bundlerPct: stats?.bundlersPct ?? null,
+      mcapUsd: prefer(stats?.mcapUsd, coin.mcapUsd, 'market cap'),
+      liquidityUsd: prefer(stats?.liquidityUsd, coin.liquidityUsd, 'liquidity'),
+    }
+  }
+
   /** Adds contract facts and Axiom's bundler share. null = a hard fact ruled it out. */
   async #inspect(scored: ScoredCandidate, signal: AbortSignal): Promise<ScoredCandidate | null> {
     const { engine, axiom } = this.#deps
     const facts = await engine.enrich(scored.candidate, signal)
     const stats =
       !this.practice && facts.pairAddress ? (await axiom.showCoin(facts.pairAddress)).axiom : null
-    const coin: Candidate = { ...facts, axiom: stats, bundlerPct: stats?.bundlersPct ?? null }
+    const coin = this.#withAxiomFigures(facts, stats)
     const updated = { ...scored, candidate: coin, score: engine.score(coin, this.settings) }
     this.#candidates = this.#candidates.map((scored) =>
       scored.candidate.mint === coin.mint ? updated : scored,
@@ -480,29 +505,8 @@ export class Desk {
       resolvedAt: null,
     }
     if (ok) {
-      const vetoes: string[] = []
-      const rule = new Set(
-        scored.signals.filter((signal) => signal.enter).map((signal) => signal.strategy),
-      )
-      const agents = agreedStrategy(answers)
-      for (const strategy of new Set([...rule, ...(agents ? [agents] : [])])) {
-        const pickedBy = !rule.has(strategy) ? 'agents' : agents === strategy ? 'both' : 'rule'
-        const account = this.accounts.find((account) => account.strategy === strategy)!
-        const verdictOnRisk = engine.risk({
-          account,
-          strategy,
-          candidate: coin,
-          confidence: verdict.confidence!,
-          open: this.positions,
-          settings: settings,
-        })
-        if (verdictOnRisk.ok) this.#buy(strategy, coin, verdictOnRisk.sizeUsd, decision, pickedBy)
-        else {
-          vetoes.push(verdictOnRisk.detail)
-          this.say('risk', 'warn', `${coin.symbol}: ${verdictOnRisk.detail}`, coin.mint)
-        }
-      }
-      if (!decision.strategies.length) decision.reason = vetoes[0] ?? 'No strategy took it.'
+      const outcome = this.#tryToBuy({ ...scored, candidate: coin }, decision)
+      if (outcome) decision.reason = outcome
     } else if (answers.length && !this.study)
       this.#reject({
         mint: coin.mint,
@@ -517,6 +521,39 @@ export class Desk {
       store.saveDecision(decision)
       this.#pending.push(decision)
     }
+  }
+
+  /** Buys with the first suitable strategy. Returns why not, or null once bought. */
+  #tryToBuy(scored: ScoredCandidate, decision: Decision): string | null {
+    const { candidate: coin, signals } = scored
+    if (this.#bought.has(coin.mint)) return 'Already bought once, so it is not bought again.'
+    const byStrength = signals
+      .filter((signal) => signal.enter)
+      .toSorted((left, right) => right.strength - left.strength)
+      .map((signal) => signal.strategy)
+    const agreed = agreedStrategy(decision.answers)
+    const choices = [...new Set([...(agreed ? [agreed] : []), ...byStrength])]
+    const verdicts = choices.map((strategy) => ({
+      strategy,
+      verdict: this.#deps.engine.risk({
+        account: this.accounts.find((account) => account.strategy === strategy)!,
+        strategy,
+        candidate: coin,
+        confidence: decision.confidence!,
+        open: this.positions,
+        settings: this.settings,
+      }),
+    }))
+    const chosen = verdicts.find(({ verdict }) => verdict.ok)
+    if (!chosen) {
+      for (const { verdict } of verdicts)
+        this.say('risk', 'warn', `${coin.symbol}: ${verdict.detail}`, coin.mint)
+      return verdicts[0]?.verdict.detail ?? 'No strategy wants to buy it now.'
+    }
+    const byRule = byStrength.includes(chosen.strategy)
+    const pickedBy = !byRule ? 'agents' : chosen.strategy === agreed ? 'both' : 'rule'
+    this.#buy(chosen.strategy, coin, chosen.verdict.sizeUsd, decision, pickedBy)
+    return null
   }
 
   #reject(rejection: Rejection) {
@@ -541,10 +578,11 @@ export class Desk {
       now: this.#now(),
       id: randomUUID(),
     })
-    const position: Position = { ...opened, pickedBy }
+    const position: Position = { ...opened, pickedBy, entryMcapUsd: coin.mcapUsd }
     decision.action = 'buy'
     decision.strategies.push(strategy)
     this.positions.push(position)
+    this.#bought.add(coin.mint)
     this.#deps.store.savePosition(position)
     this.#account(strategy, (account) => ({
       ...account,
@@ -567,9 +605,11 @@ export class Desk {
     if (sale.trade) {
       this.positions = this.positions.filter((open) => open.id !== position.id)
       this.#deps.store.dropPosition(position.id)
-      this.#deps.store.addTrade(
-        position.pickedBy ? { ...sale.trade, pickedBy: position.pickedBy } : sale.trade,
-      )
+      this.#deps.store.addTrade({
+        ...sale.trade,
+        ...(position.pickedBy ? { pickedBy: position.pickedBy } : {}),
+        ...(position.entryMcapUsd ? { entryMcapUsd: position.entryMcapUsd } : {}),
+      })
       this.say(
         'broker',
         sale.trade.pnlUsd >= 0 ? 'good' : 'bad',
@@ -696,7 +736,7 @@ export class Desk {
     })
   }
 
-  snapshot(): Omit<DeskSnapshot, 'browsers' | 'attachPort'> {
+  snapshot(): Omit<DeskSnapshot, 'browsers' | 'attachPort' | 'connection'> {
     const now = this.#now()
     const { axiom, usage, store, engine } = this.#deps
     return {
@@ -714,6 +754,7 @@ export class Desk {
         browserId: axiom.browserId,
       },
       usage: usage.all(this.settings, now),
+      agents: this.#deps.judges.activity,
       routing: usage.routing(this.settings, now),
       accounts: this.accounts,
       positions: this.positions,

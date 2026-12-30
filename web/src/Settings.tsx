@@ -297,7 +297,7 @@ export function Settings(props: {
       ref={ref}
       onClose={props.onClose}
       aria-label="Settings"
-      className="m-auto h-[min(92dvh,900px)] w-[min(96vw,1080px)] max-w-none rounded-xl bg-panel p-0 text-ink backdrop:bg-black/50 open:flex open:flex-col"
+      className="glass-solid m-auto h-[min(92dvh,900px)] w-[min(96vw,1080px)] max-w-none rounded-2xl p-0 text-ink backdrop:bg-black/50 open:flex open:flex-col"
     >
       <header className="flex flex-wrap items-center gap-1 border-b border-line px-4 py-2">
         <div role="tablist" className="flex flex-1 flex-wrap gap-1">

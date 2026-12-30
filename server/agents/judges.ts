@@ -1,4 +1,5 @@
 import type {
+  AgentActivity,
   Candidate,
   JudgeAnswer,
   JudgeFailure,
@@ -29,6 +30,10 @@ export const SEATS = [
 ] as const
 
 type Seat = (typeof SEATS)[number]
+interface Subject {
+  symbol: string
+  prompt: string
+}
 interface Verdicts {
   answers: JudgeAnswer[]
   failures: JudgeFailure[]
@@ -146,6 +151,17 @@ export function parseAnswer(
 export type AskFn = (request: Ask, usage: UsageTracker) => Promise<Reply>
 
 export class Judges {
+  /** Every agent that can join, whether or not it is needed right now. */
+  activity: AgentActivity[] = (['claude', 'grok'] as const).flatMap((provider) =>
+    SEATS.map((seat) => ({
+      provider,
+      seat: seat.name,
+      thinkingAbout: [],
+      said: null,
+      problem: null,
+    })),
+  )
+  onActivity: () => void = () => {}
   #usage: UsageTracker
   #ask: Record<ProviderId, AskFn>
   constructor(
@@ -154,6 +170,19 @@ export class Judges {
   ) {
     this.#usage = usage
     this.#ask = ask
+  }
+
+  #update(
+    provider: ProviderId,
+    seat: Seat,
+    change: (agent: AgentActivity) => Partial<AgentActivity>,
+  ) {
+    this.activity = this.activity.map((agent) =>
+      agent.provider === provider && agent.seat === seat.name
+        ? { ...agent, ...change(agent) }
+        : agent,
+    )
+    this.onActivity()
   }
 
   prepare(settings: Settings) {
@@ -174,26 +203,29 @@ export class Judges {
    * answers first, and the other seats join only when that leaves the call open.
    */
   async judge(coin: Candidate, settings: Settings): Promise<Verdicts> {
-    const prompt = `Judge this token.\n${JSON.stringify(judgeState(coin))}`
+    const subject = {
+      symbol: coin.symbol,
+      prompt: `Judge this token.\n${JSON.stringify(judgeState(coin))}`,
+    }
     if (settings.agentsPerProvider > 0)
-      return this.#askSeats(SEATS.slice(0, settings.agentsPerProvider), prompt, settings)
-    const first = await this.#askSeats(SEATS.slice(0, 1), prompt, settings)
+      return this.#askSeats(SEATS.slice(0, settings.agentsPerProvider), subject, settings)
+    const first = await this.#askSeats(SEATS.slice(0, 1), subject, settings)
     if (!needsMoreAgents(first.answers, settings.minConfidence)) return first
-    const more = await this.#askSeats(SEATS.slice(1), prompt, settings)
+    const more = await this.#askSeats(SEATS.slice(1), subject, settings)
     return {
       answers: [...first.answers, ...more.answers],
       failures: [...first.failures, ...more.failures],
     }
   }
 
-  async #askSeats(seats: readonly Seat[], prompt: string, settings: Settings): Promise<Verdicts> {
+  async #askSeats(seats: readonly Seat[], subject: Subject, settings: Settings): Promise<Verdicts> {
     const results = await Promise.all(
       this.#usage.routing(settings).active.flatMap((provider) => {
         // Near the limit only the first seat is used, so the model stays available for longer.
         const low = this.#usage.usage(provider, settings).level === 'warn'
         return seats
           .filter((seat) => !low || seat === SEATS[0])
-          .map((seat) => this.#askOne(provider, seat, prompt, settings))
+          .map((seat) => this.#askOne(provider, seat, subject, settings))
       }),
     )
     return {
@@ -205,22 +237,32 @@ export class Judges {
   async #askOne(
     provider: ProviderId,
     seat: Seat,
-    prompt: string,
+    { symbol, prompt }: Subject,
     settings: Settings,
   ): Promise<JudgeAnswer | JudgeFailure> {
     const startedAt = Date.now()
     const model = provider === 'claude' ? settings.claudeModel : settings.grokModel
     const ask: Ask = { system: systemPrompt(seat.focus), prompt, model, timeoutMs: 45_000 }
+    const finished = (agent: AgentActivity) => ({
+      thinkingAbout: agent.thinkingAbout.filter((name) => name !== symbol),
+    })
+    this.#update(provider, seat, (agent) => ({
+      thinkingAbout: [...agent.thinkingAbout, symbol],
+      problem: null,
+    }))
     try {
       const { tokens, value, model: answeredBy } = await this.#ask[provider](ask, this.#usage)
       const answer = parseAnswer(value)
       const latencyMs = Date.now() - startedAt
       this.#usage.record(provider, { tokens, latencyMs })
+      const said = { symbol, text: answer.note, pUpFirst: answer.pUpFirst, at: Date.now() }
+      this.#update(provider, seat, (agent) => ({ ...finished(agent), said }))
       return { provider, seat: seat.name, model: answeredBy, ...answer, latencyMs, tokens }
     } catch (failure) {
       const latencyMs = Date.now() - startedAt
       const error = (failure as Error).message.slice(0, 240)
       this.#usage.record(provider, { tokens: 0, latencyMs, error })
+      this.#update(provider, seat, (agent) => ({ ...finished(agent), problem: error }))
       return { provider, seat: seat.name, error, latencyMs }
     }
   }

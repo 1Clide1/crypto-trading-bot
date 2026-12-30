@@ -4,8 +4,19 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { AxiomState, AxiomStats, BrowserInfo } from '../../shared/types.ts'
+import { excerptOf, parseStats, readState } from './reading.ts'
+import type { PageFacts } from './reading.ts'
 
 const HOME = 'https://axiom.trade/'
+/** Wide enough for Axiom's desktop layout, and the shape of the in-app view. */
+const WINDOW = { width: 1560, height: 1000 }
+const NOTHING_READ: CoinReading = { axiom: null, excerpt: '' }
+
+export interface CoinReading {
+  axiom: AxiomStats | null
+  excerpt: string
+}
+
 /** Asks again until there is an answer or the tries run out. */
 async function poll<Answer>(
   tries: number,
@@ -23,95 +34,6 @@ const isAxiom = (url: string) => {
   } catch {
     return false
   }
-}
-
-export interface PageFacts {
-  title: string
-  text: string
-  url: string
-}
-
-/** Decides what the user needs to do, from what the page shows. */
-export function readState(facts: PageFacts): { state: AxiomState; detail: string } {
-  if (
-    /just a moment|performing security verification|checking your browser/i.test(
-      `${facts.title}\n${facts.text.slice(0, 600)}`,
-    )
-  )
-    return {
-      state: 'waiting-for-sign-in',
-      detail: 'Axiom is checking that you are human. Complete the check in the browser window.',
-    }
-  const lines = facts.text.split('\n').map((line) => line.trim().toLowerCase())
-  if (lines.some((line) => line === 'log in' || line === 'login' || line === 'sign up'))
-    return { state: 'waiting-for-sign-in', detail: 'Sign in to Axiom in the browser window.' }
-  if (lines.includes('deposit'))
-    return { state: 'signed-in', detail: 'Signed in. The desk is driving this window.' }
-  return {
-    state: 'waiting-for-sign-in',
-    detail: 'Waiting for Axiom to finish loading. If you are already signed in, confirm it here.',
-  }
-}
-
-const HOLDER_LABEL =
-  /^(top \d+|dev|snipers?|insiders?|bundle(?:rs?|d)?|lp|pro|bots?|fresh|phishing)\b[^%]*$/i
-const STATS: Record<keyof AxiomStats, string> = {
-  top10Pct: 'top 10',
-  devPct: 'dev',
-  snipersPct: 'snipers?',
-  insidersPct: 'insiders?',
-  bundlersPct: 'bundle(?:rs?|d)?',
-  lpBurnedPct: 'lp burned',
-}
-const PERCENT = /^<?\s*(\d+(?:\.\d+)?)\s*%$/
-
-/**
- * Finds one holder share in a page's text. Axiom lists several holder percentages side by side,
- * so the neighbouring number may belong to another label. The start of the list shows whether
- * numbers come before or after their labels; if that is unclear the answer is null.
- */
-const NO_STATS: AxiomStats = {
-  top10Pct: null,
-  devPct: null,
-  snipersPct: null,
-  insidersPct: null,
-  bundlersPct: null,
-  lpBurnedPct: null,
-}
-export const parseBundlers = (text: string) => parseShare(text, STATS.bundlersPct)
-export function parseStats(text: string): AxiomStats {
-  return Object.fromEntries(
-    Object.entries(STATS).map(([stat, label]) => [stat, parseShare(text, label)]),
-  ) as unknown as AxiomStats
-}
-function parseShare(text: string, label: string): number | null {
-  const lines = text
-    .split(/[\n\t]+/)
-    .map((line) => line.trim())
-    .filter(Boolean)
-  const inline = lines
-    .map(
-      (line) =>
-        new RegExp(`^${label}\\b[^\\d%]*(\\d+(?:\\.\\d+)?)\\s*%$`, 'i').exec(line) ??
-        new RegExp(`^(\\d+(?:\\.\\d+)?)\\s*%\\s*${label}\\b`, 'i').exec(line),
-    )
-    .find(Boolean)
-  const valid = (digits: string | undefined) => {
-    const percent = Number(digits)
-    return digits !== undefined && percent >= 0 && percent <= 100 ? percent : null
-  }
-  if (inline) return valid(inline[1])
-  const at = lines.findIndex(
-    (line) => new RegExp(`^${label}\\b`, 'i').test(line) && HOLDER_LABEL.test(line),
-  )
-  if (at < 0) return null
-  const before = PERCENT.exec(lines[at - 1] ?? '')
-  const after = PERCENT.exec(lines[at + 1] ?? '')
-  if (!before || !after) return valid((before ?? after)?.[1])
-  const continues = (index: number) =>
-    index > 0 && (PERCENT.test(lines[index]!) ? HOLDER_LABEL : PERCENT).test(lines[index - 1]!)
-  const firstOf = (index: number): number => (continues(index) ? firstOf(index - 1) : index)
-  return valid((PERCENT.test(lines[firstOf(at)]!) ? before : after)[1])
 }
 
 export type UserInput =
@@ -176,6 +98,10 @@ export class AxiomWindow {
         browser: chosen.engine === 'firefox' ? 'firefox' : 'chrome',
         executablePath: chosen.path,
         headless: false,
+        args:
+          chosen.engine === 'firefox'
+            ? [`--width=${WINDOW.width}`, `--height=${WINDOW.height}`]
+            : [`--window-size=${WINDOW.width},${WINDOW.height}`],
         userDataDir: this.#profile,
         defaultViewport: null,
         timeout: 45_000,
@@ -272,13 +198,13 @@ export class AxiomWindow {
     }
   }
 
-  /** Shows a coin in the user's window and reads its bundler share. null = could not read it. */
-  showCoin(pairAddress: string): Promise<{ axiom: AxiomStats | null }> {
+  /** Shows a coin in the user's window and reads Axiom's figures for it. */
+  showCoin(pairAddress: string): Promise<CoinReading> {
     const next = this.#queue.then(() => this.#readCoin(pairAddress))
     this.#queue = next
     return next
   }
-  async #readCoin(pairAddress: string): Promise<{ axiom: AxiomStats | null }> {
+  async #readCoin(pairAddress: string): Promise<CoinReading> {
     const page = this.#page
     if (
       !page ||
@@ -286,28 +212,29 @@ export class AxiomWindow {
       this.state !== 'signed-in' ||
       !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(pairAddress)
     )
-      return { axiom: null }
+      return NOTHING_READ
     try {
       if (!page.url().includes(pairAddress))
         await page.goto(`${HOME}meme/${pairAddress}?chain=sol`, {
           waitUntil: 'domcontentloaded',
           timeout: 12_000,
         })
-      const read = async () => {
+      const read = async (): Promise<CoinReading> => {
         const facts = await this.#facts()
-        return facts?.url.includes(pairAddress) ? parseStats(facts.text) : null
+        if (!facts?.url.includes(pairAddress)) return NOTHING_READ
+        return { axiom: parseStats(facts.text), excerpt: excerptOf(facts.text) }
       }
-      const full = await poll(12, async () => {
-        const stats = await read()
-        return this.#userHasControl() || stats?.bundlersPct != null ? (stats ?? NO_STATS) : null
+      const complete = await poll(12, async () => {
+        const reading = await read()
+        return this.#userHasControl() || reading.axiom?.bundlersPct != null ? reading : null
       })
-      if (this.#userHasControl()) return { axiom: null }
-      const stats = full ?? (await read())
-      return { axiom: stats && Object.values(stats).some((share) => share !== null) ? stats : null }
+      if (this.#userHasControl()) return NOTHING_READ
+      const reading = complete ?? (await read())
+      const found = Object.values(reading.axiom ?? {}).some((figure) => figure !== null)
+      return found ? reading : { ...reading, axiom: null }
     } catch {
-      /* a slow page is a missing number, not a crash */
+      return NOTHING_READ
     }
-    return { axiom: null }
   }
 
   /** Pool addresses of the coins listed on Axiom's Pulse page. */

@@ -1,6 +1,8 @@
 import { StrictMode, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { DeskMode, DeskSnapshot } from '../../shared/types.ts'
+import { AgentTeam } from './Agents.tsx'
+import { Connection } from './Connection.tsx'
 import { Coins, Feed, Judges, Trades } from './Desk.tsx'
 import { Settings } from './Settings.tsx'
 import type { Tab } from './Settings.tsx'
@@ -51,6 +53,17 @@ function useUsageAlerts(desk: DeskSnapshot | null) {
   }, [desk])
 }
 
+/** Calls the user back when Axiom needs them, such as after being signed out. */
+function useSignInAlert(desk: DeskSnapshot | null) {
+  const state = desk?.axiom.state
+  const detail = desk?.axiom.detail ?? ''
+  useEffect(() => {
+    if (state !== 'waiting-for-sign-in' || !document.hidden) return
+    if ('Notification' in window && Notification.permission === 'granted')
+      new Notification('Axiom needs you', { body: detail })
+  }, [state, detail])
+}
+
 function Bar({
   desk,
   theme,
@@ -72,7 +85,7 @@ function Bar({
     void run(() => post('desk/start', { practice }))
   }
   return (
-    <header className="flex flex-wrap items-center gap-x-6 gap-y-3 rounded-lg bg-panel px-4 py-3">
+    <header className="glass flex flex-wrap items-center gap-x-6 gap-y-3 rounded-2xl px-4 py-3">
       <h1 className="sr-only">Trading desk, paper money</h1>
       <dl className="flex flex-wrap gap-x-7 gap-y-2">
         {desk.accounts.map((account) => (
@@ -138,12 +151,14 @@ function App() {
   const [theme, setTheme] = useState(document.documentElement.dataset['theme'] ?? 'dark')
   const [tab, setTab] = useState<Tab | null>(null)
   useUsageAlerts(desk)
+  useSignInAlert(desk)
   if (!desk)
     return (
       <p className="p-6">
         {online ? 'Connecting to the desk.' : 'The desk is not running. Start it with "npm start".'}
       </p>
     )
+  const connected = desk.axiom.state === 'waiting-for-sign-in' || desk.axiom.state === 'signed-in'
   const flip = () => {
     const next = theme === 'dark' ? 'light' : 'dark'
     document.documentElement.dataset['theme'] = next
@@ -151,30 +166,27 @@ function App() {
     setTheme(next)
   }
   return (
-    <main className="mx-auto flex min-h-full max-w-[1800px] flex-col gap-2 p-2 xl:h-full xl:min-h-[760px]">
+    <main className="mx-auto flex min-h-full max-w-[1800px] flex-col gap-3 p-3">
       {!online && (
-        <p role="alert" className="rounded-lg bg-down px-4 py-2 font-semibold text-panel">
+        <p role="alert" className="rounded-2xl bg-down px-4 py-2 font-semibold text-panel">
           Lost contact with the desk. Figures below are out of date.
         </p>
       )}
       <Bar desk={desk} theme={theme} onTheme={flip} onSettings={() => setTab('Analytics')} />
       <Usage desk={desk} />
-      <div className="grid min-h-0 flex-1 gap-2 lg:grid-cols-2 xl:grid-cols-[minmax(240px,1fr)_minmax(0,2.6fr)_minmax(280px,1.25fr)] xl:grid-rows-[minmax(0,1.7fr)_minmax(0,1fr)]">
-        <div className="flex min-h-0 *:flex-1 max-xl:max-h-[600px] max-xl:min-h-64 xl:row-span-2">
-          <Coins desk={desk} />
-        </div>
-        <div className="flex min-h-0 *:flex-1 max-xl:order-first lg:max-xl:col-span-2">
+      <div className="grid gap-3 xl:grid-cols-[13.5rem_minmax(0,1fr)_13.5rem]">
+        <AgentTeam provider="claude" desk={desk} />
+        <div className="flex min-w-0 max-xl:order-first">
           <View desk={desk} />
         </div>
-        <div className="flex min-h-0 *:flex-1 max-xl:max-h-[600px] xl:row-span-1">
-          <Judges desk={desk} />
-        </div>
-        <div className="flex min-h-0 *:flex-1 max-xl:max-h-[500px]">
-          <Feed desk={desk} />
-        </div>
-        <div className="flex min-h-0 *:flex-1 max-xl:max-h-[600px]">
-          <Trades desk={desk} />
-        </div>
+        <AgentTeam provider="grok" desk={desk} />
+      </div>
+      {connected && <Connection desk={desk} />}
+      <div className="grid gap-3 *:max-h-[34rem] *:min-h-72 md:grid-cols-2 2xl:grid-cols-4">
+        <Coins desk={desk} />
+        <Judges desk={desk} />
+        <Trades desk={desk} />
+        <Feed desk={desk} />
       </div>
       {tab && (
         <Settings desk={desk} theme={theme} tab={tab} onTab={setTab} onClose={() => setTab(null)} />

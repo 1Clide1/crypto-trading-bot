@@ -35,7 +35,7 @@ function Connect({ desk }: { desk: DeskSnapshot }) {
           {desk.browsers.map((browser) => (
             <label
               key={browser.id}
-              className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md border border-line bg-panel px-4 has-checked:border-ink has-checked:font-semibold has-focus-visible:outline-2"
+              className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md border border-line bg-well px-4 has-checked:border-ink has-checked:font-semibold has-focus-visible:outline-2"
             >
               <input
                 type="radio"
@@ -156,10 +156,15 @@ function Live({ desk }: { desk: DeskSnapshot }) {
             })
         }}
         onKeyDown={onKey}
-        className={`relative m-auto w-full ${mine ? 'cursor-crosshair ring-4 ring-warn' : ''}`}
+        className={`relative m-auto w-fit max-w-full ${mine ? 'cursor-crosshair ring-4 ring-warn' : ''}`}
       >
         {src ? (
-          <img src={src} alt="" draggable={false} className="block w-full select-none" />
+          <img
+            src={src}
+            alt=""
+            draggable={false}
+            className="block max-h-[66vh] max-w-full select-none"
+          />
         ) : (
           <p className="p-10 text-center text-soft">Waiting for the first picture of Axiom.</p>
         )}
@@ -174,30 +179,37 @@ export function View({ desk }: { desk: DeskSnapshot }) {
   const { state, detail } = desk.axiom
   const open = state === 'waiting-for-sign-in' || state === 'signed-in'
   const mine = desk.control === 'user'
+  const yourTurn = state === 'waiting-for-sign-in' && !mine
   return (
     <section
       aria-label="Axiom"
-      className="flex min-h-96 min-w-0 flex-col overflow-hidden rounded-lg bg-panel"
+      className="glass flex min-h-[26rem] w-full min-w-0 flex-col overflow-hidden rounded-3xl"
     >
       {open && (
         <header
           className={`flex flex-wrap items-center gap-2 px-4 py-2 ${mine ? 'bg-warn text-panel' : ''}`}
+          role="status"
         >
           <p className="min-w-0 flex-1 basis-60 font-medium">
+            {yourTurn && (
+              <b className="mr-2 rounded-full bg-warn px-2.5 py-0.5 text-panel">Your turn</b>
+            )}
             {mine ? 'You are in control. The agents have stopped.' : detail}
           </p>
-          <Button onClick={() => void run(() => post('view/focus'))} className="text-ink">
-            Show window
+          <Button
+            onClick={() => void run(() => post('view/focus'))}
+            look={yourTurn ? 'main' : 'plain'}
+            className={mine ? 'bg-panel text-ink' : ''}
+          >
+            {yourTurn ? 'Go to the sign-in window' : 'Show window'}
           </Button>
           {state === 'waiting-for-sign-in' && (
-            <Button className="text-ink" onClick={() => void run(() => post('axiom/confirm'))}>
-              I am signed in
-            </Button>
+            <Button onClick={() => void run(() => post('axiom/confirm'))}>I am signed in</Button>
           )}
           <Button
             look={mine ? 'plain' : 'main'}
             disabled={busy}
-            className={mine ? 'text-ink' : ''}
+            className={mine ? 'bg-panel text-ink' : ''}
             onClick={() => void run(() => post(mine ? 'desk/hand-back' : 'desk/take-over'))}
           >
             {mine ? 'Hand back to agents' : 'Take over'}

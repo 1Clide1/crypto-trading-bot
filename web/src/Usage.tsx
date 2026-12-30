@@ -67,7 +67,7 @@ export function Usage({ desk }: { desk: DeskSnapshot }) {
   const now = useNow()
   const stopped = desk.usage.some((usage) => usage.configured && usage.level === 'stop')
   return (
-    <section aria-label="Model usage" className="rounded-lg bg-panel px-4 py-3">
+    <section aria-label="Model usage" className="glass rounded-2xl px-4 py-3">
       <div className="flex flex-wrap gap-x-8 gap-y-3">
         {desk.usage.map((usage) => (
           <Meter
