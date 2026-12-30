@@ -26,9 +26,9 @@ import { openWallet } from './live/wallet.ts'
 import { Desk } from './desk.ts'
 
 /** A scan buys, so it needs newer figures than the screen, whose prices are updated separately. */
-const SCAN_AGE_MS = 15_000
+const SCAN_AGE_MS = 30_000
 /** Open trades need the same source for their own prices, so lists then load less often. */
-const SCREEN_AGE_MS = { quiet: 25_000, trading: 75_000 }
+const SCREEN_AGE_MS = { quiet: 40_000, trading: 75_000 }
 const PORT = Number(process.env['PORT'] ?? 4321)
 const ORIGINS = new Set([`http://localhost:${PORT}`, `http://127.0.0.1:${PORT}`])
 const HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`])

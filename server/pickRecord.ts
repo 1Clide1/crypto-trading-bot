@@ -1,4 +1,12 @@
-import type { FeedPick, PickGroup, PickResult, PriceTick, RankedCoin } from '../shared/types.ts'
+import type {
+  Candidate,
+  FeedPick,
+  PickFacts,
+  PickGroup,
+  PickResult,
+  PriceTick,
+  RankedCoin,
+} from '../shared/types.ts'
 import type { Store } from './store.ts'
 
 const HOUR = 60 * 60_000
@@ -8,6 +16,24 @@ const NOTE_AGAIN_MS = 6 * HOUR
 const CHECK_EVERY_MS = 60_000
 const TOP = 10
 const GROUPS: PickGroup[] = ['ready', 'top', 'rest']
+
+function factsOf({ m5, h1, h6, h24, ...coin }: Candidate): PickFacts {
+  const volume = m5.buyVolumeUsd + m5.sellVolumeUsd
+  return {
+    m5Pct: m5.priceChangePct,
+    h1Pct: h1.priceChangePct,
+    h6Pct: h6.priceChangePct,
+    h24Pct: h24.priceChangePct,
+    buySharePct: volume > 0 ? (m5.buyVolumeUsd / volume) * 100 : null,
+    traders: m5.traders,
+    organicScore: coin.organicScore,
+    topHoldersPct: coin.topHoldersPct,
+    liquidityUsd: coin.liquidityUsd,
+    mcapUsd: coin.mcapUsd,
+    ageMinutes: coin.ageMinutes,
+    launchpad: coin.launchpad,
+  }
+}
 
 interface RecordDeps {
   store: Store
@@ -52,6 +78,7 @@ export class PickRecord {
         priceUsd: coin.priceUsd,
         outcome: 'pending',
         changePct: null,
+        facts: factsOf(coin),
       }
       this.#picks.push(pick)
       this.#deps.store.savePick(pick)

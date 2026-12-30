@@ -525,6 +525,22 @@ export interface StrategyRecord {
   startingOdds: number
 }
 export type PickGroup = 'ready' | 'top' | 'rest'
+/** The figures a coin had when it was listed, to find out later which ones matter. */
+export interface PickFacts {
+  m5Pct: number | null
+  h1Pct: number | null
+  h6Pct: number | null
+  h24Pct: number | null
+  /** Share of the 5-minute volume that was buying. null: nothing was traded. */
+  buySharePct: number | null
+  traders: number
+  organicScore: number | null
+  topHoldersPct: number | null
+  liquidityUsd: number
+  mcapUsd: number
+  ageMinutes: number | null
+  launchpad: string | null
+}
 /** A coin as it stood in the feed, and what its price did in the next hour. */
 export interface FeedPick {
   mint: string
@@ -534,6 +550,7 @@ export interface FeedPick {
   /** missed: there was no price an hour later, or the app was closed. */
   outcome: 'pending' | 'known' | 'missed'
   changePct: number | null
+  facts?: PickFacts
 }
 /** How one part of the feed did after an hour, with the expected cost of trading taken off. */
 export interface PickResult {

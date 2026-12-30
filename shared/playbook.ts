@@ -10,7 +10,8 @@ export const RULES = {
   /** Buying and selling again may cost at most this much of the trade. */
   maxCostPct: 3,
   practiceTrades: 30,
-  practiceConfidence: 0.4,
+  /** Below an even chance the agents themselves expect to lose. */
+  practiceConfidence: 0.5,
   minutesPerFeedPlan: 10,
   /** How long the second model may take before the first goes ahead without it. */
   secondOpinionSeconds: 11,

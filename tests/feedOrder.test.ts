@@ -101,6 +101,12 @@ describe('PickRecord', () => {
     expect(result('ready').avgPct).toBeCloseTo(8)
     expect(result('top').avgPct).toBeCloseTo(-7)
   })
+  it('keeps the figures each coin had, and never turns no trades into a zero share', () => {
+    const { record, store } = setup()
+    const quiet = candidate({ m5: { ...base.m5, buyVolumeUsd: 0, sellVolumeUsd: 0 } })
+    record.note([{ ...listed('A', false, 'waiting'), coin: quiet }])
+    expect(store.picks()[0]!.facts).toMatchObject({ h1Pct: 6, buySharePct: null, mcapUsd: 5e6 })
+  })
   it('counts a coin once per group in six hours, and separates the top 10 from the rest', () => {
     const { record, clock, result } = setup()
     const feed = Array.from({ length: 12 }, (_, index) => listed(`C${index}`, false, 'waiting'))

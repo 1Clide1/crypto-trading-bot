@@ -80,7 +80,7 @@ the code enforces the numbers, so the page, the agents and the code cannot drift
 
 - **Buy** only when Claude gives a coin at least a 60% chance of rising 10% before it falls 10%. That is about
   what it takes to come out ahead after costs.
-- **Practice first.** For the first 30 trades of each strategy, 40% is enough, so there are results to learn
+- **Practice first.** For the first 30 trades of each strategy, 50% is enough, so there are results to learn
   from. These are marked "practice", and real money never copies them.
 - **Skip bundled coins.** When wallets linked to each other hold more than 25% of a coin, it is not bought.
   RugCheck says which wallets are linked, and the app reads what they hold now from Solana.
