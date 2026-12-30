@@ -144,7 +144,7 @@ function App() {
     setTheme(next)
   }
   return (
-    <main className="mx-auto flex min-h-full max-w-[1800px] flex-col gap-3 p-3">
+    <main className="mx-auto flex min-h-full max-w-[1800px] flex-col gap-3 overflow-x-clip p-3">
       {!online && (
         <p role="alert" className="rounded-2xl bg-pink px-4 py-2 font-semibold text-on-fill">
           Lost contact with the desk. Figures below are out of date.

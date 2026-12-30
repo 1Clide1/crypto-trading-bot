@@ -107,7 +107,6 @@
     font-size: 14px;
     line-height: 1.45;
     font-variant-numeric: tabular-nums;
-    overflow-x: clip;
   }
   button {
     cursor: pointer;
