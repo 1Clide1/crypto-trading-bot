@@ -21,14 +21,27 @@ export interface SwapResult {
 
 /** What the live broker needs from a trading service. */
 export interface SwapService {
-  order: (from: string, to: string, amount: bigint, taker?: string) => Promise<Order>
+  /** With a taker the answer can be signed. Without one it is only a price. */
+  order: (
+    from: string,
+    to: string,
+    amount: bigint,
+    taker?: string,
+    isUrgent?: boolean,
+  ) => Promise<Order>
   execute: (signedTransaction: string, requestId: string) => Promise<SwapResult>
 }
 
 const amountOf = (value: unknown) =>
   typeof value === 'string' && /^\d+$/.test(value) ? BigInt(value) : null
 
-async function order(from: string, to: string, amount: bigint, taker?: string): Promise<Order> {
+async function order(
+  from: string,
+  to: string,
+  amount: bigint,
+  taker?: string,
+  isUrgent = false,
+): Promise<Order> {
   const query = new URLSearchParams({
     inputMint: from,
     outputMint: to,
@@ -38,7 +51,12 @@ async function order(from: string, to: string, amount: bigint, taker?: string): 
     ...(taker ? { taker } : {}),
   })
   const reply = asRecord(
-    await fetchJson(`${API}/order?${query.toString()}`, { timeoutMs: 8_000, minIntervalMs: 500 }),
+    await fetchJson(`${API}/order?${query.toString()}`, {
+      timeoutMs: 8_000,
+      minIntervalMs: 500,
+      // Real trades never queue behind price checks.
+      priority: taker || isUrgent ? 'high' : 'normal',
+    }),
   )
   const inAmount = amountOf(reply?.['inAmount'])
   const outAmount = amountOf(reply?.['outAmount'])

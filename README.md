@@ -127,8 +127,9 @@ Before signing, the app does a trial run of every swap and refuses it if it woul
 bring back less, or touch any other coin. The agents cannot reach the wallet or change a limit. Real
 coins are sold even after you turn it off, and after a restart as soon as you enter the key again.
 
-Costs on a $10 trade: usually 0.2% to 2.3% for getting in and out, plus about $0.12 that Solana holds as
-a deposit for each new coin. That deposit makes trades of $1 or $2 almost certain to lose.
+Costs on a $10 trade: usually 0.2% to 2.3% for getting in and out, plus about $0.05 that Solana holds as a deposit for each new coin. On a $1 trade that deposit alone is 5%.
+
+In a real test, a $0.63 buy and its sale both went through in about 2 seconds together: 0.4 to 0.7 seconds each to send and confirm, the rest on prices and safety checks.
 
 ## Is it ready for real money?
 

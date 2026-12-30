@@ -61,7 +61,7 @@ function TestTrade() {
       <h3 className="text-lg font-semibold">Make one real test trade</h3>
       <p className="mt-1">
         Buys BONK with 15% of the SOL in this wallet, $5 at most, and sells it again at once. Expect
-        to lose about $0.13, mostly a deposit Solana takes for holding a new coin. It can take a
+        to lose about $0.05, mostly a deposit Solana takes for holding a new coin. It can take a
         minute, and shows below with links to both transactions.
       </p>
       <label className="mt-4 block max-w-sm">

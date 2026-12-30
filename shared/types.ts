@@ -310,7 +310,7 @@ export const DEFAULT_SETTINGS: Settings = {
   usageStopPct: 90,
   grokDailyTokenBudget: 2_000_000,
   feePct: 0.5,
-  fixedFeeUsd: 0.065,
+  fixedFeeUsd: 0.03,
 }
 
 /** One judge's typed answers about one coin. Probabilities 0..1. */

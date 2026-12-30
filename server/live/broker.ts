@@ -2,7 +2,7 @@ import type { LiveHolding, LiveLimits, LiveState, LiveTrade, Position } from '..
 import type { Store } from '../store.ts'
 import { FEE_ROOM } from './checkSwap.ts'
 import { SOL, jupiter, solPriceUsd } from './jupiter.ts'
-import type { SwapResult, SwapService } from './jupiter.ts'
+import type { Order, SwapResult, SwapService } from './jupiter.ts'
 import type { TradingWallet } from './wallet.ts'
 
 export const CONFIRMATION = 'TRADE REAL MONEY'
@@ -17,6 +17,7 @@ const LAMPORTS = 1e9
 const RESERVE_SOL = 0.01
 const MAX_ROUND_TRIP_PCT = 4
 const RETRY_MS = 10_000
+const SOL_PRICE_MS = 30_000
 /** A sent swap that has not landed after this long never will. */
 const LANDS_WITHIN_MS = 120_000
 const FRACTION_UNITS = 1_000_000n
@@ -55,16 +56,17 @@ interface Swap {
   from: string
   to: string
   amount: bigint
-  /** What the last price check said would arrive. */
-  quoted: bigint
+  order: Order
   /** How much of the coin the wallet had before, to see whether an unclear swap landed. */
   coinBefore: bigint
+  /** Runs while the swap is checked. Nothing is sent unless it answers true. */
+  isWanted?: () => Promise<boolean>
   onSend?: () => void
 }
 
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0)
 const inSol = (lamports: bigint) => Number(lamports) / LAMPORTS
-/** A swap may bring at most 3% less than the price that was just checked. */
+/** A swap may bring at most 3% less than its quote. */
 const leastOf = (quoted: bigint) => (quoted * 97n) / 100n
 
 /**
@@ -84,6 +86,7 @@ export class LiveBroker {
   /** Sales to try again, and how much of the coin should be left afterwards. */
   #owed = new Map<string, { keep: bigint; at: number }>()
   #checkedBuyAt = 0
+  #solUsd: { value: number; at: number } | null = null
 
   constructor(deps: LiveDeps) {
     this.#deps = deps
@@ -158,8 +161,7 @@ export class LiveBroker {
     if (this.#limits) throw new Error('Turn real money off before testing.')
     if (this.#isOpen) throw new Error('Sell the open real coins first.')
     return this.#inOrder(async () => {
-      const solUsd = await solPriceUsd(this.#service)
-      await this.#refreshBalance()
+      const [solUsd] = await Promise.all([this.#solPrice(), this.#refreshBalance()])
       const balance = this.#balanceSol ?? 0
       const spendSol = Math.min((balance * TEST_SHARE_PCT) / 100, TEST_MAX_USD / solUsd)
       if (balance < spendSol + RESERVE_SOL) throw new Error('The wallet has too little SOL.')
@@ -242,15 +244,20 @@ export class LiveBroker {
     return Math.max(Math.max(0, lostUsd) + riskUsd, (Math.max(0, lostSol) + riskSol) * solUsd)
   }
 
-  async #swap({ from, to, amount, quoted, coinBefore, onSend }: Swap): Promise<SwapResult> {
+  /** Checks, signs and sends. null when it turned out to be unwanted. */
+  async #swap(swap: Swap): Promise<SwapResult | null> {
+    const { from, to, amount, order, coinBefore, isWanted, onSend } = swap
     const wallet = this.#wallet
     if (!wallet) throw new Error('The wallet is not connected.')
-    const atLeast = leastOf(quoted)
-    const order = await this.#service.order(from, to, amount, wallet.address)
-    if (order.inAmount !== amount || order.outAmount < atLeast)
-      throw new Error('The price changed too much, so the swap was refused.')
+    const atLeast = leastOf(order.outAmount)
+    if (order.inAmount !== amount)
+      throw new Error('Jupiter changed the amount, so the swap was refused.')
     if (!order.transaction) throw new Error(order.problem ?? 'Jupiter could not make this swap.')
-    const signed = await wallet.sign(order.transaction, { from, to, amount, atLeast })
+    const [signed, goAhead] = await Promise.all([
+      wallet.sign(order.transaction, { from, to, amount, atLeast }),
+      isWanted?.() ?? true,
+    ])
+    if (!goAhead) return null
     onSend?.()
     return this.#service.execute(signed, order.requestId).catch(async (error: unknown) => {
       // A swap can be reported as failed and still go through, so the wallet has the last word.
@@ -261,6 +268,12 @@ export class LiveBroker {
       return { spent: amount, received, signature: '' }
     })
   }
+  async #solPrice(): Promise<number> {
+    if (this.#solUsd && this.#now() - this.#solUsd.at < SOL_PRICE_MS) return this.#solUsd.value
+    const value = await solPriceUsd(this.#service)
+    this.#solUsd = { value, at: this.#now() }
+    return value
+  }
   #wait = (share: number) =>
     new Promise((resolve) => setTimeout(resolve, (this.#deps.settleMs ?? 15_000) * share))
 
@@ -268,10 +281,10 @@ export class LiveBroker {
    * What a swap really did to the wallet's SOL, with fees and deposits. Kept close to the
    * expected amount, so the user moving SOL at the same moment is not counted as a result.
    */
-  async #solMoved(before: bigint, expected: bigint, tries = 8): Promise<number> {
+  async #solMoved(before: bigint, expected: bigint, tries = 25): Promise<number> {
     const moved = ((await this.#wallet?.lamports().catch(() => before)) ?? before) - before
     if (moved === 0n && tries > 1) {
-      await this.#wait(0.1)
+      await this.#wait(0.03)
       return this.#solMoved(before, expected, tries - 1)
     }
     const isPlausible = moved >= expected - FEE_ROOM && moved <= expected + FEE_ROOM
@@ -283,14 +296,13 @@ export class LiveBroker {
     const wallet = this.#wallet
     if (!limits || limits.strategy !== strategy || !wallet || this.#isOpen) return
     if (this.#ledger.trades.some((trade) => trade.mint === mint)) return
-    const solUsd = await solPriceUsd(this.#service)
+    const [solUsd] = await Promise.all([this.#solPrice(), this.#refreshBalance()])
     const roomUsd = inSol(FEE_ROOM) * solUsd
     if (this.#worstCaseUsd(solUsd) + limits.tradeUsd + roomUsd > limits.maxLossUsd)
       return this.disable(
         'Real money turned itself off: the next trade could pass your loss limit.',
       )
 
-    await this.#refreshBalance()
     const spendSol = limits.tradeUsd / solUsd
     if ((this.#balanceSol ?? 0) < spendSol + RESERVE_SOL)
       return this.disable('Real money turned itself off: the wallet has too little SOL.')
@@ -307,22 +319,24 @@ export class LiveBroker {
     const wallet = this.#wallet
     if (!wallet) return false
     const amount = BigInt(Math.floor(spendSol * LAMPORTS))
+    const [order, balanceBefore, coinBefore] = await Promise.all([
+      this.#service.order(SOL, mint, amount, wallet.address),
+      wallet.lamports(),
+      wallet.tokens(mint),
+    ])
+    // Owning it already would blur which coins are the user's and which are the app's.
+    if (coinBefore > 0n) return false
     // The price of getting straight back out is the honest cost of going in.
-    const there = await this.#service.order(SOL, mint, amount)
-    const back = await this.#service.order(mint, SOL, there.outAmount)
-    const costPct = (1 - Number(back.outAmount) / Number(amount)) * 100
-    if (costPct > MAX_ROUND_TRIP_PCT) {
+    const isCheap = async () => {
+      const back = await this.#service.order(mint, SOL, order.outAmount, undefined, true)
+      const costPct = (1 - Number(back.outAmount) / Number(amount)) * 100
+      if (costPct <= MAX_ROUND_TRIP_PCT) return true
       this.#deps.announce(
         false,
         `Skipped ${symbol} with real money: buying and selling it would cost ${costPct.toFixed(1)}%.`,
       )
       return false
     }
-    // Owning it already would blur which coins are the user's and which are the app's.
-    if ((await wallet.tokens(mint)) > 0n) return false
-    const balanceBefore = await wallet.lamports()
-    // The user may have switched it off, or the paper trade closed, while prices were checked.
-    if (!isWanted()) return false
 
     const buying: Buying = {
       positionId: id,
@@ -336,10 +350,13 @@ export class LiveBroker {
       from: SOL,
       to: mint,
       amount,
-      quoted: there.outAmount,
-      coinBefore: 0n,
+      order,
+      coinBefore,
+      // The user may switch it off, or the paper trade close, while prices are checked.
+      isWanted: async () => (await isCheap()) && isWanted(),
       onSend: () => this.#save({ ...this.#ledger, buying }),
     })
+    if (!swap) return false
     await this.#hold(buying, swap.received, solUsd, swap.signature)
     return true
   }
@@ -348,7 +365,7 @@ export class LiveBroker {
     const { buying } = this.#ledger
     if (!buying || !this.#wallet) return
     const received = await this.#wallet.tokens(buying.mint)
-    if (received > 0n) await this.#hold(buying, received, await solPriceUsd(this.#service), '')
+    if (received > 0n) await this.#hold(buying, received, await this.#solPrice(), '')
     else if (this.#now() - buying.at > LANDS_WITHIN_MS)
       this.#save({ ...this.#ledger, buying: null })
   }
@@ -379,21 +396,31 @@ export class LiveBroker {
     try {
       const wallet = this.#wallet
       if (!wallet) throw new Error('The wallet is not connected: enter the key.')
-      const coinBefore = await wallet.tokens(held.mint)
+      const known = BigInt(held.tokens)
+      const wanted = known - keep
+      const [coinBefore, solBefore, early] = await Promise.all([
+        wallet.tokens(held.mint),
+        wallet.lamports(),
+        this.#service
+          .order(held.mint, SOL, wanted, wallet.address)
+          .catch((error: unknown) => error),
+      ])
       if (coinBefore === 0n && this.#now() - held.openedAt < LANDS_WITHIN_MS)
         throw new Error('The wallet does not show it yet.')
       // Never sells coins the user already owned: only what this app bought.
-      const known = BigInt(held.tokens)
       const ours = coinBefore < known ? coinBefore : known
       const amount = ours - keep
       if (amount <= 0n) return this.#sold(held, ours, 0, 0, null)
 
-      const { outAmount: quoted } = await this.#service.order(held.mint, SOL, amount)
-      const solBefore = await wallet.lamports()
-      const swap = await this.#swap({ from: held.mint, to: SOL, amount, quoted, coinBefore })
+      if (early instanceof Error) throw early
+      const order =
+        amount === wanted
+          ? (early as Order)
+          : await this.#service.order(held.mint, SOL, amount, wallet.address)
+      const swap = await this.#swap({ from: held.mint, to: SOL, amount, order, coinBefore })
+      if (!swap) return
       const gotSol = await this.#solMoved(solBefore, swap.received)
-      const gotUsd =
-        gotSol * (await solPriceUsd(this.#service).catch(() => held.costUsd / held.costSol))
+      const gotUsd = gotSol * (await this.#solPrice().catch(() => held.costUsd / held.costSol))
       const part = keep === 0n ? 'all' : `${Math.round((Number(amount) / Number(ours)) * 100)}%`
       this.#deps.announce(true, `REAL sell: ${part} of ${held.symbol} for $${gotUsd.toFixed(2)}.`)
       this.#sold(held, keep, gotUsd, gotSol, swap.signature)

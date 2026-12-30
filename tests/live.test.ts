@@ -187,13 +187,14 @@ describe('real money', () => {
     expect(live.state.holdings).toHaveLength(1)
   })
   it('counts losses in SOL too, so a rising SOL price cannot stretch the limit', async () => {
-    const { live, market, service } = await setup()
+    const { live, market, service, clock } = await setup()
     live.enable({ ...LIMITS, maxLossUsd: 25 }, CONFIRMATION)
     await live.paperBought(paper('A'))
     market.price = 0.000001
     await live.paperSold('A', 1, true)
     market.price = 1000
     market.solUsd = 200
+    clock.now += 31_000
     await live.paperBought(paper('B'))
     expect(live.state.holdings).toHaveLength(0)
     expect(live.state.enabled).toBe(false)
@@ -267,12 +268,12 @@ describe('real money', () => {
     }
     expect(owned.get('A')).toBe(all / 2n)
   })
-  it('refuses when the price drops between the check and the swap', async () => {
+  it('refuses when Jupiter changes the amount', async () => {
     const { live, service } = await on()
     const honest = vi.mocked(service.order).getMockImplementation()!
     vi.mocked(service.order).mockImplementation(async (from, to, amount, taker) => {
       const order = await honest(from, to, amount, taker)
-      return taker ? { ...order, outAmount: order.outAmount / 2n } : order
+      return taker ? { ...order, inAmount: order.inAmount * 2n } : order
     })
     await live.paperBought(paper('A'))
     expect(service.execute).not.toHaveBeenCalled()

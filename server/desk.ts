@@ -48,7 +48,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 /** Sending a swap costs well under a cent; this rounds up. */
 const NETWORK_FEE_USD = 0.005
 /** Solana keeps about this much for every new coin a wallet holds. */
-const COIN_DEPOSIT_USD = 0.125
+const COIN_DEPOSIT_USD = 0.05
 const FRESH_PRICE_MS = 10_000
 const OUTCOME_WINDOW = 60 * MIN
 const money = (amount: number) => `${amount < 0 ? '-' : '+'}$${Math.abs(amount).toFixed(2)}`
