@@ -30,18 +30,17 @@ export async function grokSignIn(
 }
 
 const fastest = new Map<string, Promise<{ id: string; value: string }[]>>()
-/** The model's own low-effort setting, looked up because each model names it differently. */
+/** The model's own quickest settings, looked up because each model names them differently. */
 function fastParams(model: string) {
   const hit = fastest.get(model)
   if (hit) return hit
   const parameters = sdk()
     .then(async ({ Cursor }) => {
       const catalogEntry = (await Cursor.models.list()).find((listed) => listed.id === model)
-      return (catalogEntry?.parameters ?? []).flatMap((parameter) =>
-        /effort/i.test(parameter.id) && parameter.values.some((option) => option.value === 'low')
-          ? [{ id: parameter.id, value: 'low' }]
-          : [],
-      )
+      return (catalogEntry?.parameters ?? []).flatMap(({ id, values }) => {
+        const quickest = /effort/i.test(id) ? 'low' : /fast/i.test(id) ? 'true' : null
+        return values.some(({ value }) => value === quickest) ? [{ id, value: quickest! }] : []
+      })
     })
     .catch(() => {
       fastest.delete(model)
@@ -58,12 +57,13 @@ export async function askGrok(request: Ask, usage: UsageTracker): Promise<Reply>
   const agent = await Agent.create({
     model: { id: request.model, params: await fastParams(request.model) },
     tools: [],
-    systemPrompt: request.system,
     local: { cwd },
   })
   const timeout = new AbortController()
   try {
-    const run = await agent.send(request.prompt, { outputSchema: request.schema })
+    const run = await agent.send(`${request.system}\n\n${request.prompt}`, {
+      outputSchema: request.schema,
+    })
     const late = new Promise<never>((_, no) => {
       const timer = setTimeout(() => {
         void run.cancel().catch(() => {})

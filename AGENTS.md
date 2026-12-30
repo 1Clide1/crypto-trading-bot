@@ -11,6 +11,7 @@
 
 - Paper trading only. No code path may place, sign or confirm a real order until the user asks for that stage by name.
 - Stops, sizing and limits are code. No model can widen a stop, raise a size or skip a veto.
+- Never try to get past a bot check, on Axiom or anywhere else: no hiding automation, no solving checks. When a site refuses, the app stops and says so.
 - Agents steer Axiom through the typed commands in `server/agents/pilot.ts`. The script in `server/browser/commands.ts` carries them out: feed tabs, scrolling, coin links and the feed filter. It may point at a buy or sell button, never press it, until the user asks for the real-money stage by name.
 - Agents may adjust only the search filters in `server/agents/tuning.ts`. Safety filters can get stricter than the user set them, never looser.
 - A coin is bought once, by one strategy, and never again, whatever the result. Clearing paper results starts a new record.

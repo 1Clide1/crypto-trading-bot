@@ -231,15 +231,6 @@ const vite = built
       await import('vite')
     ).createServer({ server: { middlewareMode: true, ws: { port: PORT + 1 } }, appType: 'spa' })
 
-const launch = { axiomOpened: false }
-/** Brings Axiom up with the app, in the browser the user chose last time. */
-function openAxiomOnce() {
-  const remembered = browsers.find((browser) => browser.id === desk.settings.browserId)
-  if (launch.axiomOpened || !remembered || axiom.state !== 'closed') return
-  launch.axiomOpened = true
-  void axiom.open(remembered)
-}
-
 async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
   // Only this machine's own page may talk to the desk, even if another site tries.
   if (!HOSTS.has(req.headers.host ?? '')) return void res.writeHead(403).end()
@@ -266,7 +257,6 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       res.write(`data: ${JSON.stringify(snapshot())}\n\n`)
       clients.add(res)
       void marketFeed.refresh()
-      openAxiomOnce()
       return void req.on('close', () => clients.delete(res))
     }
     if (req.method === 'GET' && name === 'view') {

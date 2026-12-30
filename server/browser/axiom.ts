@@ -17,6 +17,9 @@ const FEED_CONTROL =
   /^(filters?|settings?|display|columns?|sort|presets?|new pairs|final stretch|migrated|apply( all)?|reset|protocols?|audit|metrics|socials)\b[^\d$]*$/i
 const FILTER_OPTION =
   /^(market cap|mc|liquidity|volume|holders|top 10|dev|snipers?|insiders?|bundlers?|bundled?|age|txns?|num buys|num sells|b\.? ?curve|bonding|global fees|pro traders|keywords|search|exclude|protocols?|audit|metrics|\$ metrics|socials|twitter|website|telegram|dex paid|reset|apply( all)?|import|export|new pairs|final stretch|migrated)\b[^\d]*$/i
+const HUMAN_CHECK_LIMIT_MS = 90_000
+const REFUSED =
+  'Axiom keeps asking whether a person is here, which means it does not accept windows controlled by an app. The desk does not try to get around that. Practice mode works without Axiom.'
 const STEP_LIMIT_MS = 20_000
 const PICTURE_LIMIT_MS = 2_500
 /** A page that hangs must not hold up everything waiting behind it. */
@@ -83,6 +86,8 @@ export class AxiomWindow {
   #signInWindow: PlainWindow | null = null
   #ownsBrowser = false
   #confirmed = false
+  /** When the human check first appeared without a signed-in page since. */
+  #refusedSince: number | null = null
   control: 'agents' | 'user' = 'agents'
   pointer: Pointer | null = null
   #speaksChrome = true
@@ -173,6 +178,7 @@ export class AxiomWindow {
     this.#browser = browser
     this.#page = page
     this.#confirmed = false
+    this.#refusedSince = null
     browser.once('disconnected', () => {
       if (this.#browser === browser) void this.close('The browser was closed.')
     })
@@ -210,6 +216,11 @@ export class AxiomWindow {
     if (!isAxiom(facts.url))
       return this.#set('waiting-for-sign-in', 'Finish signing in, then return to Axiom.')
     const reading = readState(facts)
+    if (/human/.test(reading.detail)) {
+      this.#refusedSince ??= Date.now()
+      if (Date.now() - this.#refusedSince > HUMAN_CHECK_LIMIT_MS)
+        return void this.#fail(new Error(REFUSED))
+    } else if (reading.state === 'signed-in') this.#refusedSince = null
     if (this.#confirmed && reading.state !== 'signed-in' && !/human/.test(reading.detail))
       return this.#set('signed-in', 'You confirmed the sign-in. The desk is driving this window.')
     this.#set(reading.state, reading.detail)
