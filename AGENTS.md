@@ -32,7 +32,9 @@
 - After the reviewer has approved a batch, the main thread brings README.md up to date: what the app does, how it works and how to run it, with pictures and GIFs of the real app where they help. That commit may only change documents and pictures, so it needs no second review.
 - Work happens on `learning-loop`. A finished, approved step goes to `main` with a version number and a tag.
 - Commits are small: one file, or the few files that only work together.
-- The repository is private and GitHub Actions stays switched off.
+- The repository becomes public once the first approved version is pushed, and GitHub Actions stays switched off. Everything pushed can be read and copied by anyone, forever. Before every push, look for keys, passwords, wallet addresses, e-mail addresses, folder names of this PC and pictures that show any of them.
+- Commits use the owner's GitHub no-reply address, never a personal one.
+- Only the owner can push or open pull requests. Branches and version tags cannot be force-pushed or deleted. Leave those rules on, and never use `--force`.
 
 ## Records
 
