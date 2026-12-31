@@ -7,8 +7,8 @@ export const TOKEN_PROGRAMS = [
 ]
 const BUSY = 429
 
-/** Reads from Solana. Nothing sent here is ever signed. */
-export async function rpc(method: string, params: unknown[], tries = 3): Promise<unknown> {
+/** Reads from Solana. Nothing sent here is ever signed. Returns the whole result. */
+export async function rpcResult(method: string, params: unknown[], tries = 3): Promise<unknown> {
   const response = await fetch(RPC, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -18,12 +18,17 @@ export async function rpc(method: string, params: unknown[], tries = 3): Promise
   if (response.status === BUSY && tries > 1) {
     const waitSeconds = Number(response.headers.get('retry-after') ?? 2)
     await new Promise((resolve) => setTimeout(resolve, Math.min(waitSeconds, 12) * 1000))
-    return rpc(method, params, tries - 1)
+    return rpcResult(method, params, tries - 1)
   }
   const reply = asRecord(await response.json().catch(() => null))
   if (!reply || reply['error']) {
     const reason = str(asRecord(reply?.['error'])?.['message']) ?? `code ${response.status}`
     throw new Error(`Could not read the wallet from Solana (${reason}).`)
   }
-  return asRecord(reply['result'])?.['value']
+  return reply['result']
+}
+
+/** Same read as rpcResult(), but returns only result.value. */
+export async function rpc(method: string, params: unknown[], tries = 3): Promise<unknown> {
+  return asRecord(await rpcResult(method, params, tries))?.['value']
 }
