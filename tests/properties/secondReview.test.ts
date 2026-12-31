@@ -12,9 +12,9 @@ async function holding(world = new DeskWorld()) {
   return world
 }
 
-/** Marked `fails` until each is fixed. Then remove `.fails`, and it guards the fix. */
+/** Each one failed before its fix. */
 describe('findings of the second review', () => {
-  it.fails('a trade that loses everything is still recorded', async () => {
+  it('a trade that loses everything is still recorded', async () => {
     const world = await holding()
     world.prices.set('CoinA', 0.000_000_1)
     await world.tick()
@@ -22,37 +22,31 @@ describe('findings of the second review', () => {
     expect(world.store.trades()).toHaveLength(1)
     expect(world.store.health.issues).toBe(0)
   })
-  it.fails(
-    'one reading of no liquidity does not sell anything while the price is the same',
-    async () => {
-      const world = await holding()
-      world.liquidityUsd = 0
-      await world.tick()
-      expect(world.desk.positions).toHaveLength(1)
-    },
-  )
-  it.fails('the time the app was off does not count towards writing a coin off', async () => {
+  it('one reading of no liquidity does not sell anything while the price is the same', async () => {
+    const world = await holding()
+    world.liquidityUsd = 0
+    await world.tick()
+    expect(world.desk.positions).toHaveLength(1)
+  })
+  it('the time the app was off does not count towards writing a coin off', async () => {
     const world = await holding()
     world.crash(25 * HOUR)
     world.prices.set('CoinA', null)
     await world.tick()
     expect(world.desk.positions).toHaveLength(1)
   })
-  it.fails(
-    'close everything sells the real coin, also when the paper price is missing',
-    async () => {
-      const world = new DeskWorld()
-      const paperSold = vi.fn(() => Promise.resolve())
-      world.live = { paperBought: () => Promise.resolve(), paperSold }
-      world.crash()
-      await holding(world)
-      world.prices.set('CoinA', null)
-      await world.tick(61_000)
-      world.desk.kill()
-      expect(paperSold).toHaveBeenCalled()
-    },
-  )
-  it.fails('one wrong low price read by two callers at once does not confirm a fall', () => {
+  it('close everything sells the real coin, also when the paper price is missing', async () => {
+    const world = new DeskWorld()
+    const paperSold = vi.fn(() => Promise.resolve())
+    world.live = { paperBought: () => Promise.resolve(), paperSold }
+    world.crash()
+    await holding(world)
+    world.prices.set('CoinA', null)
+    await world.tick(61_000)
+    world.desk.kill()
+    expect(paperSold).toHaveBeenCalled()
+  })
+  it('one wrong low price read by two callers at once does not confirm a fall', () => {
     const guard = new PriceGuard()
     const at = (priceUsd: number) => ({ mint: 'coin', priceUsd, liquidityUsd: null, at: 0 })
     guard.accept(at(1), 0)
