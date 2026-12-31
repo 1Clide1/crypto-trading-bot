@@ -16,6 +16,7 @@ import { APP_DATABASE } from './db/setup.ts'
 import type { CandleBar } from './engine/candles.ts'
 import { judge, randomFrom, replay, stagesOf } from './engine/lab.ts'
 import type { Entry, Judgement, LabStrategy, Series } from './engine/lab.ts'
+import { IDEA_STRATEGIES } from './labIdeas.ts'
 import { STRATEGIES, signalsFor } from './engine/strategies.ts'
 
 const MINUTE = 60_000
@@ -185,7 +186,9 @@ export function sampleCoins(minutes: number): Series[] {
       const [top, bottom] = [Math.max(open, state.price), Math.min(open, state.price)]
       return {
         ...{ t: index * minutes * MINUTE, o: open, h: top * (1 + random() * wildness) },
-        ...{ l: bottom * (1 - random() * wildness), c: state.price, v: random() * 10_000 },
+        ...{ l: bottom * (1 - random() * wildness), c: state.price },
+        // A leap comes with far more trading, because some rules are about that.
+        v: random() * (shock ? 100_000 : 10_000),
       }
     })
     return { mint: `Sample${coin}`, bars: bars.filter(() => random() > 0.02) }
@@ -224,7 +227,8 @@ export function versionOf(
 const ESTABLISHED = { lowestUsd: ESTABLISHED_MCAP_USD, days: ESTABLISHED_DAYS, isOnce: false }
 const GROUPS: Group[] = [
   {
-    ...{ title: 'Hourly: trades within a day', style: 'day', strategies: DAY_STRATEGIES },
+    ...{ title: 'Hourly: trades within a day', style: 'day' },
+    strategies: [...DAY_STRATEGIES, ...IDEA_STRATEGIES],
     ...{ minutes: 5, lowestUsd: MIN_MCAP_USD, days: 0, isOnce: true, needed: [100, 50, 50, 200] },
   },
   {
