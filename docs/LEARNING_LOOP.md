@@ -20,6 +20,16 @@ The user's message of 30 December 2026, as sent. What they changed afterwards co
   - Save when each listing was first seen, so a new listing can be told from an old one, and because buying after the news can be too late.
   - It moves a coin up the feed and goes into the briefings. It never skips a safety check, and is never a reason to buy by itself.
   - Results are measured by number of listings and by time since the newest one. The loop raises or drops the bonus on at least 20 coins per group.
+- **The trial's second week uses real money.** Days 1-7 are paper trading. On days 8-14 the app copies the pool's trades with the user's own wallet, which holds a small amount, until it is empty or the 14 days are over. This replaces the dry run, and for this trial only the readiness checks do not have to pass.
+  - The user still turns it on, on day 8, in the app, with the typed confirmation. No agent and no one else does. It is off again after every restart and after day 14.
+  - Everything else stays: the swap check before signing, the manipulation and safety blocks, only coins from Full launchpads, both models or the one that is available, and never more than what is in the wallet.
+  - Before day 8, prove in a dry run on live quotes that nothing is signed or sent until the switch is on.
+  - The wallet is small next to the fixed costs. A new coin takes a deposit of about $0.05, so trades under about $3 go over the 3% cost limit. Trade one coin at a time, keep enough SOL for fees, and get the deposit back by closing the empty account after a sale, if that can be checked as safely as a swap.
+  - Report real results next to the paper results of the same trades. Paper trading goes on when the wallet is empty.
+- **The bar for recommending real money: 80-90% profitable.** Outside the trial week, the app recommends real money only when at least 80% of the active strategy's finished paper trades made money after costs, and the pool grew as well. This comes on top of the other readiness checks.
+  - Both halves count. A strategy can win nine small trades and lose it all on the tenth, so a high win rate alone proves nothing.
+  - Never reach it by loosening a stop, holding losing trades longer or taking tiny profits. The loop is judged on profit after costs, not on the win rate.
+  - Show the win rate, how many trades it rests on and how sure it is. "Not there yet" is an honest answer, however long it lasts.
 - **The worst stay out.** Strategies with the worst profitability rating are not in the active rotation. They keep running in the background and can return with better results.
 - A separate code reviewer thread writes property tests and reports problems.
 
