@@ -26,14 +26,18 @@ const LISTS = [
   'toptraded/1h',
   'toporganicscore/5m',
 ] as const
+/** The short lists are mostly one launchpad. One of these a round brings in coins from the others. */
+const DAY_LISTS = ['toptrending/24h', 'toporganicscore/24h', 'toptraded/24h'] as const
+const rounds = { count: 0 }
 const LIST_LIMIT = 100
 
 export async function fetchUniverse(signal?: AbortSignal): Promise<Candidate[]> {
   const now = Date.now()
   const byMint = new Map<string, Candidate>()
+  const lists = [...LISTS, DAY_LISTS[rounds.count++ % DAY_LISTS.length]!]
 
   const load = async (index: number): Promise<void> => {
-    const list = LISTS[index]
+    const list = lists[index]
     if (!list || signal?.aborted) return
     const url = `${JUPITER}/tokens/v2/${list}?limit=${LIST_LIMIT}`
     try {

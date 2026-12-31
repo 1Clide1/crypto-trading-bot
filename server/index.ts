@@ -21,7 +21,14 @@ import { Judges } from './agents/judges.ts'
 import { closeClaude } from './agents/claude.ts'
 import { closeGrok } from './agents/grok.ts'
 import { SignIns } from './agents/signIn.ts'
-import { fetchCoins, latestCoins, minuteBars, screenCoins, screenPrices } from './coinFeed.ts'
+import {
+  alsoFollow,
+  fetchCoins,
+  latestCoins,
+  minuteBars,
+  screenCoins,
+  screenPrices,
+} from './coinFeed.ts'
 import { launchpadRows } from './launchpadRows.ts'
 import { BundlerScans } from './bundlerScans.ts'
 import { Charts } from './charts.ts'
@@ -85,6 +92,14 @@ const market = {
   screen: async () =>
     fill(await screenCoins(SCREEN_AGE_MS[desk.positions.length ? 'trading' : 'quiet'])),
   byMint: async (mints: string[]) => fill(await fetchCoins(mints)),
+}
+const met = { mints: [] as string[], at: 0 }
+alsoFollow(() => met.mints)
+/** Which coins stay in the feed after they left the lists. Prices are saved once a minute. */
+async function refreshMet() {
+  if (Date.now() - met.at < 5 * 60_000 || !store.health.isUp) return
+  met.at = Date.now()
+  met.mints = await store.coinsWorthFollowing(Date.now() - 14 * 24 * 60 * 60_000)
 }
 const usage = new UsageTracker(store)
 const judges = new Judges(usage)
@@ -332,6 +347,7 @@ setInterval(() => {
   void listings.work().catch(() => {})
   void origins.work().catch(() => {})
   void earlyRises.work().catch(() => {})
+  void refreshMet().catch(() => {})
   void looks.work().catch(() => {})
   void trials.work().catch(() => {})
   void marketWatch.work().catch(() => {})

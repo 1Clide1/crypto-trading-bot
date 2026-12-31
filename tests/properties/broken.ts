@@ -893,6 +893,13 @@ export const BROKEN: Broken[] = [
     `purged: await purgeWrong(database)`,
     'tests/models',
   ),
+  broken(
+    'Every launchpad that is on keeps places in the feed',
+    'server/marketFeed.ts',
+    `return place < SURE_PLACES`,
+    `return true`,
+    'tests/coinFeed',
+  ),
 ]
 
 /** Breaks the rule numbered BREAK while the file is loaded. Nothing on disk changes. */

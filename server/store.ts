@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { MIN_MCAP_USD } from '../shared/coinRules.ts'
 import { DEFAULT_SETTINGS } from '../shared/types.ts'
 import type {
   CoinOrigin,
@@ -586,6 +587,39 @@ export class Store {
       ...rows.map(({ mint, last_at }) => [mint, last_at.getTime()] as const),
       ...keptOut.map((row) => [row.mint, row.early_checked_at!.getTime()] as const),
     ])
+  }
+  /**
+   * Coins from launchpads that are on and were worth $1M lately. The launchpads with the fewest
+   * coins come first, so one that makes many cannot push the others out.
+   */
+  async coinsWorthFollowing(since: number): Promise<string[]> {
+    if (!this.#database) return []
+    const latest = this.#database
+      .selectFrom('prices')
+      .distinctOn('prices.mint')
+      .innerJoin('coins', 'coins.mint', 'prices.mint')
+      .innerJoin('launchpads', 'launchpads.id', 'coins.launchpad_id')
+      .select(['prices.mint', 'prices.mcap_usd', 'coins.launchpad_id'])
+      .where('prices.at', '>=', new Date(since))
+      .where('launchpads.access', '<>', 'off')
+      .where('coins.early_rise', 'is distinct from', 'jumped')
+      .orderBy('prices.mint')
+      .orderBy('prices.at', 'desc')
+    const rows = await this.#database
+      .selectFrom(latest.as('latest'))
+      .selectAll()
+      .where('mcap_usd', '>=', String(MIN_MCAP_USD))
+      .orderBy('mcap_usd', 'desc')
+      .execute()
+    const ownPlace = new Map<string, number>()
+    return rows
+      .map(({ mint, launchpad_id }) => {
+        const place = ownPlace.get(launchpad_id!) ?? 0
+        ownPlace.set(launchpad_id!, place + 1)
+        return { mint, place }
+      })
+      .toSorted((left, right) => left.place - right.place)
+      .map(({ mint }) => mint)
   }
   /** Only kept in the database, which checks every buy against the switch at that moment. */
   saveSwitch(change: Records['switch']) {

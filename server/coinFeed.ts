@@ -5,6 +5,8 @@ import { asRecord, fetchJson, num, str } from './engine/http.ts'
 import { priceGuard } from './engine/priceGuard.ts'
 import { fetchUniverse, isWatchingPrices } from './engine/universe.ts'
 
+/** As many as fit in one question. */
+const MOST_MET = 90
 const ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/
 export const isAddress = (text: string) => ADDRESS.test(text)
 const chunks = <Item>(xs: Item[], size: number) =>
@@ -35,10 +37,24 @@ const market = {
   pricedAt: 0,
 }
 
+/** Coins the app has met that are still worth following, though no list names them now. */
+const met = { mints: (): string[] => [] }
+export function alsoFollow(mints: () => string[]) {
+  met.mints = mints
+}
+/** One question gives the newest figures of 90 coins. Without them the lists are still good. */
+async function withMet(listed: Candidate[]): Promise<Candidate[]> {
+  const known = new Set(listed.map(({ mint }) => mint))
+  const others = met.mints().filter((mint) => !known.has(mint))
+  if (!listed.length || !others.length) return listed
+  return [...listed, ...(await fetchCoins(others.slice(0, MOST_MET)).catch(() => []))]
+}
+
 /** Every list merged. Scans and the screen share one copy, so each list is loaded only once. */
 export function latestCoins(maxAgeMs: number): Promise<Candidate[]> {
   if (market.coins.length && Date.now() - market.at < maxAgeMs) return Promise.resolve(market.coins)
   market.loading ??= fetchUniverse()
+    .then(withMet)
     .then((coins) => {
       if (coins.length) Object.assign(market, { coins, at: Date.now() })
       return coins

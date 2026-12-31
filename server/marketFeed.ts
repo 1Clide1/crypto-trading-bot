@@ -3,8 +3,25 @@ import type { Candidate, FeedCoin, MarketFeed, RankedCoin } from '../shared/type
 
 const REFRESH_MS = 8_000
 const SHOWN = 40
+/** The best coins of every launchpad always have a place, however many another one makes. */
+const SURE_PLACES = 5
 /** Under $1M, below the others. */
 const SMALL_SHOWN = 15
+
+/** Best first, with room for every launchpad. */
+export function fairShare(ranked: RankedCoin[], places = SHOWN): RankedCoin[] {
+  const taken = new Map<string | null, number>()
+  const isSure = ranked.map(({ coin: { launchpadId } }) => {
+    const place = taken.get(launchpadId) ?? 0
+    taken.set(launchpadId, place + 1)
+    return place < SURE_PLACES
+  })
+  const [sure, others] = [true, false].map((wanted) =>
+    ranked.filter((_entry, index) => isSure[index] === wanted),
+  ) as [RankedCoin[], RankedCoin[]]
+  const chosen = new Set([...sure, ...others].slice(0, places))
+  return ranked.filter((entry) => chosen.has(entry))
+}
 
 interface FeedDeps {
   coins: () => Promise<Candidate[]>
@@ -54,7 +71,7 @@ export class LiveMarketFeed {
     try {
       const all = this.#deps.rank(await this.#deps.coins())
       const listed = [
-        ...all.filter(({ status }) => status !== 'small').slice(0, SHOWN),
+        ...fairShare(all.filter(({ status }) => status !== 'small')),
         ...all.filter(({ status }) => status === 'small').slice(0, SMALL_SHOWN),
       ]
       // Coins that may no longer be shown leave at once, with or without new prices.
