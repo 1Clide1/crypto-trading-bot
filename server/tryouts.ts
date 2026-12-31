@@ -232,6 +232,10 @@ export class Tryouts {
     })
   }
 
+  /** Every coin that was followed, for a projection. */
+  get all(): Tryout[] {
+    return this.#all
+  }
   clear() {
     this.#all = []
   }

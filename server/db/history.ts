@@ -59,6 +59,15 @@ export interface History {
   live: unknown
 }
 
+/** What is kept of a trade without a column of its own. It was checked before it was saved. */
+const storyOf = (story: unknown) =>
+  (story ?? {}) as Partial<
+    Pick<
+      Position,
+      'icon' | 'pairAddress' | 'silentMs' | 'doubtsLiquidity' | 'launchpadId' | 'projection'
+    >
+  >
+
 export async function readHistory(db: Database, callsSince: number): Promise<History> {
   // The one in use, and those that ran empty since the user last started again.
   const used = db
@@ -309,15 +318,14 @@ export async function readHistory(db: Database, callsSince: number): Promise<His
               ...(row.is_practice ? { isPractice: true } : {}),
               ...known('fitPct', maybe(row.fit_pct)),
               ...known('pool', row.pool),
+              ...known('projection', storyOf(row.story).projection ?? null),
             },
           ]
         : [],
     ),
     positions: trades.flatMap((row) => {
       if (row.status !== 'open') return []
-      const story = (row.story ?? {}) as Partial<
-        Pick<Position, 'icon' | 'pairAddress' | 'silentMs' | 'doubtsLiquidity' | 'launchpadId'>
-      >
+      const story = storyOf(row.story)
       return [
         {
           id: row.id,
@@ -350,6 +358,7 @@ export async function readHistory(db: Database, callsSince: number): Promise<His
           ...(row.is_practice ? { isPractice: true } : {}),
           ...known('fitPct', maybe(row.fit_pct)),
           ...known('pool', row.pool),
+          ...known('projection', story.projection ?? null),
         },
       ]
     }),

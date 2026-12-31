@@ -1,3 +1,4 @@
+import { RULES } from '../../shared/playbook.ts'
 import { LineSeries, createChart, createSeriesMarkers } from 'lightweight-charts'
 import type { UTCTimestamp } from 'lightweight-charts'
 import { useEffect, useRef, useState } from 'react'
@@ -672,6 +673,37 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
           ]}
           rows={report.projections.map(projectionRow)}
         />
+      </Section>
+      <Section
+        title="Did trades bring what was expected?"
+        note="Before each buy the app writes down what similar coins made. Eight in ten trades should end between its low and its high."
+      >
+        {report.forecasts.withinPct === null ? (
+          <p className="text-soft">
+            {report.forecasts.trades} of {RULES.enoughCoins} finished trades with an expectation so
+            far.
+          </p>
+        ) : (
+          <Table
+            head={[
+              'Finished trades',
+              'Ended within the range',
+              'Expected on average',
+              'Really made',
+            ]}
+            rows={[
+              {
+                key: 'all',
+                cells: [
+                  String(report.forecasts.trades),
+                  `${report.forecasts.withinPct.toFixed(0)}%`,
+                  pct(report.forecasts.expectedPct),
+                  pct(report.forecasts.realPct),
+                ],
+              },
+            ]}
+          />
+        )}
       </Section>
       {report.equity.length > 1 && (
         <Section title="Paper balance over time">

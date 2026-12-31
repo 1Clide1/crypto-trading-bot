@@ -58,6 +58,7 @@ import { priorityOf, rankCoins } from './engine/priority.ts'
 import { STALE_MS, withoutPrice } from './engine/paper.ts'
 import { priceGuard } from './engine/priceGuard.ts'
 import { projectBalance } from './projection.ts'
+import { projectTrade, projectedTooLow } from './tradeProjection.ts'
 import type { Background, Judges } from './agents/judges.ts'
 import type { Terminal } from './terminal.ts'
 import type { LiveBroker } from './live/broker.ts'
@@ -122,7 +123,8 @@ export interface DeskDeps {
   tryouts?: Pick<
     Tryouts,
     'note' | 'mints' | 'onPrices' | 'record' | 'origins' | 'targets' | 'clear'
-  >
+  > &
+    Partial<Pick<Tryouts, 'all'>>
   /** Repeats trades with real money when the user has turned that on. */
   live?: Pick<LiveBroker, 'paperBought' | 'paperSold'> & Partial<Pick<LiveBroker, 'hasCopy'>>
   /** Whether a strategy passed its tests. Until then it trades at half size. */
@@ -139,11 +141,6 @@ export interface DeskDeps {
   onChange?: () => void
 }
 
-/**
- * Runs the paper-trading loop on two independent clocks:
- *  - scan: find coins, ask the judges, open paper positions
- *  - price: watch open positions and close them. Never waits for a model.
- */
 /** The page shows what a model read only for the newest decision. The others would weigh a lot. */
 const withoutOldBriefing = (decision: Decision, index: number): Decision =>
   index === 0
@@ -157,6 +154,11 @@ const withoutOldBriefing = (decision: Decision, index: number): Decision =>
         }),
       }
 
+/**
+ * Runs the paper-trading loop on two independent clocks:
+ *  - scan: find coins, ask the judges, open paper positions
+ *  - price: watch open positions and close them. Never waits for a model.
+ */
 export class Desk {
   settings: Settings
   running = false
@@ -1198,6 +1200,15 @@ export class Desk {
       return `${this.#infoOf(strategy).name} trades the pool, and it does not want this coin.`
     const isLowerBar = isPractice && this.settings.practiceBuys
     const minConfidence = isLowerBar ? RULES.practiceConfidence : this.settings.minConfidence
+    const info = this.#infoOf(strategy)
+    const followed = this.#deps.tryouts?.all ?? []
+    const tooLow = projectedTooLow(
+      projectTrade(info, coin, followed),
+      info,
+      followed,
+      this.#deps.isProven?.(strategy) ?? false,
+    )
+    if (tooLow) return tooLow
     const verdict = this.#sizeFor(coin, decision.confidence!, !isPractice, minConfidence)
     if (!verdict.ok) {
       this.say('risk', 'warn', `${coin.symbol}: ${verdict.detail}`, coin.mint)
@@ -1278,6 +1289,7 @@ export class Desk {
       id: randomUUID(),
     })
     const roundTripPct = this.#quoted.get(coin.mint)
+    const projection = projectTrade(this.#infoOf(strategy), coin, this.#deps.tryouts?.all ?? [])
     const position: Position = {
       ...opened,
       pool: this.pool.number,
@@ -1287,6 +1299,7 @@ export class Desk {
       ...(isPractice ? { isPractice } : {}),
       ...(fitPct < 100 ? { fitPct } : {}),
       ...(roundTripPct === undefined ? {} : { roundTripPct }),
+      ...(projection ? { projection } : {}),
     }
     this.#saveTogether(() => {
       this.#deps.store.savePosition(position)
@@ -1344,6 +1357,7 @@ export class Desk {
       ...(position.isPractice ? { isPractice: true } : {}),
       ...(position.fitPct === undefined ? {} : { fitPct: position.fitPct }),
       ...(position.pool === undefined ? {} : { pool: position.pool }),
+      ...(position.projection ? { projection: position.projection } : {}),
     }
     // One step: money that came in while its coin is still held would be counted twice.
     const save = () => {

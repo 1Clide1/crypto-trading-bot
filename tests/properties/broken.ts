@@ -291,6 +291,20 @@ export const BROKEN: Broken[] = [
     'tests/briefing',
   ),
   broken(
+    'Too few similar coins say nothing',
+    'server/tradeProjection.ts',
+    `coins.length >= RULES.enoughCoins)`,
+    `coins.length >= 1)`,
+    'tests/tradeProjection',
+  ),
+  broken(
+    'A proven strategy leaves coins whose kind made too little',
+    'server/desk.ts',
+    `if (tooLow) return tooLow`,
+    ``,
+    'tests/learning',
+  ),
+  broken(
     'No buy with more slippage than allowed',
     'server/desk.ts',
     `return slippagePct > maxSlippagePct`,

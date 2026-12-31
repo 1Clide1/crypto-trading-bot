@@ -13,7 +13,7 @@ import { Store } from '../server/store.ts'
 import { Terminal } from '../server/terminal.ts'
 import { Tryouts } from '../server/tryouts.ts'
 import { DEFAULT_SETTINGS } from '../shared/types.ts'
-import type { Candidate, JudgeAnswer, ProviderId, RankedCoin } from '../shared/types.ts'
+import type { Candidate, JudgeAnswer, ProviderId, RankedCoin, Tryout } from '../shared/types.ts'
 import { candidate, win } from './engine/helpers.ts'
 
 const NOON = new Date(2026, 11, 30, 12).getTime()
@@ -235,6 +235,7 @@ function trader(
   costPct = 1,
   scalpPct = 0,
   isProven = true,
+  all: Tryout[] = [],
 ) {
   const market = { now: NOON, price: 1 }
   const store = new Store(':memory:')
@@ -283,6 +284,7 @@ function trader(
       clear: vi.fn(),
       mints: [],
       targets: [],
+      all,
       origins: { launchpads: [], bundles: [], listings: [], newListings: [] },
       record: [
         {
@@ -380,6 +382,45 @@ describe('a strategy that is not proven yet', () => {
     cheaper.market.price = 0.98
     expect(await scan(cheaper)).toHaveLength(1)
     expect(cheaper.live.paperBought.mock.calls[0]![1]).toBe(1)
+  })
+  it('writes down what similar coins made, and leaves the coin when that was too little', async () => {
+    const past = (resultPct: number): Tryout => ({
+      ...{ id: 'x', strategy: 'scalp', mint: 'P', at: 0, priceUsd: 1, status: 'done' },
+      ...{ position: null, resultPct, upFirst: 'no', launchpad: null, bundledPct: null },
+    })
+    const good = trader(
+      0.7,
+      {},
+      {},
+      1,
+      0,
+      true,
+      Array.from({ length: 20 }, () => past(2)),
+    )
+    expect(await scan(good)).toMatchObject([{ projection: { basedOn: 20, middlePct: 2 } }])
+    good.desk.closeAll('manual', '')
+    expect(good.store.trades()[0]!.projection).toMatchObject({ basedOn: 20 })
+    const poor = trader(
+      0.7,
+      {},
+      {},
+      1,
+      0,
+      true,
+      Array.from({ length: 20 }, () => past(0.5)),
+    )
+    expect(await scan(poor)).toEqual([])
+    expect(poor.store.decisions()[0]!.reason).toMatch(/at least 1%/)
+    const few = trader(
+      0.7,
+      {},
+      {},
+      1,
+      0,
+      true,
+      Array.from({ length: 19 }, () => past(-50)),
+    )
+    expect((await scan(few))[0]).not.toHaveProperty('projection')
   })
   it('leaves a coin alone that is too expensive to trade', async () => {
     const world = trader(0.7, {}, {}, 5)

@@ -31,6 +31,27 @@ const worthOf = ({ tokensRemaining, lastPrice, realizedUsd }: Position) =>
 export const resultOf = (positions: Position[]): number =>
   positions.reduce((total, position) => total + worthOf(position) - position.costUsd, 0)
 
+/** What similar coins made, as it was known when this one was bought. */
+function Expected({ projection }: Pick<Position, 'projection'>) {
+  if (!projection)
+    return (
+      <p className="mt-2 text-[13px] text-soft">
+        Expected: not known, too few similar coins were followed when it was bought.
+      </p>
+    )
+  const { targetPct, targetFirstPct, lowPct, middlePct, highPct, basedOn, alike } = projection
+  return (
+    <p className="mt-2 text-[13px] text-soft">
+      Expected:{' '}
+      <span className="text-ink">
+        {targetFirstPct !== null && `${Math.round(targetFirstPct)}% reached +${targetPct}% first. `}
+        {pct(middlePct)} on average, mostly from {pct(lowPct)} to {pct(highPct)}
+      </span>
+      , from {basedOn} coins {alike}, after costs.
+    </p>
+  )
+}
+
 /** The rules of the strategy in one line each, in the order they come. */
 function Plan({ info, stopPct }: { info: StrategyInfo; stopPct: number }) {
   const { takeProfits, trail, maxHoldMinutes } = info.exit
@@ -148,6 +169,7 @@ function Held({ position, desk }: { position: Position; desk: DeskSnapshot }) {
           </div>
         ))}
       </dl>
+      <Expected {...(position.projection ? { projection: position.projection } : {})} />
       {info && position.strategy !== desk.pool.strategy && <Plan info={info} stopPct={stop} />}
       <Button
         className="mt-2"

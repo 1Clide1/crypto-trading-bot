@@ -25,6 +25,8 @@ export const RULES = {
   secondOpinionSeconds: 11,
   /** Below this many measured coins, a difference is mostly luck. */
   enoughCoins: 20,
+  /** A proven strategy buys only when similar coins made at least this on average, after costs. */
+  provenResultPct: 1,
   /** From this much of what the rules ask, a coin may be bought on paper, to learn from. */
   closeEnoughPct: 85,
 } as const
@@ -108,6 +110,7 @@ export function playbook(settings: Settings): { title: string; rules: string[] }
               `Until a strategy has passed its tests, ${share(RULES.practiceConfidence)} is enough, so there are results to learn from. It then trades at ${share(RULES.unprovenSize)} of the normal size, and real money never copies it.`,
             ]
           : []),
+        `Never when similar coins clearly did worse than the strategy usually does. A proven strategy buys only when they made at least ${RULES.provenResultPct}% on average after costs. With fewer than ${RULES.enoughCoins} similar coins this is not known, and does not count.`,
         `Never with more than ${settings.maxSlippagePct}% slippage: that is how much more a buy may pay than the price it was decided on. Taking a profit is held to it on the first try. A stop has more room, because it has to go through.`,
         `Never when buying and selling the coin costs more than ${RULES.maxCostPct}% together, by live quotes.`,
         `At most ${settings.maxCoinPct}% of the pool in one coin, at least ${usd(RULES.smallestTradeUsd)} per trade, ${settings.maxOpenCoins} open trades at once, and each coin only once, ever.`,

@@ -21,6 +21,10 @@ const config = databaseConfig()
 
 const account = (over: Partial<Pool> = {}): Pool =>
   pool({ cashUsd: 90.5, equityUsd: 100.25, peakUsd: 101, ...over })
+const expected = {
+  ...{ targetPct: 8, targetFirstPct: 40, lowPct: -7, middlePct: -1.2, highPct: 14.5 },
+  ...{ basedOn: 33, alike: 'from pump.fun' },
+}
 const position = (over: Partial<Position> = {}): Position => ({
   id: 'p1',
   strategy: 'scalp',
@@ -46,6 +50,7 @@ const position = (over: Partial<Position> = {}): Position => ({
   decisionId: 'd1',
   launchpadId: 'pump-fun',
   pool: 1,
+  projection: expected,
   ...over,
 })
 const trade = (over: Partial<Trade> = {}): Trade => ({
@@ -205,6 +210,23 @@ describe.skipIf(!config)('the database', () => {
     expect(elsewhere.picks()).toEqual([pick])
     expect(elsewhere.tryouts()).toEqual(store.tryouts())
     expect(elsewhere.equity()[0]!.equityUsd).toBe(99.123456789)
+  })
+
+  it('keeps what a trade was expected to bring, and writes what it brought next to it', async () => {
+    const store = await newStore()
+    store.savePool(account())
+    store.saveDecision(decision())
+    store.savePosition(position())
+    store.dropPosition('p1')
+    store.addTrade(trade({ projection: expected }))
+    await store.settle()
+    const rows = await world.db.selectFrom('projections').selectAll().execute()
+    expect(rows).toMatchObject([{ id: 'p1', kind: 'trade', decision_id: 'd1', based_on: 33 }])
+    expect([rows[0]!.target_first, rows[0]!.middle, rows[0]!.actual].map(Number)).toEqual([
+      ...[0.4, -1.2, 6],
+    ])
+    expect((await newStore()).trades()).toMatchObject([{ projection: expected, pnlPct: 6 }])
+    expect(store.health.issues).toBe(0)
   })
 
   it('closes a trade once, and a late copy cannot reopen it', async () => {

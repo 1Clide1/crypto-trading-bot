@@ -1,4 +1,5 @@
 import { ENOUGH_TRADES, WIN_RATE } from '../../shared/profit.ts'
+import { RULES } from '../../shared/playbook.ts'
 import { isByTheRules } from '../../shared/types.ts'
 import type {
   AnalyticsReport,
@@ -7,6 +8,7 @@ import type {
   Decision,
   EquityPoint,
   ExitReason,
+  ForecastCheck,
   JudgeStats,
   PoolSummary,
   ProviderId,
@@ -357,6 +359,24 @@ export function notProven({ ready, strategy, checks }: Readiness, wanted: Strate
   return `Locked until paper trading is proven profitable: ${passed} of ${checks.length} checks passed.`
 }
 
+export function checkForecasts(trades: Trade[]): ForecastCheck {
+  const known = trades.flatMap(({ pnlPct, projection }) =>
+    projection ? [{ pnlPct, ...projection }] : [],
+  )
+  if (known.length < RULES.enoughCoins)
+    return { trades: known.length, withinPct: null, expectedPct: null, realPct: null }
+  const average = (values: number[]) =>
+    values.reduce((total, value) => total + value, 0) / values.length
+  return {
+    trades: known.length,
+    withinPct: average(
+      known.map(({ pnlPct, lowPct, highPct }) => (pnlPct >= lowPct && pnlPct <= highPct ? 100 : 0)),
+    ),
+    expectedPct: average(known.map(({ middlePct }) => middlePct)),
+    realPct: average(known.map(({ pnlPct }) => pnlPct)),
+  }
+}
+
 export function analytics(left: {
   trades: Trade[]
   decisions: Decision[]
@@ -390,5 +410,6 @@ export function analytics(left: {
     equity: left.equity,
     readiness: readinessFor(testedStats, tested, judges, left.pools ?? []),
     capBands: capBandsFromTrades(left.trades.filter(isByTheRules)),
+    forecasts: checkForecasts(left.trades.filter(isByTheRules)),
   }
 }

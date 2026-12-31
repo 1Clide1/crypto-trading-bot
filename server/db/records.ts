@@ -121,6 +121,16 @@ const access = z.enum(['off', 'test', 'full'])
 const provider = z.enum(['claude', 'grok', 'local'])
 const pickedBy = z.enum(['rule', 'agents', 'both', 'user'])
 
+const projection = z.strictObject({
+  targetPct: change,
+  targetFirstPct: percent.nullable(),
+  lowPct: change,
+  middlePct: change,
+  highPct: change,
+  basedOn: z.number().int().positive(),
+  alike: text.min(1),
+})
+
 const position = z.strictObject({
   id: text.min(1),
   strategy,
@@ -149,6 +159,7 @@ const position = z.strictObject({
   launchpadId: text.optional(),
   isPractice: z.boolean().optional(),
   fitPct: percent.optional(),
+  projection: projection.optional(),
   pool: z.number().int().positive().optional(),
   silentMs: amount.optional(),
   doubtsLiquidity: z.literal(true).optional(),
@@ -289,6 +300,7 @@ export const SCHEMAS: { [Name in Kind]: z.ZodType<Records[Name]> } = {
       isPractice: z.boolean().optional(),
       fitPct: percent.optional(),
       pool: z.number().int().positive().optional(),
+      projection: projection.optional(),
     })
     .refine(({ openedAt, closedAt }) => closedAt >= openedAt, {
       error: 'It closed before it opened.',
@@ -751,6 +763,7 @@ export const WRITERS: { [Name in Kind]: (trx: Write, record: Records[Name]) => P
         silentMs: record.silentMs,
         doubtsLiquidity: record.doubtsLiquidity,
         launchpadId: record.launchpadId,
+        projection: record.projection,
       }),
     }
     await trx
@@ -783,6 +796,28 @@ export const WRITERS: { [Name in Kind]: (trx: Write, record: Records[Name]) => P
         conflict.column('id').doUpdateSet(row).where('trades.status', '=', 'open'),
       )
       .execute()
+    const { projection: projected } = record
+    if (projected)
+      await trx
+        .insertInto('projections')
+        .values({
+          id: record.id,
+          at: on(record.openedAt),
+          kind: 'trade',
+          decision_id: (await isKnown(trx, record.decisionId)) ? record.decisionId : null,
+          pool_id: await poolOf(trx, record.pool),
+          strategy_version_id: versionOf(record.strategy),
+          days: null,
+          target_first: projected.targetFirstPct === null ? null : projected.targetFirstPct / 100,
+          low: projected.lowPct,
+          middle: projected.middlePct,
+          high: projected.highPct,
+          based_on: projected.basedOn,
+          actual: null,
+          resolved_at: null,
+        })
+        .onConflict((conflict) => conflict.column('id').doNothing())
+        .execute()
   },
   trade: async (trx, record) => {
     await knowCoin(trx, record.mint, record.symbol)
@@ -834,6 +869,13 @@ export const WRITERS: { [Name in Kind]: (trx: Write, record: Records[Name]) => P
           .doUpdateSet({ ...row, tokens_left: 0, realized_usd: record.proceedsUsd })
           .where('trades.status', '=', 'open'),
       )
+      .execute()
+    // What really came of it, next to what was expected.
+    await trx
+      .updateTable('projections')
+      .set({ actual: record.pnlPct, resolved_at: on(record.closedAt) })
+      .where('id', '=', record.id)
+      .where('kind', '=', 'trade')
       .execute()
   },
   equity: async (trx, record) => {

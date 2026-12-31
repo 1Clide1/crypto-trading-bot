@@ -128,6 +128,19 @@ export interface StrategyInfo {
   exit: ExitPlan
 }
 
+/** What a trade may bring, after costs, from similar coins that were followed. */
+export interface TradeProjection {
+  /** The first target, and how many reached it before the stop or the time limit. */
+  targetPct: number
+  targetFirstPct: number | null
+  /** Eight in ten results lie between low and high. The middle is the average. */
+  lowPct: number
+  middlePct: number
+  highPct: number
+  /** How many coins, and what they have in common with this one. */
+  basedOn: number
+  alike: string
+}
 export interface Position {
   /** What buying and selling this coin really costs, from live quotes. */
   roundTripPct?: number
@@ -172,6 +185,8 @@ export interface Position {
   fitPct?: number
   /** The number of the pool that paid for it. */
   pool?: number
+  /** What similar coins had made when it was bought. Missing: there were too few. */
+  projection?: TradeProjection
 }
 /** Results grouped by the coin's market cap when it was bought. */
 export interface CapBand {
@@ -242,6 +257,7 @@ export interface Trade {
   fitPct?: number
   /** The number of the pool that paid for it. */
   pool?: number
+  projection?: TradeProjection
 }
 
 export interface PriceTick {
@@ -585,6 +601,15 @@ export interface AnalyticsReport {
   equity: EquityPoint[]
   readiness: Readiness
   capBands: CapBand[]
+  forecasts: ForecastCheck
+}
+/** What trades were expected to bring, next to what they brought. null: too few to tell. */
+export interface ForecastCheck {
+  trades: number
+  /** Good when it is near 80, because eight in ten results should lie between low and high. */
+  withinPct: number | null
+  expectedPct: number | null
+  realPct: number | null
 }
 
 /** Where the balance could go if results stay as they are. Empty until there are enough trades. */
