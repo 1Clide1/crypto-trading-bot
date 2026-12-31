@@ -4,7 +4,14 @@ The user's message of 30 December 2026, as sent. What they changed afterwards co
 
 ## Changed since
 
-- **The pool starts at $100, not $300.** It carries through every strategy switch, to see whether it can build up from there.
+- **One pool of $100, one strategy at a time, refilled when it is empty.** This replaces the $300, "never refill or reset it", and "only I can start a new one".
+  - The pool is the only paper money in the app. It carries through every strategy switch.
+  - The screen shows one strategy: the active one. When the app switches, the name changes in place with a short, smooth transition that says from what, to what and why. It respects the reduced-motion setting.
+  - Empty means under $20 with nothing open, because 25% of it is then less than the smallest trade of $5. The app then explains what went wrong and starts the next pool at $100 by itself. A refill never happens while a trade is open.
+  - Each pool keeps its number, its trades, its strategies and its dates. The screen and the report show how many times the money ran out, and which strategies lost it.
+  - A refill is never profit. The total result is the value now minus all the money ever put in ($100 for each pool), and every projection and every readiness check uses that total. The pool only "grew" when it did so without a refill.
+  - The real wallet is never refilled.
+  - It is built right after step 2, before steps 3 and 4, so all data collected from then on is about one pool.
 - The learning loop may use Claude until 95% of the weekly limit.
 - PostgreSQL 18.7, installed on this PC with the official installer.
 - The false Max trade (+$22,892.94, from one wrong price) is void. The original stays in the backup.
@@ -31,6 +38,7 @@ The user's message of 30 December 2026, as sent. What they changed afterwards co
   - Never reach it by loosening a stop, holding losing trades longer or taking tiny profits. The loop is judged on profit after costs, not on the win rate.
   - Show the win rate, how many trades it rests on and how sure it is. "Not there yet" is an honest answer, however long it lasts.
 - **Testing hours: 8 hours a day.** The app runs with the agents for up to 8 hours a day, so it fits the weekly usage of one model. Uptime is measured against those hours, not the whole day. Coin prices may be recorded outside them, because that uses no model. Day trades are closed before the hours end; swing and hold trades stay open and catch up from candles.
+- **An algorithmic feed that a small model can read.** Code ranks the feed; no model is needed for that. Each row holds all the facts needed to choose (launchpad, market cap and its change, price changes, buying and selling, liquidity, holders, linked wallets, listings, tracked wallets, real cost, and how similar coins did). One question over the top rows picks the best coin or none, instead of one question per coin. Compare a small model with Sonnet on saved cases, use the cheapest one that chooses well, and show the usage per decision.
 - **The worst stay out.** Strategies with the worst profitability rating are not in the active rotation. They keep running in the background and can return with better results.
 - A separate code reviewer thread writes property tests and reports problems.
 
