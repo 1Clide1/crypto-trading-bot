@@ -326,7 +326,8 @@ setInterval(() => {
   void desk.pilotTurn()
   void terminal.refreshCoin()
   live.reconcile()
-  if (clients.size || desk.running) void charts.work().catch(() => {})
+  // Only for someone who may open one. The agents read a coin's figures, not its chart.
+  if (clients.size) void charts.work().catch(() => {})
   void bundlers.work().catch(() => {})
   void listings.work().catch(() => {})
   void origins.work().catch(() => {})

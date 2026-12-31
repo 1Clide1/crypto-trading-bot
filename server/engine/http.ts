@@ -2,24 +2,26 @@
 
 export const DEFAULT_TIMEOUT_MS = 8_000
 
-/** high: someone waits for it. low: only when nothing else is waiting. */
+/** high: someone waits for it. low: when nothing else is waiting, and at least every third turn. */
 type Priority = 'high' | 'normal' | 'low'
 /** What a source allows from the whole app together, with a little room for urgent questions. */
 const HOST_SPACING_MS: Record<string, number> = { 'api.geckoterminal.com': 7_000 }
+const MOST_PASSED_OVER = 2
 const LONGEST_BACK_OFF_MS = 60_000
 
 type Job = {
-  priority: Priority
+  priority: Exclude<Priority, 'high'>
   run: () => Promise<unknown>
   resolve: (value: unknown) => void
   reject: (reason: unknown) => void
 }
 
 type HostState = {
-  high: Job[]
   normal: Job[]
   low: Job[]
   refusals: number
+  /** How many turns quiet work has waited for others. */
+  passedOver: number
   pumping: boolean
   nextAt: number
 }
@@ -30,7 +32,7 @@ function hostState(host: string): HostState {
   const existing = hosts.get(host)
   if (existing) return existing
   const created: HostState = {
-    ...{ high: [], normal: [], low: [], refusals: 0, pumping: false, nextAt: 0 },
+    ...{ normal: [], low: [], refusals: 0, passedOver: 0, pumping: false, nextAt: 0 },
   }
   hosts.set(host, created)
   return created
@@ -90,6 +92,8 @@ async function execute(url: string, opts: FetchJsonOpts, state: HostState): Prom
 
   const response = await attempt()
   if (response.status === 429) {
+    // An urgent question did not wait its turn, so its refusal says little about the others.
+    if (opts.priority === 'high') throw new Error(`HTTP 429 from ${host}`)
     // Some sources say "at once" and then refuse again, so each refusal in a row waits longer.
     const backOffMs = Math.min(
       LONGEST_BACK_OFF_MS,
@@ -112,7 +116,9 @@ async function pump(host: string): Promise<void> {
   if (state.pumping) return
   state.pumping = true
   const next = async (): Promise<void> => {
-    const job = state.high.shift() ?? state.normal.shift() ?? state.low.shift()
+    const isQuietTurn = state.passedOver >= MOST_PASSED_OVER && state.low.length > 0
+    const job = isQuietTurn ? state.low.shift() : (state.normal.shift() ?? state.low.shift())
+    state.passedOver = job?.priority === 'low' || !state.low.length ? 0 : state.passedOver + 1
     if (!job) {
       state.pumping = false
       return
@@ -130,16 +136,16 @@ async function pump(host: string): Promise<void> {
 export function fetchJson(url: string, opts: FetchJsonOpts = {}): Promise<unknown> {
   const host = new URL(url).host
   const state = hostState(host)
-  if (opts.priority === 'high') return execute(url, opts, state)
+  const { priority = 'normal' } = opts
+  if (priority === 'high') return execute(url, opts, state)
   return new Promise((resolve, reject) => {
     const job: Job = {
-      priority: opts.priority ?? 'normal',
+      priority,
       run: () => execute(url, opts, state),
       resolve,
       reject,
     }
-    if (job.priority === 'high') state.high.push(job)
-    else state[job.priority].push(job)
+    state[priority].push(job)
     void pump(host)
   })
 }

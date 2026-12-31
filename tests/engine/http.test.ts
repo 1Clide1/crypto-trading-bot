@@ -97,6 +97,23 @@ describe('http priority', () => {
       expect(asked.map(({ path }) => path)).toEqual(['first', 'chart', 'check', 'history'])
       expect(asked[3]!.at - asked[2]!.at).toBeGreaterThanOrEqual(7)
     })
+    it('gives quiet work every third turn when others never stop asking', async () => {
+      const { asked, ask } = setup(() => 200)
+      for (const index of Array(9).keys()) ask(`check${index}`, 'normal')
+      ask('history1', 'low')
+      ask('history2', 'low')
+      await vi.advanceTimersByTimeAsync(60_000)
+      const places = asked.flatMap(({ path }, index) => (path.startsWith('history') ? index : []))
+      // The very first question left before any quiet work was waiting.
+      expect(places).toEqual([3, 6])
+    })
+    it('does not slow the others down when an urgent question is refused', async () => {
+      const { asked, ask } = setup((count) => (count <= 3 ? 429 : 200))
+      for (const path of ['one', 'two', 'three']) ask(path, 'high')
+      ask('check', 'normal')
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(asked.map(({ path }) => path)).toContain('check')
+    })
     it('waits longer after every refusal, and normally again after an answer', async () => {
       const { asked, ask } = setup((count) => (count <= 4 ? 429 : 200))
       for (const path of ['1', '2', '3', '4', '5', '6']) ask(path, 'normal')
