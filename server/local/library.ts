@@ -5,6 +5,8 @@ export interface LocalFile {
   /** The name of the file without its ending, the same in every program that uses it. */
   id: string
   path: string
+  /** All its parts, with the first one first. */
+  files: string[]
   bytes: number
   /** It holds a part that guesses the next words, which makes it quicker. */
   isGuessingAhead: boolean
@@ -48,7 +50,7 @@ async function guessesAhead(file: string): Promise<boolean> {
   }
 }
 
-/** Every model for text in these folders, smallest first. Nothing in them is ever changed. */
+/** Every model for text in these folders, smallest first. This only reads. */
 export async function findLocalModels(folders: string[]): Promise<LocalFile[]> {
   const files = [...new Set((await Promise.all(folders.map((folder) => filesIn(folder)))).flat())]
   const first = files.filter((file) => {
@@ -66,7 +68,10 @@ export async function findLocalModels(folders: string[]): Promise<LocalFile[]> {
       const sizes = await Promise.all(parts.map((part) => stat(part).then(({ size }) => size)))
       const bytes = sizes.reduce((total, size) => total + size, 0)
       const isGuessingAhead = await guessesAhead(file)
-      return { id: path.basename(start, '.gguf'), path: file, bytes, isGuessingAhead }
+      return {
+        ...{ id: path.basename(start, '.gguf'), path: file, files: parts.toSorted() },
+        ...{ bytes, isGuessingAhead },
+      }
     }),
   )
   const known = new Map(models.flatMap((model) => (model ? [[model.id, model] as const] : [])))

@@ -6,7 +6,7 @@ import ts from 'typescript-eslint'
 import { noHiddenAny } from './tools/noHiddenAny.ts'
 
 export default defineConfig(
-  globalIgnores(['dist/', 'data/', 'node_modules/', 'coverage/']),
+  globalIgnores(['dist/', 'data/', 'local models/', 'node_modules/', 'coverage/']),
   js.configs.recommended,
   ts.configs.strictTypeChecked,
   {

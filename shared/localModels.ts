@@ -27,6 +27,10 @@ export interface LocalModel {
   seats: number
   verdict: LocalVerdict
   why: string
+  /** The drive it is on, such as D:. */
+  drive: string
+  /** In the folder of this app. Otherwise other programs may use it as well. */
+  isOwn: boolean
 }
 /** What running the loaded model takes from this computer. null: not known yet. */
 export interface LocalCost {

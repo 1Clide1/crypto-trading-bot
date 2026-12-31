@@ -40,6 +40,58 @@ function Progress({ download }: { download: ModelDownload }) {
   )
 }
 
+/** Moving and deleting. Both ask once more, because other programs may use the same file. */
+function Manage({ model: { id, bytes, isOwn } }: { model: LocalModel }) {
+  const { error, busy, run } = useAction()
+  const [doing, setDoing] = useState<'move' | 'delete' | null>(null)
+  const [folder, setFolder] = useState('')
+  const warning = isOwn
+    ? ''
+    : ' It is not in the folder of this app, so other programs lose it too.'
+  if (!doing)
+    return (
+      <span className="flex gap-1">
+        <Button onClick={() => setDoing('move')}>Move</Button>
+        <Button onClick={() => setDoing('delete')}>Delete</Button>
+      </span>
+    )
+  const act = () =>
+    void run(async () => {
+      await (doing === 'move' ? post('local/move', { id, folder }) : post('local/delete', { id }))
+      setDoing(null)
+    })
+  return (
+    <div className="w-full rounded-2xl bg-well p-3">
+      {doing === 'move' ? (
+        <label className="block">
+          Move it to this folder, for example on another drive.{warning}
+          <input
+            id={`move-${id}`}
+            value={folder}
+            placeholder="D:\\Local models"
+            onChange={(event) => setFolder(event.target.value)}
+            className="mt-1 block min-h-10 w-full max-w-xl rounded-xl bg-panel px-3"
+          />
+        </label>
+      ) : (
+        <p>
+          Delete {id}? It goes into the recycle bin, and frees {gb(bytes)} once you empty it.
+          {warning}
+        </p>
+      )}
+      <div className="mt-2 flex gap-2">
+        <Button look="main" disabled={busy || (doing === 'move' && !folder.trim())} onClick={act}>
+          {busy ? 'Working' : doing === 'move' ? 'Move it' : 'Delete it'}
+        </Button>
+        <Button disabled={busy} onClick={() => setDoing(null)}>
+          Keep it
+        </Button>
+      </div>
+      <Problem>{error}</Problem>
+    </div>
+  )
+}
+
 function Row({
   model,
   isChosen,
@@ -53,7 +105,7 @@ function Row({
   isBest: boolean
   onChoose: () => void
 }) {
-  const { id, bytes, fitsCard, seats, verdict, why } = model
+  const { id, bytes, fitsCard, seats, verdict, why, drive } = model
   const canChoose = fitsCard && verdict !== 'refused'
   return (
     <li className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line py-2">
@@ -73,7 +125,7 @@ function Row({
             <b className="rounded-full bg-mint px-2 text-[13px] text-on-fill">Recommended</b>
           )}
           <span className="block text-[13px] text-soft">
-            {gb(bytes)},{' '}
+            {gb(bytes)} on {drive},{' '}
             {fitsCard
               ? seats > 1
                 ? `up to ${seats} agents at once`
@@ -86,6 +138,7 @@ function Row({
         <b className={VERDICT[verdict].look}>{VERDICT[verdict].name}</b>
         <span className="block text-[13px] text-soft">{why}</span>
       </span>
+      <Manage model={model} />
     </li>
   )
 }
@@ -201,9 +254,9 @@ export function LocalModels({ desk }: { desk: DeskSnapshot }) {
                 : 'Ready. It works by itself and never asks for permission.'))}
         </p>
         <p className="mt-1 max-w-prose text-soft">
-          Costs nothing and uses none of your Claude or Grok limit. It runs the screen and the feed,
-          gives a second opinion, and does everything when no other model is on. A model that turns
-          out not to be good enough can no longer be chosen.
+          Uses none of your Claude or Grok limit. It runs the screen and the feed, gives a second
+          opinion, and does everything when no other model is on. A model that turns out not to be
+          good enough can no longer be chosen.
         </p>
       </div>
       {local.best && (
@@ -225,13 +278,27 @@ export function LocalModels({ desk }: { desk: DeskSnapshot }) {
       </ul>
       {!local.models.length && <p className="text-soft">No models were found yet.</p>}
       <Problem>{error}</Problem>
-      <Place
-        key={`folder ${settings.localFolders.join()}`}
-        label="Folder with models you already have"
-        hint="Only read. Nothing in it is changed or moved."
-        value={settings.localFolders[0] ?? ''}
-        onSave={(folder) => save({ localFolders: folder ? [folder] : [] })}
-      />
+      <p className="text-soft">
+        New models are saved in the folder <b>local models</b> of this app.
+      </p>
+      {[...settings.localFolders, ''].slice(0, 5).map((known) => (
+        <Place
+          key={`folder ${known}`}
+          label={known ? 'Folder with models' : 'Another folder with models you already have'}
+          hint="The app changes nothing in it unless you move or delete a model above. Empty it to stop looking there."
+          value={known}
+          onSave={(folder) =>
+            save({
+              localFolders: [
+                ...new Set([
+                  ...settings.localFolders.map((other) => (other === known ? folder : other)),
+                  folder,
+                ]),
+              ].filter(Boolean),
+            })
+          }
+        />
+      ))}
       <Place
         key={`engine ${settings.localEngine}`}
         label="Program that runs them"

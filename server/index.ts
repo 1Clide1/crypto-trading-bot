@@ -48,7 +48,7 @@ import { Tryouts } from './tryouts.ts'
 import { Terminal } from './terminal.ts'
 import { MOST_SAVED, SavedCoins } from './savedCoins.ts'
 import { RANGE_NAMES } from '../shared/chartRanges.ts'
-import { Locals } from './local/locals.ts'
+import { Locals, OWN_FOLDER } from './local/locals.ts'
 import { LiveMarketFeed } from './marketFeed.ts'
 import { LiveBroker } from './live/broker.ts'
 import { aboutCostPct } from './engine/fills.ts'
@@ -420,6 +420,7 @@ process.on('unhandledRejection', (cause) => {
 const num = (min: number, max: number) => z.number().min(min).max(max)
 const model = z.string().regex(/^[\w.-]{2,60}$/)
 const access = z.enum(['off', 'test', 'full'])
+const MOST_FOLDERS = 5
 const mintSchema = z
   .string()
   .regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/, 'That is not a Solana token address.')
@@ -471,7 +472,7 @@ const settingsSchema: z.ZodType<Settings> = z
           .max(400)
           .refine((folder) => existsSync(folder), 'That folder is not there.'),
       )
-      .max(5),
+      .max(MOST_FOLDERS),
     localModel: z.string().max(200).nullable(),
     savedCoins: z.array(savedCoin).max(MOST_SAVED),
     usageWarnPct: num(10, 97),
@@ -603,6 +604,26 @@ const actions: Record<string, (body: Body) => unknown> = {
     return locals.download(repo, file)
   },
   'local/cancel': () => locals.downloads.cancel(),
+  'local/delete': async (body) => {
+    const id = z.string().max(200).parse(body['id'])
+    await locals.remove(id)
+    if (desk.settings.localModel === id) desk.updateSettings({ ...desk.settings, localModel: null })
+    void signIns.refresh()
+  },
+  'local/move': async (body) => {
+    const { id, folder } = z
+      .object({ id: z.string().max(200), folder: z.string().trim().min(3).max(400) })
+      .parse(body)
+    const { localFolders } = desk.settings
+    const isKnown = [OWN_FOLDER, ...localFolders].some(
+      (known) => known.toLowerCase() === folder.toLowerCase(),
+    )
+    if (!isKnown && localFolders.length >= MOST_FOLDERS)
+      throw new Error(`The app looks at ${MOST_FOLDERS} folders at most. Remove one first.`)
+    await locals.move(id, folder)
+    if (!isKnown) desk.updateSettings({ ...desk.settings, localFolders: [...localFolders, folder] })
+    await locals.look(true)
+  },
   'models/refresh': () => signIns.refresh(),
   'models/sign-in': (body) => signIns.start(provider.parse(body['provider'])),
   'models/test': (body) => signIns.test(provider.parse(body['provider'])),

@@ -139,8 +139,11 @@ function Row({ coin, act }: { coin: FeedCoin; act: Act }) {
               </b>
             )}
             {coin.isTest && (
-              <b className="rounded-full bg-sky px-2 text-[13px] leading-tight text-on-fill">
-                Test
+              <b
+                className="rounded-full bg-sky px-2 text-[13px] leading-tight text-on-fill"
+                title="Its launchpad is set to Test. The coin is shown and measured, and never bought."
+              >
+                Watch only
               </b>
             )}
             {coin.mcapUsd < MIN_MCAP_USD && (

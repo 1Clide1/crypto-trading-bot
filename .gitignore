@@ -14,6 +14,10 @@ coverage/
 
 # Trading history, settings and cached prices stay on this machine
 data/
+
+# AI models are gigabytes, and belong to their makers
+local models/
+*.gguf
 *.db
 *.db-wal
 *.db-shm

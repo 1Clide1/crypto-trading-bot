@@ -112,7 +112,8 @@ export function Launchpads({ desk }: { desk: DeskSnapshot }) {
           <b className="text-ink">Off:</b> its coins are never shown, judged, followed or bought.
         </li>
         <li>
-          <b className="text-ink">Test:</b> shown with a Test label and followed without money.
+          <b className="text-ink">Test:</b> shown with the label “Watch only” and followed without
+          money.
         </li>
         <li>
           <b className="text-ink">Full:</b> may be bought with the paper balance.

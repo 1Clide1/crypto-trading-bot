@@ -6,6 +6,7 @@ import type { FoundModel, LocalModel, LocalState } from '../../shared/localModel
 import type { Settings, TrialScore } from '../../shared/types.ts'
 import { LocalEngine, ROOM_BYTES, fitsCard, readCard, seatsFor } from './engine.ts'
 import type { Card } from './engine.ts'
+import { moveFiles, recycle } from './files.ts'
 import { Downloads, lookUpFile, searchHub } from './hub.ts'
 import { hasRamFor } from './cost.ts'
 import { findLocalModels } from './library.ts'
@@ -14,7 +15,10 @@ import type { LocalFile } from './library.ts'
 const LOOK_AGAIN_MS = 30_000
 const GIB = 1024 ** 3
 /** Where this app puts what it downloads. The folders of other apps are only read. */
-export const OWN_FOLDER = path.resolve('data/models')
+export const OWN_FOLDER = path.resolve('local models')
+
+const isInside = (file: string, folder: string) =>
+  !path.relative(folder, file).startsWith('..') && !path.isAbsolute(path.relative(folder, file))
 
 type LocalSettings = Pick<Settings, 'localEngine' | 'localFolders' | 'localModel' | 'providers'>
 interface LocalDeps {
@@ -26,6 +30,8 @@ interface LocalDeps {
   /** Whether there is enough RAM next to everything else that runs. */
   hasRam?: () => boolean
   files?: (folders: string[]) => Promise<LocalFile[]>
+  recycle?: (files: string[]) => Promise<void>
+  move?: (files: string[], folder: string) => Promise<void>
 }
 
 /** The AI models on this computer: which there are, which may be used, and the one that is loaded. */
@@ -45,10 +51,11 @@ export class Locals {
 
   get #models(): LocalModel[] {
     const scores = this.#deps.scores()
-    return this.#files.map(({ id, bytes }) => ({
+    return this.#files.map(({ id, bytes, path: file }) => ({
       ...{ id, bytes, fitsCard: fitsCard(bytes, this.#card) },
       ...{ seats: this.#card ? seatsFor(bytes, this.#card) : 1 },
       ...judgeLocal(scores.find(({ model }) => model === id)),
+      ...{ drive: path.parse(file).root.slice(0, 2), isOwn: isInside(file, OWN_FOLDER) },
     }))
   }
   get state(): LocalState {
@@ -165,6 +172,23 @@ export class Locals {
     if (!fitsCard(found.bytes, this.#card))
       throw new Error('That model is too large for the graphics card.')
     void this.downloads.start(found, OWN_FOLDER).then(() => this.look(true))
+  }
+  /** A model that is being used is let go of first. Only the user's own click gets here. */
+  async #release(id: string): Promise<string[]> {
+    const file = this.#files.find((known) => known.id === id)
+    if (!file) throw new Error('That model is not on this computer.')
+    if (this.#engine.loading === id) throw new Error('It is just being loaded. Try again soon.')
+    if (this.#engine.loaded === id) await this.#engine.stop()
+    return file.files
+  }
+  /** Into the recycle bin, so it can be put back. */
+  async remove(id: string): Promise<void> {
+    await (this.#deps.recycle ?? recycle)(await this.#release(id))
+    await this.look(true)
+  }
+  /** To another folder or drive. The folder has to be one the app looks at, which the caller sees to. */
+  async move(id: string, folder: string): Promise<void> {
+    await (this.#deps.move ?? moveFiles)(await this.#release(id), folder)
   }
   stop(): Promise<void> {
     this.downloads.cancel()

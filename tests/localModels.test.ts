@@ -28,7 +28,7 @@ afterAll(() => rmSync(folder, { recursive: true, force: true, maxRetries: 5 }))
 const CARD = { totalBytes: 8 * GIB, freeBytes: 7.5 * GIB }
 const card = () => Promise.resolve(CARD)
 const file = (id: string, bytes = 2.6 * GIB): LocalFile => ({
-  ...{ id, path: `${id}.gguf`, bytes, isGuessingAhead: false },
+  ...{ id, path: `${id}.gguf`, files: [`${id}.gguf`], bytes, isGuessingAhead: false },
 })
 const score = (over: Partial<TrialScore>): TrialScore => ({
   ...{ model: 'small', asked: LOCAL_ASKED, failed: 0, usualMs: 900, slowMs: 1_500, costUsd: 0 },
@@ -271,7 +271,7 @@ describe('which model to recommend', () => {
     seats: number,
     verdict: 'testing' | 'useful' | 'refused' = 'useful',
   ) => ({
-    ...{ id, bytes: GIB, fitsCard: true, seats, verdict, why: '' },
+    ...{ id, bytes: GIB, fitsCard: true, seats, verdict, why: '', drive: 'C:', isOwn: true },
   })
   it('the most accurate, the quicker of two equals, and never a refused one', () => {
     const models = [

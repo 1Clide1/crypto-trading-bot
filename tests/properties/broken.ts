@@ -144,6 +144,20 @@ export const BROKEN: Broken[] = [
     'tests/byHand',
   ),
   broken(
+    'Moving a model never writes over another',
+    'server/local/files.ts',
+    'if (targets.some(({ to }) => existsSync(to)))',
+    'if (false as boolean)',
+    'tests/modelFiles',
+  ),
+  broken(
+    'A model in use is let go of before its file is touched',
+    'server/local/locals.ts',
+    'if (this.#engine.loaded === id) await this.#engine.stop()',
+    '',
+    'tests/modelFiles',
+  ),
+  broken(
     'A used-up limit is shown as used up',
     'server/agents/usage.ts',
     'usedPct: 100, resetsAt: blockedUntil }',
