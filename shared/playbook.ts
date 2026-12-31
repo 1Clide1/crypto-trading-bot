@@ -1,3 +1,4 @@
+import type { CapGroup } from './coinRules.ts'
 import type { FeedPlan, FeedTrait, Settings } from './types.ts'
 
 /** The numbers behind the rules. The code enforces them; the page and the agents quote them. */
@@ -18,6 +19,9 @@ export const RULES = {
   /** Below this many measured coins, a difference is mostly luck. */
   enoughCoins: 20,
 } as const
+
+/** Day trading starts with the smaller coins, which move the most. Only for the order. */
+export const FOCUS_GROUPS: readonly CapGroup[] = ['1-3', '3-10']
 
 export const TRAITS: Record<FeedTrait, { name: string; parts: string[] }> = {
   rising: { name: 'fast risers', parts: ['momentum'] },
@@ -64,6 +68,7 @@ export function playbook(settings: Settings): { title: string; rules: string[] }
       rules: [
         'Work the one feed from the top. Ready coins first: a strategy already wants to buy those.',
         `The feed puts first whatever is working: the strategy and the launchpad with the best measured results, and the traits that matter now. It is reviewed every ${RULES.minutesPerFeedPlan} minutes, so each choice gets a fair try.`,
+        'Coins worth $1M to $10M come first, because smaller coins move more in a day.',
         `Ignore a difference measured on fewer than ${RULES.enoughCoins} coins. That is luck.`,
       ],
     },

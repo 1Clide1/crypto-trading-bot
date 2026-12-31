@@ -39,8 +39,12 @@ export interface Candidate {
   insiderWallets: number | null
   /** Share of the coin that linked wallets hold now, read from Solana. */
   bundledPct: number | null
-  /** Where the coin was created. null: Jupiter does not know, usually an older coin. */
+  /** Jupiter's own label for where the coin was created. null: it has none, usually an older coin. */
   launchpad: string | null
+  /** Our name for the launchpad, from the label or confirmed on Solana. null: not known. */
+  launchpadId: string | null
+  /** What the coin itself takes from every transfer. null: not read yet. */
+  transferFeePct?: number | null
   mintAuthorityDisabled: boolean | null
   freezeAuthorityDisabled: boolean | null
   lpLockedPct: number | null
@@ -139,6 +143,7 @@ export interface Position {
   pickedBy?: PickedBy
   /** Market cap at the moment of buying. */
   entryMcapUsd?: number
+  launchpadId?: string
   /** Bought below the usual confidence, to learn from. Never copied with real money. */
   isPractice?: boolean
 }
@@ -246,7 +251,19 @@ export interface Tuning extends FeedPlan {
   at: number
 }
 
+export type LaunchpadAccess = 'off' | 'test' | 'full'
+/** Where a coin was created, as confirmed on Solana. launchpadId null: it could not be confirmed. */
+export interface CoinOrigin {
+  mint: string
+  symbol: string
+  launchpadId: string | null
+  checkedAt: number
+  transferFeePct: number | null
+}
+
 export interface Settings {
+  /** Which launchpads are on. Only the user changes this. What is not listed is off. */
+  launchpads: Record<string, LaunchpadAccess>
   /** Let agents adjust the search filters within safe ranges. */
   agentTuning: boolean
   /** Allow paper buys below the usual confidence until each strategy has enough results. */
@@ -284,6 +301,13 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
+  launchpads: {
+    'pump-fun': 'full',
+    bags: 'full',
+    stonkfun: 'full',
+    letsbonk: 'test',
+    'met-dbc': 'test',
+  },
   agentTuning: true,
   practiceBuys: true,
   agentPilot: true,
@@ -450,11 +474,21 @@ export interface FeedCoin {
   tickPct: number | null
   change5mPct: number | null
   change1hPct: number | null
+  change24hPct: number | null
   mcapUsd: number
+  holderCount: number | null
+  topHoldersPct: number | null
+  /** What linked wallets hold together. null: not checked yet. */
+  bundledPct: number | null
+  /** About what buying and selling costs. An estimate until a live quote is asked for. */
+  aboutCostPct: number
   liquidityUsd: number
   buys: number
   sells: number
   launchpad: string | null
+  launchpadId: string | null
+  /** On a launchpad that is only being tested: never bought with the pool or real money. */
+  isTest: boolean
   /** 0 to 100. The feed is sorted by it. */
   priority: number
   status: FeedStatus
@@ -467,6 +501,7 @@ export interface RankedCoin {
   status: FeedStatus
   /** Strategies that want to buy it, even if the desk already has or recently turned it down. */
   wantedBy: StrategyId[]
+  isTest: boolean
   priority: number
   why: string
 }
@@ -671,6 +706,22 @@ export interface Routing {
   detail: string
 }
 
+/** A launchpad as the Launchpads tab shows it. */
+export interface LaunchpadRow {
+  id: string
+  name: string
+  firstRelease: string | null
+  dateNote: string
+  sourceUrl: string | null
+  stillActive: boolean | null
+  access: LaunchpadAccess
+  /** Its coins over $1M in the lists right now. */
+  coinsNow: number
+  measured: number
+  avgPct: number | null
+  wonPct: number | null
+}
+
 /** Whether records reach the database, and how many are still on their way. */
 export interface DatabaseHealth {
   isUp: boolean
@@ -708,6 +759,7 @@ export interface DeskSnapshot {
   marketFeed: MarketFeed
   pickResults: PickResult[]
   database: DatabaseHealth
+  launchpads: LaunchpadRow[]
   terminal: TerminalState
   live: LiveState
   strategyRecord: StrategyRecord[]
