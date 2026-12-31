@@ -133,7 +133,7 @@ Each coin has a priority from 0 to 100 and the reason for it:
 
 - **Ready, 50 to 100:** a strategy wants to buy it now. Quality and the strength of the signal decide the order.
 - **Waiting, up to 50:** within the limits, but no strategy wants it yet.
-- **Bottom of the list:** already traded, or recently turned down.
+- **Bottom of the list:** already traded, recently turned down, or worth less than $1M.
 
 The feed also keeps score of itself. It records what every listed coin would have made an hour later, after
 costs, whether or not it was bought. If "Ready" does not beat the rest, the order is not worth following.
@@ -163,8 +163,13 @@ newest, with a switch that only you can change:
 A launchpad the app has not met before starts as Off, and the app tells you. When a coin's launchpad is not
 known, the app looks it up on Solana and leaves the coin out until it is confirmed.
 
-**No coin worth less than $1,000,000 is shown or bought.** This, and the switches, are checked at every step,
-and the database refuses such a buy as well.
+**No coin worth less than $1,000,000 is bought.** This, and the switches, are checked at every step, and the
+database refuses such a buy as well. Coins from $100,000 are listed below the others, only to look at.
+
+**A coin that was already worth $1,000,000 about an hour after it was made counts as a scam.** The app looks at
+the first 90 minutes of every coin, keeps such a coin out for good, and follows its price for two weeks to see
+whether the rule helps. A coin that is not checked yet is not bought. One older than 180 days cannot be checked,
+because the free prices do not go back that far, and is allowed.
 
 Some coins take a share of every transfer, often 1% or 3%. The app reads that from the coin itself and counts
 it twice, for the buy and the sale. Until it is known, the coin is not bought.
@@ -250,6 +255,7 @@ server/agents/   Claude, Grok, usage tracking
 server/live/     real trades through Jupiter, off by default
 server/terminal.ts  the trading screen the agents work
 server/priceLog.ts  saves prices once a minute
+server/earlyRises.ts  keeps out coins that rose to $1M at once
 server/tryouts.ts   follows every coin a strategy wants, bought or not
 server/desk.ts   the loop that ties it together
 server/store.ts  the only way to the records
