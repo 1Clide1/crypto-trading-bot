@@ -76,7 +76,32 @@ async function goodFiles(repo: string, revision: string, read: Read): Promise<Hu
   )
 }
 
-/** Models for text that fit on the graphics card of this computer, most used first. */
+/** Who makes files that work. Unsloth first: its versions kept the most of a model at the same size. */
+const MAKERS = [
+  ['unsloth'],
+  ['qwen', 'google', 'ibm-granite', 'liquidai', 'mistralai', 'nvidia', 'microsoft', 'openbmb'],
+  ['bartowski', 'ggml-org', 'lmstudio-community'],
+]
+function makerRank(repo: string): number {
+  const maker = repo.split('/')[0]!.toLowerCase()
+  const rank = MAKERS.findIndex((names) => names.includes(maker))
+  return rank === -1 ? MAKERS.length : rank
+}
+/** The model itself, whoever made the file smaller: "unsloth/Qwen3.5-4B-GGUF" is "qwen3.5-4b". */
+const modelOf = (repo: string) =>
+  repo
+    .split('/')[1]!
+    .toLowerCase()
+    .replace(/[-_.]?gguf$/, '')
+/** The best maker of each model only, and the best makers first. Within them the most used one. */
+function bestMade<Found extends { id: string }>(found: Found[]): Found[] {
+  const sorted = found.toSorted((left, right) => makerRank(left.id) - makerRank(right.id))
+  return sorted.filter(
+    ({ id }, index) => sorted.findIndex((other) => modelOf(other.id) === modelOf(id)) === index,
+  )
+}
+
+/** Models for text that fit on the graphics card of this computer, from the best makers first. */
 export async function searchHub(
   words: string,
   cardBytes: number,
@@ -97,21 +122,23 @@ export async function searchHub(
       !UNWANTED.test(id),
   )
   const best = await Promise.all(
-    usable.slice(0, 2 * MOST_FOUND).map(async ({ id, sha, downloads, tags }) => {
-      const files = await goodFiles(id, sha, read).catch(() => [])
-      const [largest] = files
-        .filter(({ bytes }) => bytes + ROOM_BYTES <= cardBytes)
-        .toSorted((left, right) => right.bytes - left.bytes)
-      return largest
-        ? [
-            {
-              ...{ repo: id, file: largest.file, bytes: largest.bytes, downloads },
-              page: `${SITE}/${id}`,
-              license: tags.find((tag) => tag.startsWith('license:'))?.slice(8) ?? null,
-            },
-          ]
-        : []
-    }),
+    bestMade(usable)
+      .slice(0, 2 * MOST_FOUND)
+      .map(async ({ id, sha, downloads, tags }) => {
+        const files = await goodFiles(id, sha, read).catch(() => [])
+        const [largest] = files
+          .filter(({ bytes }) => bytes + ROOM_BYTES <= cardBytes)
+          .toSorted((left, right) => right.bytes - left.bytes)
+        return largest
+          ? [
+              {
+                ...{ repo: id, file: largest.file, bytes: largest.bytes, downloads },
+                page: `${SITE}/${id}`,
+                license: tags.find((tag) => tag.startsWith('license:'))?.slice(8) ?? null,
+              },
+            ]
+          : []
+      }),
   )
   return best.flat().slice(0, MOST_FOUND)
 }

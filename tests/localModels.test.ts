@@ -557,6 +557,26 @@ const hubFile = (over: Partial<HubFile> = {}): HubFile => ({
   ...over,
 })
 describe('finding and downloading more', () => {
+  it('shows each model once, made by Unsloth when it did, and known makers before others', async () => {
+    const repo = (id: string, downloads: number) => ({
+      ...{ id, downloads, sha: 'a'.repeat(40), gated: false, tags: [] },
+      gguf: { context_length: 32_768 },
+    })
+    const listed = [
+      ...[repo('someone/Qwen3.5-4B-GGUF', 90_000), repo('someone/Rare-3B-GGUF', 80_000)],
+      ...[repo('bartowski/Known-3B-GGUF', 700), repo('unsloth/Qwen3.5-4B-GGUF', 500)],
+    ]
+    const read = (url: string) =>
+      Promise.resolve(
+        url.includes('/tree/')
+          ? [{ path: 'model-Q4_K_M.gguf', size: 2 * GIB, lfs: { oid: 'b'.repeat(64) } }]
+          : listed,
+      )
+    const found = await searchHub('qwen', 8 * GIB, read)
+    expect(found.map((own) => own.repo)).toEqual([
+      ...['unsloth/Qwen3.5-4B-GGUF', 'bartowski/Known-3B-GGUF', 'someone/Rare-3B-GGUF'],
+    ])
+  })
   const entry = (id: string, over: object = {}) => ({
     ...{ id, sha: SHA, downloads: 5_000, gated: false, tags: ['license:mit'] },
     ...{ gguf: { context_length: 32_768 }, ...over },
