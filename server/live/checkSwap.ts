@@ -173,7 +173,10 @@ export async function checkSwap(wallet: string, transaction: string, expected: E
   const heldTokens = held.map(([, token]) => token)
 
   const main = after.get(wallet)
-  const solBefore = BigInt(num(balance) ?? 0) + sumOf(SOL, heldTokens)
+  const lamports = num(balance)
+  if (lamports === null)
+    throw new Error('The SOL in the wallet could not be read, so it was refused.')
+  const solBefore = BigInt(lamports) + sumOf(SOL, heldTokens)
   const solAfter = (main?.lamports ?? 0n) + sumOf(SOL, mine)
   const mayLeave = (from === SOL ? amount : 0n) + FEE_ROOM
   if (main?.owner !== SYSTEM_PROGRAM || solAfter < solBefore - mayLeave)
