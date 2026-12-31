@@ -12,10 +12,11 @@ import { CAPACITY } from '../shared/capacity.ts'
 import { nameOfLaunchpad } from '../shared/launchpads.ts'
 import { LOOK_REASONS, describeLooks } from '../shared/looks.ts'
 import type { LookReason } from '../shared/looks.ts'
+import { resultsNow } from '../shared/resultVersions.ts'
 import { describeMove, nextJudge } from '../shared/modelAdvice.ts'
 import type { ModelPair } from '../shared/modelAdvice.ts'
 import { DEFAULT_SETTINGS, isByTheRules } from '../shared/types.ts'
-import type { Candidate, DeskSnapshot, ProviderId, Settings } from '../shared/types.ts'
+import type { Candidate, DeskSnapshot, ProviderId, Settings, StrategyId } from '../shared/types.ts'
 import { notProven } from './engine/analytics.ts'
 import { engine } from './engine/index.ts'
 import { Store } from './store.ts'
@@ -398,6 +399,23 @@ function lookForPictures() {
   lastLook.at = Date.now()
   void findPictures(namedOn(desk.snapshot())).catch(() => {})
 }
+const { version } = z
+  .object({ version: z.string() })
+  .parse(JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')))
+const nameOfStrategy = (id: StrategyId) =>
+  engine.strategies.find((strategy) => strategy.id === id)?.name ?? id
+const kept = { at: 0 }
+/** Once a day, so later it shows whether a newer version did better. */
+async function keepResults() {
+  const now = Date.now()
+  if (now - kept.at < 24 * 60 * 60_000 || !store.hasReadHistory || !store.health.isUp) return
+  kept.at = now
+  const groups = resultsNow(tryouts.record, tryouts.origins, nameOfStrategy)
+  await store.saveVersion({ version, at: now, groups }).catch(() => {
+    // The database was away. Tried again in an hour.
+    kept.at = now - 23 * 60 * 60_000
+  })
+}
 const systemCheck: SystemCheck = new SystemCheck({
   live: () =>
     liveParts(
@@ -562,6 +580,7 @@ setInterval(() => {
   if (clients.size) lookForPictures()
   void saved.work().catch(() => {})
   void systemCheck.work().catch(() => {})
+  void keepResults().catch(() => {})
   void marketWatch.work().catch(() => {})
   void candleLog.work().catch(() => {})
   void priceLog.work().catch(() => {})
@@ -926,6 +945,8 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       )
     if (req.method === 'GET' && name === 'wallets') return json(res, 200, await walletRows())
     if (req.method === 'GET' && name === 'tests') return json(res, 200, await store.testResults())
+    if (req.method === 'GET' && name === 'result-versions')
+      return json(res, 200, await store.resultVersions())
     if (req.method === 'GET' && name === 'improvements')
       return json(res, 200, await store.improvements())
     if (req.method === 'GET' && name === 'periods')

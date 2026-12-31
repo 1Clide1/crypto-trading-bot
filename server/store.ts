@@ -36,6 +36,8 @@ import { readHistory } from './db/history.ts'
 import { benchmarkReadAt, historiesNeeded } from './db/candles.ts'
 import type { CandleRecord, HistoryNeed } from './db/candles.ts'
 import { improvements } from './db/improvements.ts'
+import { resultVersions, saveVersion } from './db/resultVersions.ts'
+import type { VersionResults } from '../shared/resultVersions.ts'
 import { testResults, testedAt } from './db/labResults.ts'
 import { periodResults } from './db/periods.ts'
 import type { PeriodResult } from '../shared/periods.ts'
@@ -733,6 +735,12 @@ export class Store {
   }
   async strategiesTestedAt(): Promise<number | null> {
     return this.#database ? testedAt(this.#database) : null
+  }
+  async saveVersion(results: VersionResults): Promise<void> {
+    if (this.#database) await saveVersion(this.#database, results)
+  }
+  async resultVersions(): Promise<VersionResults[]> {
+    return this.#database ? resultVersions(this.#database) : []
   }
   async improvements(): Promise<Improvement[]> {
     return this.#database ? improvements(this.#database) : []
