@@ -8,7 +8,7 @@
 - The user gets a heads-up at 80% and at 90% of every limit, in the app and from whoever is building in a thread, with the time it resets. After the reset the work goes on by itself.
 - The usage of every paired thread (ChatGPT, Grok, a helper of the code reviewer) is tracked like Claude's own. Whoever gives it work looks first at how much of its limits is used and when they reset, and again with each report. What a provider does not say is unknown, not zero.
 - The user sees it as a chart in the thread, one bar for each limit with its reset time: with each larger report, and always from 80%. The warnings at 80% and at 90% count for each paired thread. When one runs out, the user hears it at once, and what it left open is named and never counted as done.
-- When a limit fills faster than it lasts until its reset, the thread steps down for the next piece of work: first less reasoning, then a smaller model. Work about money, stops and secrets keeps the strong one, and waits instead. At 95% a thread gets no new work and commits what it has. The user hears of every step down, and after the reset it goes back up.
+- When a limit fills faster than it lasts until its reset, the thread steps down for the next piece of work: first less reasoning, then a smaller model. Work about money, stops and secrets keeps the strong one, and waits instead. The user hears of every step down, and after the reset it goes back up.
 - At 95% used (`usageWarnPct`) the user is told to stop using that cloud model. At 98% (`usageStopPct`) it says good night and is switched off by itself until the limit resets.
 - When one model runs out, the desk moves to the one with more usage left and says so. Only when neither is available does it close every open position and pause until the earliest reset. The user can take over then: in the user's hands, trades stay open, with their stops.
 
@@ -97,7 +97,10 @@ The three X posts the user linked are inspiration, not requirements. The Jev mod
 
 ## Working on it
 
-- The main thread works without stopping until everything that was asked for is done, or until one of its own limits is 98% used. It does not slow down or pause earlier to save usage; the warnings at 80% and 90% still come. At 98% it commits what it has, says what is open, and goes on by itself after the reset. For paired threads the limit stays 95%.
+- The main thread works without stopping until everything that was asked for is done, or until one of its own limits is 98% used. It does not slow down or pause earlier to save usage; the warnings at 80% and 90% still come.
+- Every thread, main or paired, works until one of its limits is 98% used. Then it commits what it has, says what is open, waits, and goes on by itself 30 seconds after the reset if its session is still open. This repeats until everything is done.
+- When a thread is at 98% and another model has usage left, that model takes over the open work until the reset. Before 98%, the thread hands it a note: the commit, what is open, which files it now owns, and what it may not touch. After the reset the first thread checks that work and takes its files back. With no other model available, the work waits.
+- A takeover changes no other rule: no model approves its own work, nothing is pushed before the code reviewer approved it, and work about money, stops and secrets waits for the strong model.
 - Do not stop between prompts while something that was asked for is still open. Go on with the next step while a review or a long check runs. Stop only for a suggestion that would make the request genuinely much better, or for what only the user can do.
 - `docs/PROGRESS.md` lists everything that was asked for and where it stands. Bring it up to date with every batch.
 - When the app is tested, the user can watch: open it in the preview of the thread and show pictures there, not only in a hidden browser.
