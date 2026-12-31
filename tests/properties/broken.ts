@@ -298,6 +298,27 @@ export const BROKEN: Broken[] = [
     'tests/downtime',
   ),
   broken(
+    'Pure guessing is no skill, whatever the target',
+    'server/engine/analytics.ts',
+    `brier < guessing - ROUNDING`,
+    `brier < 0.25`,
+    'fifteenthReview',
+  ),
+  broken(
+    'Longer trades need more wins than day trades',
+    'shared/profit.ts',
+    `style === 'day' ? WIN_RATE : LONG_WIN_RATE`,
+    `style ? WIN_RATE : LONG_WIN_RATE`,
+    'tests/profit',
+  ),
+  broken(
+    'The lab asks for enough wins',
+    'server/engine/lab.ts',
+    `(result.wonPct ?? 0) < (options.leastWonPct ?? 0)`,
+    `(result.wonPct ?? 0) < 0`,
+    'tests/engine/lab',
+  ),
+  broken(
     'A longer strategy is not called profitable while it may be luck',
     'shared/profit.ts',
     `(confidenceProfitablePct ?? 0) >= SURE_PCT`,

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { Candidate, Window } from '../shared/types.ts'
+import { leastWinRate } from '../shared/profit.ts'
 import { MIN_MCAP_USD } from '../shared/coinRules.ts'
 import { databaseConfig, openDatabase } from './db/connect.ts'
 import type { Database } from './db/connect.ts'
@@ -297,6 +298,12 @@ const GROUPS: Group[] = [
   },
 ]
 
+const termsOf = ({ isOnce, style }: Group) => ({
+  isOnce,
+  // For day trades the pool judges the win rate. A longer strategy has too few trades there.
+  ...(style === 'day' ? {} : { leastWonPct: leastWinRate(style) }),
+})
+
 /** The coins of a group, with the rule that says when each may be bought. */
 async function marketOf(database: Database, { minutes, lowestUsd, days }: Group, isBlind = false) {
   const all = await readSeries(database, minutes, isBlind)
@@ -353,7 +360,7 @@ async function blindTest(
   const turn = await takeBlindTurn(database, version.versionId, expected, Date.now())
   if ('refused' in turn) return turn.refused
   const { coins, others, may } = await marketOf(database, group, true)
-  const options = { costPct: COST_PCT, isOnce: group.isOnce, period: turn }
+  const options = { costPct: COST_PCT, ...termsOf(group), period: turn }
   const found = judge({ ...strategy, may }, coins, options, group.needed[2], others)
   const hasPassed = await finishBlindTurn(database, version, turn, found, Date.now())
   return hasPassed ? 'passed' : found.isKnown ? 'failed' : 'not known yet: too few trades'
@@ -371,7 +378,7 @@ async function futureTest(
 ) {
   const from = await fixedSince(database, version.versionId)
   if (from === null) return
-  const options = { costPct: COST_PCT, isOnce: group.isOnce, period: { from, to: Infinity } }
+  const options = { costPct: COST_PCT, ...termsOf(group), period: { from, to: Infinity } }
   const needed = group.needed[3]
   const found = judge({ ...strategy, may: mayOnceMet }, coins, options, needed, others)
   await saveResult(database, version, 'future', found, Date.now())
@@ -400,7 +407,7 @@ if (import.meta.main) {
         versionId: versionOf(strategyId, strategy, group),
       }
       const run = async (stage: Stage, period: typeof first, costPct: number, needed: number) => {
-        const options = { costPct, isOnce: group.isOnce, period }
+        const options = { costPct, ...termsOf(group), period }
         const found = judge({ ...strategy, may }, coins, options, needed, others)
         console.info(`${strategy.name}, ${stage}: ${describe(found)}`)
         await saveResult(writing, version, stage, found, Date.now())

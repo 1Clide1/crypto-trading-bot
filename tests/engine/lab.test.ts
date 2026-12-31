@@ -139,6 +139,13 @@ describe('one trade', () => {
     const passed = (other: Series) => judge(afterFalls, series, COSTS, 100, [other])
     expect(passed(priced(1, 'Flat')).hasPassed).toBe(true)
     expect(passed(priced(1.05, 'Rocket')).why).toBe('It did not beat holding Rocket.')
+    // The same trades, with more wins asked for than there are.
+    const wonPct = judge(afterFalls, series, COSTS, 100).wonPct!
+    const asking = (leastWonPct: number) =>
+      judge(afterFalls, series, { ...COSTS, leastWonPct }, 100)
+    expect(asking(wonPct).hasPassed).toBe(true)
+    expect(asking(wonPct + 0.01)).toMatchObject({ hasPassed: false, isKnown: true })
+    expect(asking(wonPct + 0.01).why).toMatch(/of its trades won, and it needs/)
     // Without its prices for all of the time nobody knows, so it does not pass.
     const short = { mint: 'Short', bars: priced(1, 'Short').bars.slice(200) }
     expect(passed(short)).toMatchObject({ hasPassed: false, insteadPct: { Short: null } })

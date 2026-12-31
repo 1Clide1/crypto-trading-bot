@@ -586,6 +586,8 @@ export interface JudgeStats {
   provider: ProviderId
   resolved: number
   brier: number | null
+  /** What naming the odds of pure chance would have scored on the same questions. */
+  guessing: number | null
   buckets: CalibrationBucket[]
 }
 export interface ReadinessCheck {
@@ -846,8 +848,10 @@ export interface ModelScore {
   /** At list price. A subscription does not charge it, but it shows which model is cheap. */
   costUsd: number | null
   graded: number
-  /** From 0, always right and sure, to 1. Always saying 50% scores 0.25. */
+  /** From 0, always right and sure, to 1. */
   error: number | null
+  /** What naming the odds of pure chance would have scored on the same questions. */
+  guessing: number | null
 }
 export const TEST_STAGES = ['backtest-1', 'backtest-2', 'blind', 'future'] as const
 export type TestStage = (typeof TEST_STAGES)[number]

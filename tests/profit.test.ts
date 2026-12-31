@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   ENOUGH_TRADES,
+  LONG_WIN_RATE,
   SURE_PCT,
   WIN_RATE,
   describeProfit,
@@ -27,10 +28,11 @@ describe('whether trading makes money', () => {
   })
   it.each([
     ['too early', 100, 50, 99, ENOUGH_TRADES - 1],
-    // Few wins are normal here.
-    ['profitable', 35, 20, SURE_PCT, 50],
+    ['profitable', LONG_WIN_RATE.profitable, 20, SURE_PCT, 50],
+    ['wins too few', LONG_WIN_RATE.profitable - 0.1, 20, 100, 50],
     ['maybe luck', 90, 20, SURE_PCT - 0.1, 50],
-    ['losing', 90, -1, 10, 50],
+    ['losses too large', 90, -1, 10, 50],
+    ['losing', 35, -1, 10, 50],
   ])('a longer trade is %s at %s%% wins, $%s and %s%% sure', (verdict, won, net, sure, trades) => {
     const longer = { ...stats(won, net, trades), confidenceProfitablePct: sure }
     expect(profitVerdict(longer, 'swing')).toBe(verdict)
@@ -39,5 +41,9 @@ describe('whether trading makes money', () => {
   it('few wins still count against a day strategy, however sure it is', () => {
     const day = { ...stats(35, 20), confidenceProfitablePct: 99 }
     expect(profitVerdict(day)).toBe('wins too few')
+  })
+  it('names the share that a trade of its kind needs', () => {
+    expect(describeProfit(stats(55, 20), 'hold')).toMatch(/It needs 60%/)
+    expect(describeProfit(stats(45, 20))).toMatch(/It needs 50%/)
   })
 })

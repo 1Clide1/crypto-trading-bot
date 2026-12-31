@@ -9,12 +9,17 @@ export interface TradeQuestion {
 /** Used to compare models, and in every decision from before strategies had their own question. */
 export const USUAL_QUESTION: TradeQuestion = { targetPct: 10, stopPct: 10, minutes: 60 }
 
-/** The first target counts: from there on a part is sold and the rest is protected. */
+/**
+ * The first target counts: from there on a part is sold and the rest is protected. Without targets it
+ * is the gain from which the price is followed, and without that one as large as the stop.
+ */
 export const questionOf = (
-  { takeProfits, stopPct, maxHoldMinutes }: ExitPlan,
+  { takeProfits, trail, stopPct, maxHoldMinutes }: ExitPlan,
   hardStopPct: number,
 ): TradeQuestion => ({
-  targetPct: Math.min(...takeProfits.map(({ atPct }) => atPct)),
+  targetPct: takeProfits.length
+    ? Math.min(...takeProfits.map(({ atPct }) => atPct))
+    : (trail?.armPct ?? Math.min(stopPct, hardStopPct)),
   stopPct: Math.min(stopPct, hardStopPct),
   minutes: maxHoldMinutes,
 })

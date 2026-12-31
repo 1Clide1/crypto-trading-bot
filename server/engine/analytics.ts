@@ -1,5 +1,6 @@
 import { ENOUGH_TRADES, WIN_RATE } from '../../shared/profit.ts'
 import { RULES } from '../../shared/playbook.ts'
+import { USUAL_QUESTION, chanceOdds } from '../../shared/tradeQuestion.ts'
 import { isByTheRules } from '../../shared/types.ts'
 import type {
   AnalyticsReport,
@@ -230,17 +231,21 @@ function calibrationBuckets(preds: { p: number; y: number }[]): CalibrationBucke
   }).filter((right): right is CalibrationBucket => right !== null)
 }
 
+/** Two ways to add up the same numbers can differ by this much. */
+const ROUNDING = 1e-9
 function judgeStats(decisions: Decision[]): JudgeStats[] {
   return PROVIDERS.map((provider) => {
     const preds = decisions.flatMap((denom) => {
       if (denom.outcome === null) return []
       const y = denom.outcome ? 1 : 0
+      const chance = chanceOdds(denom.question ?? USUAL_QUESTION)
       return denom.answers
         .filter((left) => left.provider === provider)
-        .map((left) => ({ p: left.pUpFirst, y }))
+        .map((left) => ({ p: left.pUpFirst, y, chance }))
     })
     const brier = preds.length ? mean(preds.map((point) => (point.p - point.y) ** 2)) : null
-    return { provider, resolved: preds.length, brier, buckets: calibrationBuckets(preds) }
+    const guessing = preds.length ? mean(preds.map((point) => (point.chance - point.y) ** 2)) : null
+    return { provider, resolved: preds.length, brier, guessing, buckets: calibrationBuckets(preds) }
   })
 }
 
@@ -269,7 +274,9 @@ function readinessFor(
 ): Readiness {
   const rows = stats ? trades.filter((stat) => stat.strategy === stats.strategy) : trades
   const calibrated = judges.some(
-    (judge) => judge.resolved >= 100 && judge.brier !== null && judge.brier < 0.25,
+    ({ resolved, brier, guessing }) =>
+      // How hard a question is depends on its target and stop, so both are scored on the same ones.
+      resolved >= 100 && brier !== null && guessing !== null && brier < guessing - ROUNDING,
   )
   const current = pools.at(-1)
   const [refills, grewUsd] = [
@@ -284,24 +291,26 @@ function readinessFor(
       passed: (stats?.trades ?? 0) >= 200,
       detail: `${stats?.trades ?? 0} so far`,
     },
-    // Longer trades win rarely and earn from a few large ones, so the win rate does not judge them.
-    isLong
-      ? {
-          key: 'beats',
-          label: 'Better than random buying, Bitcoin and Solana in every test',
-          passed: passedTests.includes(stats.strategy),
-          detail: 'Shown by the backtests, the blind test and the future test',
-        }
-      : {
-          key: 'won',
-          label: `At least ${WIN_RATE.realMoney}% of its trades made money`,
-          passed:
-            (stats?.trades ?? 0) >= ENOUGH_TRADES && (stats?.winRatePct ?? 0) >= WIN_RATE.realMoney,
-          detail:
-            stats?.winRatePct == null
-              ? 'No finished trades yet'
-              : `${stats.winRatePct.toFixed(0)}% of ${stats.trades} so far`,
-        },
+    {
+      key: 'won',
+      label: `At least ${WIN_RATE.realMoney}% of its trades made money`,
+      passed:
+        (stats?.trades ?? 0) >= ENOUGH_TRADES && (stats?.winRatePct ?? 0) >= WIN_RATE.realMoney,
+      detail:
+        stats?.winRatePct == null
+          ? 'No finished trades yet'
+          : `${stats.winRatePct.toFixed(0)}% of ${stats.trades} so far`,
+    },
+    ...(isLong
+      ? [
+          {
+            key: 'beats',
+            label: 'Better than random buying, Bitcoin and Solana in every test',
+            passed: passedTests.includes(stats.strategy),
+            detail: 'Shown by the backtests, the blind test and the future test',
+          },
+        ]
+      : []),
     {
       key: 'grew',
       label: 'The pool grew without a refill',
@@ -353,7 +362,7 @@ function readinessFor(
       detail: judges
         .map(
           (judge) =>
-            `${NAME[judge.provider]}: ${judge.resolved} graded${judge.brier === null ? '' : `, error ${judge.brier.toFixed(2)}`}`,
+            `${NAME[judge.provider]}: ${judge.resolved} graded${judge.brier === null ? '' : `, error ${judge.brier.toFixed(3)}, guessing ${judge.guessing!.toFixed(3)}`}`,
         )
         .join('; '),
     },

@@ -121,7 +121,7 @@ describe('analytics on known inputs', () => {
     expect(report.readiness.checks.find((value) => value.key === 'trades')?.passed).toBe(false)
   })
 
-  it('judges longer trades by the tests they passed, not by how often they win', () => {
+  it('longer trades need the same win rate, and the tests they passed on top', () => {
     const report = (style: 'day' | 'swing', passedTests: 'scalp'[]) =>
       analytics({
         ...{ trades: [trade(1, 10), trade(2, -5)], decisions: [], equity: [], now: 3 },
@@ -132,11 +132,11 @@ describe('analytics on known inputs', () => {
     ]
     expect(day!.map(({ key }) => key)).toContain('won')
     expect(day!.map(({ key }) => key)).not.toContain('beats')
-    expect(unproven!.map(({ key }) => key)).not.toContain('won')
+    expect(unproven!.map(({ key }) => key)).toContain('won')
     expect(unproven!.find(({ key }) => key === 'beats')!.passed).toBe(false)
     expect(proven!.find(({ key }) => key === 'beats')!.passed).toBe(true)
     // Every other check stays.
-    expect(proven).toHaveLength(day!.length)
+    expect(proven).toHaveLength(day!.length + 1)
   })
 
   it('groups trades by entry market cap and leaves out trades with no cap', () => {

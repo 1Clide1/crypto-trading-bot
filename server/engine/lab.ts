@@ -35,6 +35,8 @@ interface Options {
   /** Day trades buy a coin once. Longer ones may come back after they sold it. */
   isOnce: boolean
   period?: Period
+  /** The least share of winning trades, in percent. Missing: only the profit counts. */
+  leastWonPct?: number
 }
 
 const EVER: Period = { from: -Infinity, to: Infinity }
@@ -236,11 +238,13 @@ export function judge(
         ? 'It loses money after costs.'
         : (result.surelyAbovePct ?? 0) <= 0
           ? 'Its profit may be luck.'
-          : (result.averagePct ?? 0) <= (chance.averagePct ?? -Infinity)
-            ? 'Buying at random did as well.'
-            : better
-              ? `It did not beat holding ${better.mint}.`
-              : null
+          : (result.wonPct ?? 0) < (options.leastWonPct ?? 0)
+            ? `Only ${result.wonPct!.toFixed(0)}% of its trades won, and it needs ${options.leastWonPct}%.`
+            : (result.averagePct ?? 0) <= (chance.averagePct ?? -Infinity)
+              ? 'Buying at random did as well.'
+              : better
+                ? `It did not beat holding ${better.mint}.`
+                : null
   return {
     ...result,
     chancePct: chance.averagePct,

@@ -1,5 +1,6 @@
 import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
+import { HOLD_STRATEGIES, SWING_STRATEGIES } from '../server/lab.ts'
 import { STRATEGIES } from '../server/engine/strategies.ts'
 import {
   USUAL_QUESTION,
@@ -58,5 +59,13 @@ describe('the odds a buy needs', () => {
       ['rebound', '+12% before −8%'],
     ])
     expect(questionOf(STRATEGIES[0]!.exit, 4)).toEqual({ targetPct: 8, stopPct: 4, minutes: 20 })
+  })
+  it('is always one that can be answered, also for a strategy without targets', () => {
+    for (const { exit, name } of [...SWING_STRATEGIES, ...HOLD_STRATEGIES]) {
+      const { targetPct, stopPct } = questionOf(exit, 30)
+      expect([targetPct > 0, Number.isFinite(targetPct), stopPct > 0], name).toEqual([
+        ...[true, true, true],
+      ])
+    }
   })
 })

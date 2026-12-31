@@ -75,7 +75,7 @@ What was asked for, and where it stands. The plan itself is in [LEARNING_LOOP.md
 | The activity names the local model that was in use                          | Built                                                                                                                 |
 | What is held now, in the top row with a way to the details                  | Built                                                                                                                 |
 | Trend, swing and mean reversion strategies from the user's list             | Built as three candidates in the lab. They need more price history                                                    |
-| Win rate for day trades, profit after costs for longer ones                 | Built                                                                                                                 |
+| Longer trades need 60% wins, ideally 70%, and a profit that is no luck      | Built                                                                                                                 |
 | Splash screen and guided first start with a character                       | Not started. Comes last                                                                                               |
 | Hourly, daily, monthly, yearly and all-time tests: back, blind and future   | Results per period, backtests and blind test at three lengths built, v0.8.0. The future test for longer trades is not |
 | More strategies with evidence that they work                                | Not started, step 6                                                                                                   |

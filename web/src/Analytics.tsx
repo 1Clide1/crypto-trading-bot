@@ -7,7 +7,7 @@ import { LOOK_REASONS, ENOUGH_LOOKS, resultsOf, upShareOf } from '../../shared/l
 import type { LookResult } from '../../shared/looks.ts'
 import { isByTheRules, isDeskTrade } from '../../shared/types.ts'
 import { ModelLabel } from './ModelIcon.tsx'
-import { WIN_RATE, describeProfit } from '../../shared/profit.ts'
+import { LONG_WIN_RATE, SURE_PCT, WIN_RATE, describeProfit } from '../../shared/profit.ts'
 import type {
   DeskReport,
   DeskSnapshot,
@@ -274,7 +274,7 @@ const modelRow = ({ provider, model, job, calls, failed, ...score }: ModelScore)
       ? 'not graded'
       : score.error === null || score.graded < ENOUGH_GRADES
         ? `needs ${ENOUGH_GRADES - score.graded} more`
-        : score.error.toFixed(3),
+        : `${score.error.toFixed(3)} (${score.guessing?.toFixed(3) ?? 'unknown'})`,
   ],
 })
 /** The model that was asked most comes first, with all its jobs together. */
@@ -530,7 +530,7 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
       </Section>
       <Section
         title="Does it make money?"
-        note={`Profitable means that at least ${WIN_RATE.profitable}% of its trades win and that it makes money after costs. The goal is ${WIN_RATE.goal}% or more. Real money is only recommended from ${WIN_RATE.realMoney}%, when the other checks below pass as well. Strategies that hold for days or longer win rarely and earn from a few large trades. They are judged on profit after costs instead, and have to beat random buying, Bitcoin and Solana.`}
+        note={`Profitable means that at least ${WIN_RATE.profitable}% of its trades win and that it makes money after costs. The goal is ${WIN_RATE.goal}% or more. Real money is only recommended from ${WIN_RATE.realMoney}%, when the other checks below pass as well. Strategies that hold for days or longer need at least ${LONG_WIN_RATE.profitable}%, ideally ${LONG_WIN_RATE.goal}%, and it has to be ${SURE_PCT}% sure that their profit is no luck. For real money they also have to beat random buying, Bitcoin and Solana.`}
       >
         <ul className="mt-2">
           {report.strategies.map((stats) => (
@@ -807,7 +807,7 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
       </Section>
       <Section
         title="How accurate each agent is"
-        note="When an agent says 70%, it should be right about 70% of the time. Error runs from 0 (perfect) to 1. Always saying 50% scores 0.25, so above that is worse than guessing."
+        note="When an agent says 70%, it should be right about 70% of the time. Error runs from 0 (perfect) to 1. Guessing is what naming the odds of pure chance would have scored on the same questions, so an error above that is worse than guessing."
       >
         <Table
           head={['Agent', 'Graded calls', 'Error', 'Said, then what happened']}
@@ -816,7 +816,9 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
             cells: [
               MODEL[judge.provider],
               judge.resolved,
-              judge.brier === null ? 'none yet' : judge.brier.toFixed(3),
+              judge.brier === null
+                ? 'none yet'
+                : `${judge.brier.toFixed(3)} (guessing ${judge.guessing?.toFixed(3) ?? 'unknown'})`,
               judge.buckets
                 .filter((bucket) => bucket.count)
                 .map(
@@ -872,7 +874,7 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
       </Section>
       <Section
         title="What each model costs, and how well it works"
-        note="Cloud models and models on this computer are listed apart. Error works as above: 0.25 is guessing."
+        note="Cloud models and models on this computer are listed apart. Error works as above, with guessing on the same questions next to it."
       >
         {models.length ? (
           MODEL_GROUPS.map(({ isLocal, title, head, note }) => {
@@ -894,7 +896,7 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
                   <Table
                     head={[
                       ...['Model', 'Job', 'Asked', 'Failed', 'Usual time', '9 in 10 within'],
-                      ...[...head, 'Error'],
+                      ...[...head, 'Error (guessing)'],
                     ]}
                     rows={byModel(own).map(modelRow)}
                   />

@@ -1,4 +1,4 @@
-import { WIN_RATE } from './profit.ts'
+import { LONG_WIN_RATE, WIN_RATE } from './profit.ts'
 import type { CapGroup } from './coinRules.ts'
 import type { FeedPlan, FeedTrait, Settings } from './types.ts'
 
@@ -119,7 +119,7 @@ export function playbook(settings: Settings): { title: string; rules: string[] }
     {
       title: 'What success means',
       rules: [
-        `A strategy is profitable when at least ${WIN_RATE.profitable}% of its trades win and it makes money after costs. Aim for ${WIN_RATE.goal}% or more. Strategies that hold for days or longer are judged on profit after costs instead, and have to beat random buying, Bitcoin and Solana.`,
+        `A strategy is profitable when at least ${WIN_RATE.profitable}% of its trades win and it makes money after costs. Aim for ${WIN_RATE.goal}% or more. Strategies that hold for days or longer need at least ${LONG_WIN_RATE.profitable}%, ideally ${LONG_WIN_RATE.goal}%, a profit after costs that is no luck, and more than random buying, Bitcoin and Solana made.`,
         'Never reach a win rate by taking tiny profits, holding losing trades longer or loosening a stop.',
       ],
     },

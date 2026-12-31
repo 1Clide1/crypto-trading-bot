@@ -36,10 +36,13 @@ export async function modelScores(database: Database): Promise<ModelScore[]> {
     cost_usd: number | null
     graded: number
     error: number | null
+    guessing: number | null
   }>`
     with accuracy as (
       select provider, model, count(*)::int as graded,
-        avg(power(p_up_first - outcome::int, 2))::float8 as error
+        avg(power(p_up_first - outcome::int, 2))::float8 as error,
+        avg(power(coalesce(stop_pct / (target_pct + stop_pct), 0.5) - outcome::int, 2))::float8
+          as guessing
       from model_answers join decisions on decisions.id = decision_id
       where outcome is not null and p_up_first is not null
       group by provider, model
@@ -53,7 +56,7 @@ export async function modelScores(database: Database): Promise<ModelScore[]> {
       from named where model is not null and job is not null
       group by provider, full_model, job
     )
-    select work.*, coalesce(graded, 0) as graded, error
+    select work.*, coalesce(graded, 0) as graded, error, guessing
     from work left join accuracy on accuracy.provider = work.provider
       and accuracy.model = work.model and work.job in ('judge', 'check')
     order by calls desc, provider, model, job`.execute(database)
@@ -69,6 +72,7 @@ export async function modelScores(database: Database): Promise<ModelScore[]> {
     costUsd: row.cost_usd,
     graded: row.graded,
     error: row.error,
+    guessing: row.guessing,
   }))
 }
 

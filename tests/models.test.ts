@@ -82,7 +82,8 @@ describe('what a model costs and how good it is', () => {
     // From before models were written down.
     store.addCall({ ...call, ...unknown, tokens: 4, model: null, job: null })
     store.saveDecision(decision('one', [answer(0.9, 'good'), answer(0.2, 'poor')], true))
-    store.saveDecision(decision('two', [answer(0.1, 'good')], false))
+    const question = { targetPct: 12, stopPct: 8, minutes: 90 }
+    store.saveDecision({ ...decision('two', [answer(0.1, 'good')], false), question })
     store.saveDecision(decision('three', [answer(0.9, 'good')], null))
     await store.settle()
     const scores = await store.modelScores()
@@ -92,6 +93,9 @@ describe('what a model costs and how good it is', () => {
     expect(scoreOf('good', 'judge')).toMatchObject({ calls: 2, usualMs: 2_000, graded: 2 })
     expect(scoreOf('good', 'judge')!.error).toBeCloseTo(0.01)
     expect(scoreOf('poor', 'judge')!.error).toBeCloseTo(0.64)
+    // Chance is one half for the first question and 40% for the second.
+    expect(scoreOf('good', 'judge')!.guessing).toBeCloseTo((0.5 ** 2 + 0.4 ** 2) / 2)
+    expect(scoreOf('poor', 'judge')!.guessing).toBeCloseTo(0.25)
     expect(scoreOf('good', 'screen')).toMatchObject({ graded: 0, error: null })
     await store.close()
   })
