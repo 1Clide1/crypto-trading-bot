@@ -35,6 +35,8 @@ interface LiveDeps {
   openPaperIds: () => string[]
   announce: (good: boolean, text: string) => void
   onChange: () => void
+  /** Why this trade may not be copied with real money, or null when it may. */
+  mayNotCopy: (position: Position) => string | null
   /** Why a strategy has not earned real money yet. null once its paper results have. */
   notProven: (strategy: StrategyId) => string | null
   service?: SwapService
@@ -192,6 +194,8 @@ export class LiveBroker {
   }
 
   paperBought(position: Position): Promise<void> {
+    // Checked here as well, because this is the last step before real money.
+    if (this.#deps.mayNotCopy(position)) return Promise.resolve()
     return this.#inOrder(() => this.#buy(position))
   }
   /** fraction is of what the paper position still held; closed sells whatever is left. */

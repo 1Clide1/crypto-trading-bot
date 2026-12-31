@@ -88,6 +88,7 @@ class LiveWorld {
       openPaperIds: () => [...this.openPaper],
       announce: vi.fn(),
       onChange: vi.fn(),
+      mayNotCopy: () => null,
       notProven: () => null,
       now: () => this.now,
       settleMs: 0,
