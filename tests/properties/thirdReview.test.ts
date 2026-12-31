@@ -1,0 +1,185 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { engine } from '../../server/engine/index.ts'
+import { confirmOrigin } from '../../server/engine/origin.ts'
+import { launchpadRows } from '../../server/launchpadRows.ts'
+import { LiveMarketFeed } from '../../server/marketFeed.ts'
+import { Origins } from '../../server/origins.ts'
+import { Store } from '../../server/store.ts'
+import { Tryouts } from '../../server/tryouts.ts'
+import { DEFAULT_SETTINGS } from '../../shared/types.ts'
+import type { Account, RankedCoin, Trade } from '../../shared/types.ts'
+import { candidate, position } from '../engine/helpers.ts'
+import { MemoryDatabase } from '../memoryDatabase.ts'
+import { DeskWorld, answer } from './deskWorld.ts'
+
+const NOON = Date.UTC(2026, 11, 30, 12)
+const HOUR = 60 * 60_000
+const postgres = new MemoryDatabase()
+beforeAll(async () => {
+  await postgres.start()
+}, 60_000)
+beforeEach(() => postgres.empty())
+afterAll(() => postgres.stop())
+
+const openStore = async (isAway = false) => {
+  const { database, trouble } = postgres.connect()
+  trouble.isAway = isAway
+  const store = new Store(':memory:', { database, strategies: engine.strategies })
+  await store.open()
+  return { store, trouble }
+}
+const account: Account = {
+  strategy: 'scalp',
+  startUsd: 100,
+  cashUsd: 100,
+  dayStartEquityUsd: 100,
+  equityUsd: 100,
+}
+const bought = (id: string, launchpadId: string) => {
+  const times = { openedAt: NOON, lastPriceAt: NOON }
+  return position({ id, mint: id, symbol: id, launchpadId, entryMcapUsd: 5e6, ...times })
+}
+const listed = (coin = candidate()): RankedCoin => ({
+  coin,
+  wantedBy: ['scalp'],
+  status: 'ready',
+  isTest: false,
+  priority: 80,
+  why: '',
+})
+
+/** Marked `fails` until each is fixed. Then remove `.fails`, and it guards the fix. */
+describe('findings of the third review', () => {
+  it.fails('the transfer fee is read for a coin that has a label too', async () => {
+    const confirm = vi.fn(async () => ({
+      launchpadId: 'stonkfun',
+      status: 'confirmed' as const,
+      evidence: '',
+      transferFeeBps: 300,
+    }))
+    const origins = new Origins({ store: new Store(':memory:'), confirm })
+    const coin = candidate({ launchpad: 'stonkfun', launchpadId: 'stonkfun' })
+    origins.fill([coin])
+    await origins.work()
+    expect(origins.fill([coin])[0]!.transferFeePct).toBe(3)
+  })
+  it.fails('a coin whose transfer fee is unknown is not bought as if it had none', async () => {
+    const world = new DeskWorld()
+    world.facts = { launchpad: 'stonkfun', launchpadId: 'stonkfun', transferFeePct: null }
+    await world.offerOne()
+    expect(world.desk.positions).toEqual([])
+  })
+  it.fails('a coin that falls under $1M while the agents decide is not bought', async () => {
+    const world = new DeskWorld()
+    world.facts = { mcapUsd: 1_010_000, priceUsd: 1 }
+    world.listed = ['CoinA']
+    world.desk.start()
+    await world.scan()
+    world.prices.set('CoinA', 0.96)
+    await world.reply([answer('claude', 0.9), answer('grok', 0.9)])
+    expect(world.desk.positions).toEqual([])
+  })
+  it.fails('the database accepts a coin whose label Jupiter corrected', async () => {
+    const { store } = await openStore()
+    store.saveAccount(account)
+    store.savePrice({
+      ...{ mint: 'coin', symbol: 'coin', at: NOON - 1000, launchpadId: 'met-dbc' },
+      ...{ priceUsd: 1, mcapUsd: 5e6, liquidityUsd: 1e5, m5Pct: 1, h1Pct: 1, h24Pct: 1 },
+      ...{ buys: 1, sells: 1, buyVolumeUsd: 1, sellVolumeUsd: 1, holders: 5, topHoldersPct: 1 },
+    })
+    await store.settle()
+    store.savePosition(bought('coin', 'bags'))
+    await store.settle()
+    expect(await postgres.count('trades')).toBe(1)
+  })
+  it.fails('a buy the database refused does not come in later as a finished trade', async () => {
+    const { store } = await openStore()
+    store.saveAccount(account)
+    const held = bought('bad', 'heaven')
+    store.savePosition(held)
+    await store.settle()
+    const { id, strategy, mint, symbol, openedAt, costUsd, confidence } = held
+    const finished: Trade = {
+      ...{ id, strategy, mint, symbol, openedAt, costUsd, confidence },
+      ...{ closedAt: NOON + HOUR, proceedsUsd: costUsd + 1, pnlUsd: 1, pnlPct: 1 },
+      ...{ feesUsd: 0.1, exitReason: 'trail', entryMcapUsd: 5e6 },
+    }
+    store.dropPosition(id)
+    store.addTrade(finished)
+    await store.settle()
+    expect(await postgres.count('trades')).toBe(0)
+  })
+  it.fails('a new launchpad does not reset settings that could not be read yet', async () => {
+    const launchpads = { ...DEFAULT_SETTINGS.launchpads, 'pump-fun': 'off' as const }
+    const first = await openStore()
+    first.store.saveAccount(account)
+    first.store.saveSettings({ ...DEFAULT_SETTINGS, launchpads })
+    await first.store.settle()
+    const { store, trouble } = await openStore(true)
+    const world = new DeskWorld()
+    world.store = store
+    world.crash()
+    world.desk.setLaunchpad('new:brand.new', 'off')
+    trouble.isAway = false
+    await store.settle()
+    world.desk.readHistory()
+    expect(world.desk.settings.launchpads['pump-fun']).toBe('off')
+  })
+  it.fails('the Launchpads tab shows the results of its coins', () => {
+    const clock = { now: NOON }
+    const tryouts = new Tryouts({
+      engine,
+      store: new Store(':memory:'),
+      settings: () => DEFAULT_SETTINGS,
+      bundledPct: async () => null,
+      now: () => clock.now,
+    })
+    tryouts.note([listed()])
+    clock.now += 10_000
+    const { mint } = candidate()
+    tryouts.onPrices([{ mint, priceUsd: 0.5, liquidityUsd: null, at: clock.now }])
+    const rows = launchpadRows([], tryouts.origins.launchpads, DEFAULT_SETTINGS)
+    expect(rows.find(({ id }) => id === 'pump-fun')!.measured).toBe(1)
+  })
+  it.fails('Solana being busy is not taken for an answer about a coin', async () => {
+    const busy = () => Promise.reject(new Error('code 429'))
+    const mint = '613pZo1z3DRD2iByu31DLTN6oHCr9SdjbgSrM6Z3NmB2'
+    const confirm = vi.fn(() => confirmOrigin(mint, null, busy, busy))
+    const clock = { now: NOON }
+    const store = new Store(':memory:')
+    const origins = new Origins({ store, confirm, now: () => clock.now })
+    const coin = candidate({ mint, launchpad: null, launchpadId: null })
+    for (const later of [0, 3 * HOUR]) {
+      clock.now = NOON + later
+      origins.fill([coin])
+      await origins.work().catch(() => undefined)
+    }
+    expect(confirm).toHaveBeenCalledTimes(2)
+  })
+  it.fails(
+    'a launchpad that is switched off leaves the screen, also between two prices',
+    async () => {
+      vi.useFakeTimers({ toFake: ['Date'], now: NOON })
+      try {
+        const state = { isOff: false, rounds: 0 }
+        const feed = new LiveMarketFeed({
+          coins: async () => [candidate()],
+          // With a trade open, new prices for the screen are asked for less often.
+          prices: async () => (state.rounds++ ? null : new Map()),
+          rank: (coins) => (state.isOff ? [] : coins.map((coin) => listed(coin))),
+          aboutCostPct: () => 1,
+          onRanked: () => undefined,
+          isNeeded: () => true,
+          onChange: () => undefined,
+        })
+        await feed.refresh()
+        state.isOff = true
+        vi.setSystemTime(NOON + 9_000)
+        await feed.refresh()
+        expect(feed.current.coins).toEqual([])
+      } finally {
+        vi.useRealTimers()
+      }
+    },
+  )
+})
