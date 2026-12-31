@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { Charts } from '../server/charts.ts'
+import { inPlainWords } from '../server/engine/http.ts'
 import { Terminal } from '../server/terminal.ts'
 import type { Bar, Candidate } from '../shared/types.ts'
 import { candidate } from './engine/helpers.ts'
@@ -93,6 +94,19 @@ describe('opening a coin', () => {
     }
     vi.useRealTimers()
     expect(bars.mock.calls.length).toBeLessThan(10)
+  })
+  it('stays open with what the feed knows while the source is busy', async () => {
+    const { facts, bars, terminal } = setup()
+    const opening = terminal.showCoin('A')
+    bars.resolve([bar(1)])
+    facts.reject(new Error('HTTP 429 from somewhere'))
+    expect(await opening).not.toBeNull()
+    expect(terminal.state).toMatchObject({ page: 'coin', coin: { details: { mint: 'A' } } })
+  })
+  it('says what went wrong in plain words', () => {
+    expect(inPlainWords('HTTP 429 from lite-api.jup.ag')).toMatch(/busy/)
+    expect(inPlainWords('HTTP 503 from https://x.y/z?a=1')).not.toMatch(/HTTP|x\.y/)
+    expect(inPlainWords('Press Take over first.')).toBe('Press Take over first.')
   })
   it('goes back to the feed when the coin may not be shown after all', async () => {
     const { facts, bars, terminal } = setup()

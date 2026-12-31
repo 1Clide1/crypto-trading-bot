@@ -233,10 +233,10 @@ describe('following them', () => {
       settings: () => DEFAULT_SETTINGS,
       launchpadsOf: async (mints) => new Map(mints.map((mint) => [mint, 'pump-fun'])),
     })
-    // Look, read twice, judge. Then the same again, which must not read anything twice.
+    // Look, read a few at a time, judge. Then the same again, which must not read anything twice.
     for (const _round of Array(10).keys()) {
       await watch.work()
-      clock.now += 3_000 + _round
+      clock.now += 1_000 + _round
     }
     expect(watch.waiting).toBe(0)
     expect(store.wallets().get(ME)).toMatchObject({ status: 'on', trades30d: 25 })
@@ -256,6 +256,39 @@ describe('following them', () => {
     expect(again.walletTrades()).toHaveLength(25)
     expect(again.wallets().get(ME)!.readTo).toBeGreaterThan(start - 2 * 60_000)
     await again.close()
+  })
+  it('loses nothing when the server refuses, says so, and leaves it alone for a minute', async () => {
+    const store = new Store(':memory:')
+    vi.spyOn(store, 'hasReadHistory', 'get').mockReturnValue(true)
+    store.saveWallet(wallet(ME))
+    const clock = { now: NOW }
+    const signed = [{ signature: 'one', blockTime: Math.floor(NOW / 1000), err: null }]
+    const read = vi.fn(
+      async ([question]: { method: string; params: unknown[] }[]): Promise<unknown[]> => {
+        if (question!.method === 'getTransaction') throw new Error('HTTP 429 from Solana')
+        return [signed]
+      },
+    )
+    const watch = new WalletWatch({
+      ...{ store, read, now: () => clock.now, solUsd: () => 100 },
+      ...{ settings: () => DEFAULT_SETTINGS, launchpadsOf: async () => new Map() },
+    })
+    await watch.work()
+    clock.now += 1_000
+    await watch.work()
+    expect(watch.problem).toMatch(/busy/)
+    expect(watch.waiting).toBe(1)
+    const asked = read.mock.calls.length
+    clock.now += 30_000
+    await watch.work()
+    expect(read.mock.calls.length).toBe(asked)
+    read.mockResolvedValue([transaction({ sol: -1, coins: { coin: 5 } })])
+    clock.now += 31_000
+    await watch.work()
+    clock.now += 1_000
+    await watch.work()
+    expect(watch.problem).toBeNull()
+    expect(store.walletTrades()).toHaveLength(1)
   })
   it('gives up on a wallet that strangers flood with coins', async () => {
     const store = new Store(':memory:')

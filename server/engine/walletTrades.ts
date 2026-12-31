@@ -1,7 +1,10 @@
 import type { WalletTrade } from '../../shared/wallets.ts'
 import { asRecord, num, str } from './http.ts'
 
-/** Free, needs no key, and answers many questions in one go. It knows about the last two days. */
+/**
+ * Free and needs no key. It knows about the last two days. It answers many questions about what a
+ * wallet signed in one go, but only one about a transaction.
+ */
 const RPC = 'https://solana-rpc.publicnode.com'
 export const BATCH = 20
 const TIMEOUT_MS = 15_000

@@ -68,6 +68,14 @@ function retryAfterMs(response: Response): number {
   return 5_000
 }
 
+/** An error in words for the person at the screen. */
+export const inPlainWords = (message: string): string =>
+  /^HTTP 429\b/.test(message)
+    ? 'The price source is busy. Try again in a few seconds.'
+    : /^HTTP \d+ from/.test(message)
+      ? 'The price source did not answer. Try again in a moment.'
+      : message
+
 export type FetchJsonOpts = {
   signal?: AbortSignal
   timeoutMs?: number

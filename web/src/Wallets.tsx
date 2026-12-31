@@ -15,6 +15,7 @@ const REFRESH_MS = 15_000
 interface Answer {
   rows: WalletRow[]
   waiting: number
+  problem: string | null
 }
 
 const isRow = (value: unknown): value is Answer =>
@@ -102,6 +103,7 @@ export function Wallets() {
             ? ` ${answer.waiting.toLocaleString()} transactions still have to be read.`
             : ''}
         </p>
+        <Problem>{answer?.problem}</Problem>
       </div>
       <details>
         <summary className="cursor-pointer font-semibold">Add wallets</summary>

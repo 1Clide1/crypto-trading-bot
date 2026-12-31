@@ -54,6 +54,7 @@ import { RANGE_NAMES } from '../shared/chartRanges.ts'
 import { Locals, OWN_FOLDER } from './local/locals.ts'
 import { LiveMarketFeed } from './marketFeed.ts'
 import { LiveBroker } from './live/broker.ts'
+import { inPlainWords } from './engine/http.ts'
 import { aboutCostPct } from './engine/fills.ts'
 import { usualBuyUsd } from './engine/pool.ts'
 import { emptyBelowUsd } from '../shared/playbook.ts'
@@ -673,7 +674,11 @@ const actions: Record<string, (body: Body) => unknown> = {
 }
 
 const MOST_WALLETS = 300
-async function walletRows(): Promise<{ rows: WalletRow[]; waiting: number }> {
+async function walletRows(): Promise<{
+  rows: WalletRow[]
+  waiting: number
+  problem: string | null
+}> {
   const results = await store.walletResults()
   const last = new Map(store.walletTrades().map(({ wallet, at }) => [wallet, at]))
   const rows = [...store.wallets().values()].map((wallet) => ({
@@ -682,7 +687,7 @@ async function walletRows(): Promise<{ rows: WalletRow[]; waiting: number }> {
     lastTradeAt: last.get(wallet.address) ?? null,
     ...(results.get(wallet.address) ?? { graded: 0, up: 0 }),
   }))
-  return { rows, waiting: walletWatch.waiting }
+  return { rows, waiting: walletWatch.waiting, problem: walletWatch.problem }
 }
 
 function sendUpdate() {
@@ -779,7 +784,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
           ? error.issues
               .map((issue) => [issue.path.join('.'), issue.message].filter(Boolean).join(': '))
               .join('; ')
-          : (error as Error).message,
+          : inPlainWords((error as Error).message),
     })
   }
 }

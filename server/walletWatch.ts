@@ -1,14 +1,18 @@
 import { interestIn, judgeWallet } from '../shared/wallets.ts'
-import type { TrackedWallet, WalletInterest, WalletTrade } from '../shared/wallets.ts'
+import type { TrackedWallet, WalletInterest } from '../shared/wallets.ts'
 import type { Candidate, Settings } from '../shared/types.ts'
 import { BATCH, readMany, readSignatures, tradeIn } from './engine/walletTrades.ts'
+import { inPlainWords } from './engine/http.ts'
 import type { Store } from './store.ts'
 
 const MINUTE = 60_000
 const DAY = 24 * 60 * MINUTE
 const LOOK_EVERY_MS = MINUTE
-/** Time between two rounds of reading, so that prices and stops always have room. */
-const READ_EVERY_MS = 3_000
+/** A few transactions a second, one after another, is what a free server can be asked for. */
+const READ_EVERY_MS = 1_000
+const AT_ONCE = 6
+/** After a refusal the server is left alone for this long. */
+const REFUSED_MS = MINUTE
 const JUDGE_EVERY_MS = 5 * MINUTE
 /** The most a server gives in one answer. */
 const MOST_SIGNATURES = 1_000
@@ -16,6 +20,8 @@ const MOST_SIGNATURES = 1_000
 const MOST_WAITING = 20_000
 /** A wallet that gets more than this in a day is sent coins by strangers all the time. */
 const MOST_PER_DAY = 5_000
+/** As many coins as the price source tells about at once. Prices need it more. */
+const ONE_QUESTION = 90
 /** Buys older than this say nothing about what is popular now. */
 const POPULAR_MS = 6 * 60 * MINUTE
 
@@ -54,6 +60,9 @@ export class WalletWatch {
   #readAt = 0
   #judgedAt = 0
   #isBusy = false
+  #restsUntil = 0
+  /** Why nothing can be read now, or null. */
+  problem: string | null = null
   constructor(deps: WatchDeps) {
     this.#deps = deps
   }
@@ -68,7 +77,7 @@ export class WalletWatch {
       .toSorted(([, left], [, right]) => right.bought - left.bought)
       .map(([mint]) => mint)
   }
-  /** How many transactions still have to be read. */
+  /** How many transactions still have to be read, about six a second. */
   get waiting(): number {
     return this.#waiting.length
   }
@@ -83,6 +92,7 @@ export class WalletWatch {
     const { store } = this.#deps
     const now = this.#now()
     if (this.#isBusy || !store.hasReadHistory || !store.wallets().size) return
+    if (now < this.#restsUntil) return
     this.#isBusy = true
     try {
       if (now - this.#lookedAt >= LOOK_EVERY_MS) {
@@ -95,6 +105,10 @@ export class WalletWatch {
         this.#judgedAt = now
         await this.#judge(now)
       }
+      this.problem = null
+    } catch (error) {
+      this.problem = inPlainWords((error as Error).message)
+      this.#restsUntil = now + REFUSED_MS
     } finally {
       this.#isBusy = false
     }
@@ -143,21 +157,19 @@ export class WalletWatch {
   async #readNext(now: number) {
     const solUsd = this.#deps.solUsd()
     if (solUsd === null) return
-    const next = this.#waiting.slice(0, BATCH)
-    const answers = await this.#read(
-      next.map(({ signature }) => ({
-        method: 'getTransaction',
-        params: [
-          signature,
-          { encoding: 'jsonParsed', commitment: 'confirmed', maxSupportedTransactionVersion: 1 },
-        ],
-      })),
-    )
-    this.#waiting = this.#waiting.slice(next.length)
-    next.forEach(({ wallet, signature, at }, index) => {
-      const trade = tradeIn(answers[index], wallet, solUsd)
+    for (const { wallet, signature, at } of this.#waiting.slice(0, AT_ONCE)) {
+      const options = {
+        ...{ encoding: 'jsonParsed', commitment: 'confirmed' },
+        maxSupportedTransactionVersion: 1,
+      }
+      const [answer] = await this.#read([
+        { method: 'getTransaction', params: [signature, options] },
+      ])
+      // Taken from the list only now, so a refusal loses nothing.
+      this.#waiting.shift()
+      const trade = tradeIn(answer, wallet, solUsd)
       if (trade) this.#deps.store.saveWalletTrade({ signature, wallet, at, seenAt: now, ...trade })
-    })
+    }
     this.#refresh(now)
   }
   #refresh(now: number) {
@@ -172,7 +184,9 @@ export class WalletWatch {
     const unknown = [...new Set(trades.map(({ mint }) => mint))].filter(
       (mint) => !this.#launchpads.has(mint),
     )
-    for (const [mint, id] of unknown.length ? await launchpadsOf(unknown.slice(0, 200)) : [])
+    for (const [mint, id] of unknown.length
+      ? await launchpadsOf(unknown.slice(0, ONE_QUESTION))
+      : [])
       this.#launchpads.set(mint, id)
     const { launchpads } = settings()
     const byWallet = Map.groupBy(trades, ({ wallet }) => wallet)
@@ -190,5 +204,3 @@ export class WalletWatch {
     this.#refresh(now)
   }
 }
-
-export type { WalletTrade }

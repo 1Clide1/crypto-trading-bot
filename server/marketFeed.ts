@@ -1,3 +1,4 @@
+import { inPlainWords } from './engine/http.ts'
 import { MIN_MCAP_USD, atPrice } from '../shared/coinRules.ts'
 import type { Candidate, FeedCoin, MarketFeed, RankedCoin } from '../shared/types.ts'
 
@@ -130,12 +131,7 @@ export class LiveMarketFeed {
         })),
       }
     } catch (error) {
-      const { message } = error as Error
-      const isBusy = message.includes('HTTP 429')
-      this.current = {
-        ...this.current,
-        error: isBusy ? 'The price source is busy. Trying again in a few seconds.' : message,
-      }
+      this.current = { ...this.current, error: inPlainWords((error as Error).message) }
     } finally {
       this.#busy = false
       this.#deps.onChange()

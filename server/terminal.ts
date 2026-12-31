@@ -139,7 +139,11 @@ export class Terminal {
     // The chart does not wait for the safety facts, which take longest.
     const loading = this.#deps.bars(mint, known?.details.pairAddress ?? null, this.#range)
     const [details, bars] = await Promise.all([
-      this.#deps.coin(mint),
+      // What the feed knows is enough to look at while the source is busy. A buy asks again.
+      this.#deps.coin(mint).catch((error: unknown) => {
+        if (!known) throw error
+        return known.details
+      }),
       loading.then((bars) => {
         if (known && isWanted() && bars.length) this.#open(this.state.coin!.details, bars)
         return bars
