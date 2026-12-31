@@ -140,12 +140,17 @@ describe('channels that name wallets', () => {
   it('waits when the page refuses, instead of asking again at once', async () => {
     const fetchPage = vi.fn(() => Promise.reject(new Error('HTTP 429 from t.me')))
     const clock = { now: NOW }
+    const settings = { walletChannels: ['SomeChannel'] }
     const channels = new WalletChannels({
       ...{ add: vi.fn(), fetchPage, now: () => clock.now, store: { hasReadHistory: true } },
-      settings: () => ({ walletChannels: ['SomeChannel'] }),
+      settings: () => settings,
     })
     await channels.work()
     expect(channels.problem).toMatch(/SomeChannel could not be read.*429.*20 minutes/)
+    settings.walletChannels = []
+    await channels.work()
+    expect(channels.problem).toBeNull()
+    settings.walletChannels = ['SomeChannel']
     // Half a day, looked at every minute: each wait is longer than the one before.
     for (const minute of Array(12 * 60).keys()) {
       clock.now = NOW + minute * 60_000

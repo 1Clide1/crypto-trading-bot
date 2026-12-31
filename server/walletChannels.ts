@@ -86,6 +86,8 @@ export class WalletChannels {
   async work(): Promise<void> {
     const now = (this.#deps.now ?? Date.now)()
     const { walletChannels: channels } = this.#deps.settings()
+    // Without a channel there is nothing left to have a problem with.
+    if (!channels.length) this.problem = null
     if (this.#isBusy || now < this.#nextAt || !channels.length || !this.#deps.store.hasReadHistory)
       return
     this.#isBusy = true
