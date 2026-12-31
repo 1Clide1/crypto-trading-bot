@@ -1,29 +1,55 @@
-# Trading desk
+# Crypto trading bot
 
 A trading terminal that runs on your own computer. Claude decides what to buy and sell, Grok runs the
 feed of Solana coins and checks each one for tricks, code runs the trades, and every result is recorded so you can see which strategy works.
 
 **It trades with pretend money unless you turn real money on yourself.** See [Real money](#real-money).
 
+> **Not financial advice, and not proven to make money.** In the first 12 finished paper trades it lost $3.66
+> and won 2. It is being rebuilt to learn from its own results. The plan is in
+> [docs/LEARNING_LOOP.md](docs/LEARNING_LOOP.md).
+
 ![Agents working the trading screen](docs/agents.gif)
 
 ## Start it
 
-You need [Node.js](https://nodejs.org) 24 or newer, and [Claude Code](https://claude.com/claude-code)
-signed in.
+You need Windows, [Node.js](https://nodejs.org) 24 or newer, [PostgreSQL](https://www.postgresql.org/download/) 18
+on the same computer, and one AI model: [Claude Code](https://claude.com/claude-code) signed in, or a Cursor
+account for Grok. Both together work best.
 
-```bash
-npm install
-npm start
-```
+1. **Get the code.**
 
-Open <http://localhost:4321>.
+   ```bash
+   git clone https://github.com/1Clide1/crypto-trading-bot.git
+   cd crypto-trading-bot
+   npm install
+   ```
 
-1. **Models.** If Claude Code is signed in on this computer, the app finds it by itself. For Grok, press
-   **Sign in to Grok** and approve it on Cursor's page. The app notices, asks a test question and shows
-   that it works.
-2. **That is all.** The agents start by themselves on live market data. Turn automatic start off in
-   **Settings, Agents and usage**.
+2. **Tell it how to reach the database.** Create `database.local.json` in the project folder. Git ignores it.
+   `admin` is the login you chose while installing PostgreSQL. Make up a long, different password for each of
+   the others; the app creates those logins for you.
+
+   ```json
+   {
+     "host": "127.0.0.1",
+     "port": 5432,
+     "admin": { "user": "postgres", "password": "..." },
+     "app": { "user": "desk_app", "password": "..." },
+     "agents": { "user": "desk_agents", "password": "..." },
+     "test": { "user": "desk_test", "password": "..." }
+   }
+   ```
+
+3. **Create the tables, once, and start.**
+
+   ```bash
+   node server/db/setup.ts
+   npm start
+   ```
+
+4. **Open <http://localhost:4321>.** If Claude Code is signed in on this computer, the app finds it by itself.
+   For Grok, press **Sign in to Grok** and approve it on Cursor's page. The agents then start by themselves on
+   live market data, with paper money. Turn that off in **Settings, Agents and usage**.
 
 ![The desk at work](docs/desk.png)
 
@@ -75,6 +101,8 @@ Three Claude and three Grok characters hover beside the trading screen and say w
   usage, the other does both jobs.
 
 ### The playbook
+
+![The playbook](docs/playbook.png)
 
 **Settings → Playbook** lists every rule in plain words. The agents get the same text with each decision, and
 the code enforces the numbers, so the page, the agents and the code cannot drift apart. In short:
@@ -197,14 +225,32 @@ server/live/     real trades through Jupiter, off by default
 server/terminal.ts  the trading screen the agents work
 server/tryouts.ts   follows every coin a strategy wants, bought or not
 server/desk.ts   the loop that ties it together
+server/store.ts  the only way to the records
+server/db/       tables, checks, the import of old records, backups
 web/             React and Tailwind interface
 ```
 
-| Command          | What it does                      |
-| ---------------- | --------------------------------- |
-| `npm run dev`    | Runs with live reload             |
-| `npm run check`  | Types, lint, formatting and tests |
-| `npm run format` | Formats everything with Prettier  |
+| Command               | What it does                                    |
+| --------------------- | ----------------------------------------------- |
+| `npm run dev`         | Runs with live reload                           |
+| `npm run check`       | Types, lint, formatting and tests               |
+| `npm run format`      | Formats everything with Prettier                |
+| `npm run test:broken` | Breaks each rule and checks that a test notices |
+| `npm run secrets`     | Looks for keys and passwords                    |
+
+### Where the records go
+
+Every record is checked by the app, written to a small file in `data/`, and saved in PostgreSQL moments later,
+which checks it again. A record that fails is set aside with the reason and never used. If the database is
+away, stop-losses keep working, new buys wait, and nothing is lost. Once a day the app adds up every balance
+again, saves a backup, and restores it into an empty database to prove that it works.
+
+### How it is tested
+
+Tests make up thousands of cases, shrink a failure to its smallest example and print how to replay it.
+`npm run test:broken` breaks each safety and money rule on purpose and expects a test to notice. The ideas come
+from the [Blood](https://flaviocopes.com/blood/) language. `npm run secrets` looks for keys and passwords, and
+runs by itself before every push.
 
 Trade history and settings stay in `data/`, which git ignores. The server only listens on your own
 computer and refuses requests from other websites.
