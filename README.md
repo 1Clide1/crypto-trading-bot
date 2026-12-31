@@ -75,7 +75,8 @@ flowchart LR
 
 ### The strategies
 
-Four run side by side, each with its own pretend $100, so they can be compared fairly.
+One of them is in charge and trades the paper pool. The other three follow the same coins without money, so the
+app always knows which one would do better.
 
 | Strategy | Buys                          | Sells at a loss of | Takes profit at      |
 | -------- | ----------------------------- | ------------------ | -------------------- |
@@ -89,9 +90,20 @@ once. **Each coin is bought once and never again**, whether it won or lost.
 
 A sudden drop can fill below the stop. Paper trades copy that, along with fees and price impact.
 
+### One pool of $100
+
+- There is one paper balance, and one strategy at a time trades it. Its name is at the top of the screen.
+- **A failing strategy is replaced.** After at least 10 trades, the app looks at the last 20. When more of them
+  failed than that strategy can afford, or the pool fell 10% since it took over, another one takes over and the
+  name on the screen changes. Code decides when; the agents choose the next from the best results.
+- **Under $20 the money has run out.** The app says why and starts again with $100. The screen counts how often
+  that happened, and a refill is never shown as profit.
+- A strategy that has not proven itself trades at half size.
+
 ### Meet the agents
 
-Three Claude and three Grok characters hover beside the trading screen and say what they concluded.
+Claude and Grok characters hover around the live feed and say what they concluded. Each model has a switch: turn
+one off and its characters leave. When a model is out of usage, they stay, dimmed, with the time it is back.
 
 - **Claude buys and sells.** It answers in about 3 seconds, so it runs the screen and decides every trade.
   When a decision is close, two more Claude agents join.
@@ -110,10 +122,11 @@ the code enforces the numbers, so the page, the agents and the code cannot drift
 
 - **Buy** only when Claude gives a coin at least a 60% chance of rising 10% before it falls 10%. That is about
   what it takes to come out ahead after costs.
-- **Practice first.** For the first 30 trades of each strategy, 50% is enough, so there are results to learn
-  from. These are marked "practice", and real money never copies them.
+- **Learn at half size.** Until a strategy is proven, 50% is enough, at half the usual size, so there are results
+  to learn from. Real money never copies these.
 - **Skip bundled coins.** When wallets linked to each other hold more than 25% of a coin, it is not bought.
-  RugCheck says which wallets are linked, and the app reads what they hold now from Solana.
+  RugCheck says which wallets are linked, and the app reads what they hold now from Solana. Every coin in the feed
+  is scanned, and again right before a buy. A scan that fails means "unknown", and unknown is not bought.
 - **Skip expensive coins.** Nothing is bought when getting in and out costs more than 3%.
 - **Learn from every coin.** Each coin a strategy wants is followed with its real stop, targets and costs, bought
   or not. Those results set the odds the agents start from and what the feed looks for.
@@ -148,6 +161,16 @@ Claude works the feed in front of you, from the top. You see its pointer move, a
 underneath. It gives one command at a time: open the feed, scroll, open a coin, consider buying, sell, or
 wait. Code checks the command and carries it out. When a coin becomes Ready, the desk looks at it right away
 instead of waiting for the next scan.
+
+### What each row shows
+
+- **What it costs:** "About 1.6% to buy and sell" is what you lose by buying and selling the coin at the same
+  price. It has to rise more than that before a trade makes money.
+- **Linked wallets:** how many probably belong together, in how many groups, and what they hold.
+- **Exchanges:** which large exchanges list the coin, found by its address and never by its name. A coin on
+  several exchanges comes a little higher, which is no reason to buy it.
+
+A coin's page opens with its chart. Coins high in the feed are loaded ahead, so theirs appears at once.
 
 ### Launchpads
 
@@ -201,7 +224,7 @@ Real money**:
    Never paste a key into a chat or a website, and never enter a recovery phrase anywhere.
 3. Type `TEST TRADE` to buy BONK with 15% of the wallet and sell it straight back. Links to both
    transactions show that it worked.
-4. The switch stays **locked until paper trading proves a strategy makes money**, on the seven checks
+4. The switch stays **locked until paper trading proves a strategy makes money**, on the checks
    described [below](#is-it-ready-for-real-money). Then choose a strategy, the size of each trade and the most you accept to lose in total,
    then type `TRADE REAL MONEY`. Real trades then copy that strategy's paper trades, one coin at a time.
 
@@ -218,8 +241,8 @@ In a real test, a $0.63 buy and its sale both went through in about 2 seconds to
 ![Analytics](docs/analytics.png)
 
 No strategy wins 99% of its trades. The analytics tab uses a goal that can be measured: being 99% sure
-that the average trade makes money after fees, over at least 200 trades and 14 days, plus five other
-checks. Until all of them pass, treat every strategy as unproven.
+that the average trade makes money after fees, over at least 200 trades and 14 days, plus the other
+checks on that tab. Until all of them pass, treat every strategy as unproven.
 
 **First results are negative.** We replayed 36 simple buy-the-rise rules on 35 recent coins, and none
 made money after fees. On the 26 coins this app would accept, the scalping rule lost 4.7% per trade,
@@ -256,10 +279,12 @@ server/live/     real trades through Jupiter, off by default
 server/terminal.ts  the trading screen the agents work
 server/priceLog.ts  saves prices once a minute
 server/earlyRises.ts  keeps out coins that rose to $1M at once
+server/bundlerScans.ts  finds wallets that probably belong together
+server/listings.ts  finds the exchanges that list a coin
 server/tryouts.ts   follows every coin a strategy wants, bought or not
 server/desk.ts   the loop that ties it together
 server/store.ts  the only way to the records
-server/db/       tables, checks, the import of old records, backups
+server/db/       tables, checks, backups
 web/             React and Tailwind interface
 ```
 
