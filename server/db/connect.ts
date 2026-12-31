@@ -14,6 +14,7 @@ import { exchangeListings } from './migrations/0007_exchange_listings.ts'
 import { listingsGone } from './migrations/0008_listings_gone.ts'
 import { coinLooks } from './migrations/0009_coin_looks.ts'
 import { candleReading } from './migrations/0010_candle_reading.ts'
+import { modelCosts } from './migrations/0011_model_costs.ts'
 import type { Tables } from './tables.ts'
 
 export type Database = Kysely<Tables>
@@ -73,6 +74,7 @@ export const MIGRATIONS = {
   '0008_listings_gone': listingsGone,
   '0009_coin_looks': coinLooks,
   '0010_candle_reading': candleReading,
+  '0011_model_costs': modelCosts,
 }
 
 export async function migrate(

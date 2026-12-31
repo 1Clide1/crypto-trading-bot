@@ -1,10 +1,12 @@
 import type {
+  ModelJob,
   ProviderId,
   ProviderUsage,
   Routing,
   Settings,
   UsageLevel,
 } from '../../shared/types.ts'
+import type { Reply } from './judges.ts'
 import type { Store } from '../store.ts'
 
 export interface LimitWindow {
@@ -78,7 +80,12 @@ export class UsageTracker {
   }
   record(
     provider: ProviderId,
-    call: { tokens: number; latencyMs: number; error?: string },
+    call: Pick<Reply, 'tokens' | 'tokensIn' | 'tokensOut' | 'costUsd'> & {
+      latencyMs: number
+      model?: string
+      job?: ModelJob
+      error?: string
+    },
     now = Date.now(),
   ) {
     const state = this.#states[provider]
@@ -91,6 +98,11 @@ export class UsageTracker {
       tokens: call.tokens,
       latencyMs: call.latencyMs,
       ok: !call.error,
+      model: call.model ?? null,
+      job: call.job ?? null,
+      tokensIn: call.tokensIn ?? null,
+      tokensOut: call.tokensOut ?? null,
+      costUsd: call.costUsd ?? null,
     })
     if (state.failuresInRow >= 3 && !(state.blockedUntil && state.blockedUntil > now)) {
       this.reportBlocked(provider, now + 10 * MIN, `failed 3 times in a row: ${call.error}`)

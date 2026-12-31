@@ -712,6 +712,26 @@ export interface FeedPick {
   facts?: PickFacts
 }
 /** How one part of the feed did after an hour, with the expected cost of trading taken off. */
+/** What a model is asked to do. */
+export type ModelJob = 'judge' | 'check' | 'feed' | 'strategy' | 'screen' | 'test'
+/** How well one model does one job. */
+export interface ModelScore {
+  provider: string
+  model: string
+  job: string
+  calls: number
+  failed: number
+  /** Half of the answers came within this time. */
+  usualMs: number | null
+  /** Nine in ten answers came within this time. */
+  slowMs: number | null
+  tokens: number | null
+  /** At list price. A subscription does not charge it, but it shows which model is cheap. */
+  costUsd: number | null
+  graded: number
+  /** From 0, always right and sure, to 1. Always saying 50% scores 0.25. */
+  error: number | null
+}
 export interface PickResult {
   group: PickGroup
   known: number

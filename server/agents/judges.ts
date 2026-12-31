@@ -3,6 +3,7 @@ import type {
   Candidate,
   JudgeAnswer,
   JudgeFailure,
+  ModelJob,
   ProviderId,
   Settings,
   StrategyId,
@@ -39,6 +40,12 @@ export const SEATS = [
 
 type Seat = (typeof SEATS)[number]
 const SAFETY = SEATS[2]
+/** What the character says it is thinking about. */
+const TOPICS = {
+  feed: 'the feed',
+  strategy: 'the next strategy',
+  screen: 'the next move',
+} as const satisfies Partial<Record<ModelJob, string>>
 interface Subject {
   symbol: string
   prompt: string
@@ -115,6 +122,10 @@ export interface Reply {
   value: unknown
   model: string
   tokens: number
+  tokensIn?: number
+  tokensOut?: number
+  /** At list price. Missing: the provider does not say. */
+  costUsd?: number
 }
 
 export function systemPrompt(focus: string) {
@@ -268,7 +279,7 @@ export class Judges {
       schema: TUNING_SCHEMA,
     }
     const ask = async (provider: ProviderId | undefined): Promise<Tuning | null> => {
-      const value = provider ? await this.#consult(provider, 'the feed', user, question) : null
+      const value = provider ? await this.#consult(provider, 'feed', user, question) : null
       return provider && value !== null
         ? { ...readTuning(user, value, Object.keys(feed.launchpadsNow)), provider, at: Date.now() }
         : null
@@ -288,7 +299,7 @@ export class Judges {
   ): Promise<{ provider: ProviderId; strategy: StrategyId; reason: string } | null> {
     const provider = leadOf(this.#usage.routing(settings).active)
     if (!provider) return null
-    const value = await this.#consult(provider, 'the next strategy', settings, {
+    const value = await this.#consult(provider, 'strategy', settings, {
       system: STRATEGY_PROMPT,
       prompt: JSON.stringify({
         why_the_last_one_stopped: reason,
@@ -319,7 +330,7 @@ export class Judges {
   ): Promise<{ provider: ProviderId; value: unknown } | null> {
     const provider = leadOf(this.#usage.routing(settings).active)
     if (!provider) return null
-    const value = await this.#consult(provider, 'the next move', settings, {
+    const value = await this.#consult(provider, 'screen', settings, {
       system: pilotPrompt(settings),
       prompt: request,
       schema: PILOT_SCHEMA,
@@ -330,25 +341,27 @@ export class Judges {
   /** One question that is not about judging a coin. null when it could not be answered. */
   async #consult(
     provider: ProviderId,
-    topic: string,
+    job: keyof typeof TOPICS,
     settings: Settings,
     question: Pick<Ask, 'system' | 'prompt' | 'schema'>,
   ): Promise<unknown> {
     const startedAt = Date.now()
+    const topic = TOPICS[job]
     const model = provider === 'claude' ? settings.claudeModel : settings.grokModel
     this.#update(provider, SEATS[0], (agent) => ({
       thinkingAbout: [...agent.thinkingAbout, topic],
     }))
     try {
-      const { value, tokens } = await this.#ask[provider](
+      const reply = await this.#ask[provider](
         { ...question, model, timeoutMs: 30_000 },
         this.#usage,
       )
-      this.#usage.record(provider, { tokens, latencyMs: Date.now() - startedAt })
-      return value
+      this.#usage.record(provider, { ...reply, job, latencyMs: Date.now() - startedAt })
+      return reply.value
     } catch (failure) {
       const error = (failure as Error).message.slice(0, 240)
-      this.#usage.record(provider, { tokens: 0, latencyMs: Date.now() - startedAt, error })
+      const latencyMs = Date.now() - startedAt
+      this.#usage.record(provider, { model, job, tokens: 0, latencyMs, error })
       return null
     } finally {
       this.#update(provider, SEATS[0], (agent) => ({
@@ -362,7 +375,7 @@ export class Judges {
     provider: ProviderId,
     settings: Settings,
   ): Promise<{ ok: boolean; detail: string }> {
-    const answer = await this.#askOne(provider, SEATS[0], PRACTICE_COIN, settings)
+    const answer = await this.#askOne(provider, SEATS[0], PRACTICE_COIN, settings, 'test')
     this.#update(provider, SEATS[0], () => ({ said: null }))
     return 'error' in answer
       ? { ok: false, detail: answer.error }
@@ -387,7 +400,7 @@ export class Judges {
     const helper = helperOf(active)
     const checking =
       helper && helper !== lead
-        ? this.#askSeats(helper, chosen.length ? chosen : [SAFETY], subject, settings)
+        ? this.#askSeats(helper, chosen.length ? chosen : [SAFETY], subject, settings, 'check')
         : null
     const decided = await this.#askLead(lead, chosen, subject, settings)
     if (!checking) return decided
@@ -415,13 +428,14 @@ export class Judges {
     seats: readonly Seat[],
     subject: Subject,
     settings: Settings,
+    job: ModelJob = 'judge',
   ): Promise<Verdicts> {
     // Near the limit only one seat is used, so the model stays available for longer.
     const isLow = this.#usage.usage(provider, settings).level === 'warn'
     const results = await Promise.all(
       seats
         .slice(0, isLow ? 1 : seats.length)
-        .map((seat) => this.#askOne(provider, seat, subject, settings)),
+        .map((seat) => this.#askOne(provider, seat, subject, settings, job)),
     )
     return {
       answers: results.flatMap((result) => ('error' in result ? [] : [result])),
@@ -434,6 +448,7 @@ export class Judges {
     seat: Seat,
     { symbol, prompt }: Subject,
     settings: Settings,
+    job: ModelJob,
   ): Promise<JudgeAnswer | JudgeFailure> {
     const startedAt = Date.now()
     const model = provider === 'claude' ? settings.claudeModel : settings.grokModel
@@ -452,17 +467,18 @@ export class Judges {
       problem: null,
     }))
     try {
-      const { tokens, value, model: answeredBy } = await this.#ask[provider](ask, this.#usage)
-      const answer = parseAnswer(value)
+      const reply = await this.#ask[provider](ask, this.#usage)
+      const { tokens, model: answeredBy } = reply
+      const answer = parseAnswer(reply.value)
       const latencyMs = Date.now() - startedAt
-      this.#usage.record(provider, { tokens, latencyMs })
+      this.#usage.record(provider, { ...reply, job, latencyMs })
       const said = { symbol, text: answer.note, pUpFirst: answer.pUpFirst, at: Date.now() }
       this.#update(provider, seat, (agent) => ({ ...finished(agent), said }))
       return { provider, seat: seat.name, model: answeredBy, ...answer, latencyMs, tokens }
     } catch (failure) {
       const latencyMs = Date.now() - startedAt
       const error = (failure as Error).message.slice(0, 240)
-      this.#usage.record(provider, { tokens: 0, latencyMs, error })
+      this.#usage.record(provider, { model, job, tokens: 0, latencyMs, error })
       this.#update(provider, seat, (agent) => ({ ...finished(agent), problem: error }))
       return { provider, seat: seat.name, error, latencyMs }
     }

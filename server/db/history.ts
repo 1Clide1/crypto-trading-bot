@@ -365,6 +365,11 @@ export async function readHistory(db: Database, callsSince: number): Promise<His
       tokens: row.tokens,
       latencyMs: row.latency_ms,
       ok: row.is_ok,
+      model: row.model,
+      job: row.job,
+      tokensIn: row.tokens_in,
+      tokensOut: row.tokens_out,
+      costUsd: maybe(row.cost_usd),
     })),
   }
 }

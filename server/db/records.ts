@@ -32,6 +32,12 @@ export interface UsageCall {
   tokens: number
   latencyMs: number
   ok: boolean
+  model: string | null
+  job: string | null
+  tokensIn: number | null
+  tokensOut: number | null
+  /** null: the provider does not say. */
+  costUsd: number | null
 }
 /** Every kind of record the app saves, under the name it waits in the queue with. */
 export interface Records {
@@ -277,6 +283,11 @@ export const SCHEMAS: { [Name in Kind]: z.ZodType<Records[Name]> } = {
     tokens: amount,
     latencyMs: amount,
     ok: z.boolean(),
+    model: text.nullable(),
+    job: text.nullable(),
+    tokensIn: amount.nullable(),
+    tokensOut: amount.nullable(),
+    costUsd: amount.nullable(),
   }),
   pick: z
     .strictObject({
@@ -765,6 +776,11 @@ export const WRITERS: { [Name in Kind]: (trx: Write, record: Records[Name]) => P
         tokens: Math.round(record.tokens),
         latency_ms: Math.round(record.latencyMs),
         is_ok: record.ok,
+        model: record.model,
+        job: record.job,
+        tokens_in: record.tokensIn,
+        tokens_out: record.tokensOut,
+        cost_usd: record.costUsd,
       })
       .onConflict((conflict) => conflict.column('id').doNothing())
       .execute()

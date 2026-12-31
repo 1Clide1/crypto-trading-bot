@@ -258,7 +258,7 @@ async function lookAfterRecords() {
   if (care.isBusy || care.day === today) return
   care.isBusy = true
   try {
-    const { mismatches, problem } = await lookAfterDatabase(
+    const { mismatches, madeUp, problem } = await lookAfterDatabase(
       database,
       databaseSettings,
       APP_DATABASE,
@@ -267,6 +267,11 @@ async function lookAfterRecords() {
     for (const { name, cashUsd, expectedUsd } of mismatches) {
       const reason = `The ${name} balance holds $${cashUsd.toFixed(2)}, but its trades add up to $${expectedUsd.toFixed(2)}.`
       store.reportIssue('balances', reason)
+      desk.say('desk', 'bad', reason)
+    }
+    if (madeUp.length) {
+      const reason = `The database holds records that cannot be real: ${madeUp.join(', ')}.`
+      store.reportIssue('database', reason)
       desk.say('desk', 'bad', reason)
     }
     if (problem) desk.say('desk', 'bad', `Today's backup did not work. ${problem}`)
@@ -522,6 +527,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       return void req.on('close', () => clients.delete(res))
     }
     if (req.method === 'GET' && name === 'analytics') return json(res, 200, desk.analytics())
+    if (req.method === 'GET' && name === 'models') return json(res, 200, await store.modelScores())
     if (req.method === 'GET' && name === 'backtest')
       return json(
         res,

@@ -9,6 +9,8 @@ import type {
   DeskSnapshot,
   EquityPoint,
   GroupRecord,
+  ModelJob,
+  ModelScore,
   PickGroup,
   PickedBy,
   Projection,
@@ -218,6 +220,35 @@ function lookRow(result: LookResult) {
   }
 }
 
+const JOBS: Record<ModelJob, string> = {
+  judge: 'Judges coins',
+  check: 'Second opinion',
+  feed: 'Runs the feed',
+  strategy: 'Chooses a strategy',
+  screen: 'Works the screen',
+  test: 'Connection test',
+}
+const ENOUGH_GRADES = 20
+const isJob = (job: string): job is ModelJob => Object.hasOwn(JOBS, job)
+const seconds = (ms: number | null) => (ms === null ? 'none yet' : `${(ms / 1000).toFixed(1)} s`)
+const modelRow = ({ model, job, calls, failed, ...score }: ModelScore) => ({
+  key: `${model}:${job}`,
+  cells: [
+    model,
+    isJob(job) ? JOBS[job] : job,
+    calls,
+    share((failed / calls) * 100),
+    seconds(score.usualMs),
+    seconds(score.slowMs),
+    score.costUsd === null ? 'not told' : `$${(score.costUsd * 100).toFixed(2)}`,
+    job !== 'judge' && job !== 'check'
+      ? 'not graded'
+      : score.error === null || score.graded < ENOUGH_GRADES
+        ? `needs ${ENOUGH_GRADES - score.graded} more`
+        : score.error.toFixed(3),
+  ],
+})
+
 const PLACE: Record<PickGroup, string> = {
   ready: 'Ready: a strategy wanted it',
   top: 'Top 10, not ready',
@@ -351,6 +382,7 @@ function headline(report: DeskReport): string {
 export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }) {
   const [report, setReport] = useState<DeskReport | null>(null)
   const [test, setTest] = useState<Backtest | null>(null)
+  const [models, setModels] = useState<ModelScore[]>([])
   const [failed, setFailed] = useState(false)
   const latest = desk.trades[0]?.id
   useEffect(() => {
@@ -360,6 +392,7 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
     return () => clearInterval(timer)
   }, [latest])
   useEffect(() => {
+    void get<ModelScore[]>('models').then(setModels, () => null)
     void get<Backtest | null>('backtest').then(setTest, () => null)
   }, [])
 
@@ -638,6 +671,28 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
             ],
           }))}
         />
+      </Section>
+      <Section
+        title="What each model costs, and how well it works"
+        note="Cost is the list price of 100 answers. Your subscription does not charge it, but it shows which model is cheap enough for simple work. Error works as above: 0.25 is guessing."
+      >
+        {models.length ? (
+          <Table
+            head={[
+              'Model',
+              'Job',
+              'Asked',
+              'Failed',
+              'Usual time',
+              '9 in 10 within',
+              '100 answers',
+              'Error',
+            ]}
+            rows={models.map(modelRow)}
+          />
+        ) : (
+          <p className="text-soft">Appears after the next question to a model.</p>
+        )}
       </Section>
       {test && (
         <Section

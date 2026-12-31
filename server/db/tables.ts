@@ -261,6 +261,11 @@ export interface Tables {
     tokens: number
     latency_ms: number
     is_ok: boolean
+    model: string | null
+    job: string | null
+    tokens_in: number | null
+    tokens_out: number | null
+    cost_usd: MaybeExact
   }
   uptime: { started_at: Date; last_seen_at: Date; end_reason: string | null }
   data_issues: {

@@ -82,6 +82,8 @@ interface Message {
   structured_output?: unknown
   usage?: Record<string, number | undefined>
   modelUsage?: Record<string, unknown>
+  /** Of this question only, because the memory is cleared after each. */
+  total_cost_usd?: number
 }
 
 /**
@@ -245,13 +247,17 @@ export async function askClaude(request: Ask, usage: UsageTracker): Promise<Repl
   if (!message.structured_output)
     throw new Error((message.result ?? message.subtype ?? 'no result from Claude').slice(0, 240))
   const tokenCount = (field: string) => message.usage?.[field] ?? 0
+  const tokensIn =
+    tokenCount('input_tokens') +
+    tokenCount('cache_creation_input_tokens') +
+    tokenCount('cache_read_input_tokens')
+  const tokensOut = tokenCount('output_tokens')
   return {
     value: message.structured_output,
     model: Object.keys(message.modelUsage ?? {}).at(-1) ?? request.model,
-    tokens:
-      tokenCount('input_tokens') +
-      tokenCount('cache_creation_input_tokens') +
-      tokenCount('cache_read_input_tokens') +
-      tokenCount('output_tokens'),
+    tokens: tokensIn + tokensOut,
+    tokensIn,
+    tokensOut,
+    ...(message.total_cost_usd === undefined ? {} : { costUsd: message.total_cost_usd }),
   }
 }

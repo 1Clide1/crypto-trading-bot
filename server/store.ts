@@ -5,6 +5,7 @@ import type {
   DatabaseHealth,
   Decision,
   EquityPoint,
+  ModelScore,
   BundlerCheck,
   CoinListings,
   EarlyRiseRecord,
@@ -25,6 +26,7 @@ import type { Tables } from './db/tables.ts'
 import { readHistory } from './db/history.ts'
 import { coinsNeedingCandles } from './db/candles.ts'
 import type { CandleRecord, HistoryNeed } from './db/candles.ts'
+import { modelScores } from './db/models.ts'
 import { lookResults, settleLooks } from './db/looks.ts'
 import { LocalQueue } from './db/localQueue.ts'
 import type { Waiting } from './db/localQueue.ts'
@@ -589,6 +591,9 @@ export class Store {
   }
   calls(since: number): UsageCall[] {
     return this.#list('call').filter((call) => call.at >= since)
+  }
+  async modelScores(): Promise<ModelScore[]> {
+    return this.#database ? modelScores(this.#database) : []
   }
   picks(): FeedPick[] {
     return this.#list('pick')

@@ -44,6 +44,27 @@ export async function recheckBalances(database: Database): Promise<Mismatch[]> {
   }))
 }
 
+/** Only these write to the real database. Anything else came from a test. */
+const PRICE_SOURCES = ['jupiter']
+const CANDLE_SOURCES = ['geckoterminal', 'coinbase']
+
+/** Records that cannot be real. An empty list means none were found. */
+export async function findMadeUp(database: Database): Promise<string[]> {
+  const total = (query: string) => sql<string>`(${sql.raw(query)})`
+  const listed = (sources: string[]) => sources.map((source) => `'${source}'`).join(', ')
+  const { rows } = await sql<{ coins: string; prices: string; candles: string }>`select
+    ${total("select count(*) from coins where mint !~ '^[1-9A-HJ-NP-Za-km-z]{32,44}$'")} as coins,
+    ${total(`select count(*) from prices where source not in (${listed(PRICE_SOURCES)})`)} as prices,
+    ${total(`select count(*) from candle_series where source not in (${listed(CANDLE_SOURCES)})`)}
+      as candles`.execute(database)
+  const [found] = rows
+  return [
+    [found!.coins, 'coins without a real address'],
+    [found!.prices, 'prices from an unknown source'],
+    [found!.candles, 'price histories from an unknown source'],
+  ].flatMap(([count, what]) => (Number(count) ? [`${count} ${what}`] : []))
+}
+
 /** The share of a day's records that failed a check. null: nothing was recorded that day. */
 export async function failedShare(database: Database, day: Date): Promise<number | null> {
   const next = new Date(day.getTime() + 24 * 60 * 60_000)
@@ -158,6 +179,7 @@ export async function testRestore(
 
 export interface DailyReport {
   mismatches: Mismatch[]
+  madeUp: string[]
   failedYesterday: number | null
   backup: string | null
   /** null when everything went well. */
@@ -172,6 +194,7 @@ export async function lookAfterDatabase(
   folder = 'data/backups',
 ): Promise<DailyReport> {
   const mismatches = await recheckBalances(database)
+  const madeUp = await findMadeUp(database)
   const yesterday = new Date(Date.now() - 24 * 60 * 60_000)
   yesterday.setHours(0, 0, 0, 0)
   const failedYesterday = await failedShare(database, yesterday)
@@ -181,11 +204,12 @@ export async function lookAfterDatabase(
     const isEmpty = !Object.values(restored).some((rows) => rows > 0)
     return {
       mismatches,
+      madeUp,
       failedYesterday,
       backup,
       problem: isEmpty ? 'The backup came back empty.' : null,
     }
   } catch (error) {
-    return { mismatches, failedYesterday, backup: null, problem: (error as Error).message }
+    return { mismatches, madeUp, failedYesterday, backup: null, problem: (error as Error).message }
   }
 }
