@@ -1,11 +1,15 @@
+import { createHash } from 'node:crypto'
 import type { Candidate, Window } from '../shared/types.ts'
 import { MIN_MCAP_USD } from '../shared/coinRules.ts'
 import { databaseConfig, openDatabase } from './db/connect.ts'
+import type { Database } from './db/connect.ts'
 import { readSeries } from './db/candles.ts'
+import { finishBlindTurn, moveOnWhenUsedUp, saveResult, takeBlindTurn } from './db/labResults.ts'
+import type { LabVersion, Stage } from './db/labResults.ts'
 import { APP_DATABASE } from './db/setup.ts'
 import type { CandleBar } from './engine/candles.ts'
 import { judge, stagesOf } from './engine/lab.ts'
-import type { Entry, LabStrategy, Series } from './engine/lab.ts'
+import type { Entry, Judgement, LabStrategy, Series } from './engine/lab.ts'
 import { STRATEGIES, signalsFor } from './engine/strategies.ts'
 
 const MINUTE = 60_000
@@ -141,58 +145,134 @@ const whileAllowed = (
   }
 }
 
+/** Changes with every change to the rules or the exits, so no result is ever taken over. */
+export function versionOf(strategyId: string, { wants, leaves, exit }: LabStrategy): string {
+  // The rules use these, so a change in one of them is a change of the strategy.
+  const shared = [signalsFor, windowOf, changePct, averageClose, startOf].map(String)
+  const rules = JSON.stringify([String(wants), String(leaves), exit, shared])
+  return `${strategyId}@${createHash('sha256').update(rules).digest('hex').slice(0, 12)}`
+}
+
+interface Group {
+  title: string
+  style: LabVersion['style']
+  strategies: LabStrategy[]
+  minutes: number
+  lowestUsd: number
+  days: number
+  isOnce: boolean
+  /** Trades it needs in both backtests and in the blind test. */
+  needed: [number, number, number]
+}
+const ESTABLISHED = { lowestUsd: ESTABLISHED_MCAP_USD, days: ESTABLISHED_DAYS, isOnce: false }
+const GROUPS: Group[] = [
+  {
+    ...{ title: 'Hourly: trades within a day', style: 'day', strategies: DAY_STRATEGIES },
+    ...{ minutes: 5, lowestUsd: MIN_MCAP_USD, days: 0, isOnce: true, needed: [100, 50, 50] },
+  },
+  {
+    ...{ title: 'Daily: trades of 1 to 30 days', style: 'swing', strategies: SWING_STRATEGIES },
+    ...{ minutes: 60, needed: [50, 25, 25], ...ESTABLISHED },
+  },
+  {
+    ...{ title: 'Monthly: holding for longer', style: 'hold', strategies: HOLD_STRATEGIES },
+    ...{ minutes: 1_440, needed: [50, 25, 25], ...ESTABLISHED },
+  },
+]
+
+/** The coins of a group, with the rule that says when each may be bought. */
+async function marketOf(database: Database, { minutes, lowestUsd, days }: Group, isBlind = false) {
+  const all = await readSeries(database, minutes, isBlind)
+  const coins = all.filter(({ mint }) => !BENCHMARKS.includes(mint))
+  const supplyOf = new Map(
+    coins.flatMap(({ bars, supply }) =>
+      supply === null || !bars[0] ? [] : [[bars[0], supply] as const],
+    ),
+  )
+  const others: Series[] = all.filter(({ mint }) => BENCHMARKS.includes(mint))
+  return { coins, others, may: whileAllowed(supplyOf, lowestUsd, days) }
+}
+
 const inPercent = (value: number | null) => (value === null ? 'unknown' : `${value.toFixed(2)}%`)
+function describe(found: Judgement, tradesNeeded: number): string {
+  const instead = Object.entries(found.insteadPct)
+    .map(([name, value]) => `${name} ${inPercent(value)}`)
+    .join(', ')
+  const verdict = found.hasPassed
+    ? 'NOT REJECTED'
+    : found.trades < tradesNeeded
+      ? 'not known yet'
+      : 'rejected'
+  const months = found.months
+    .map(({ month, trades, averagePct }) => `${month} ${inPercent(averagePct)} (${trades})`)
+    .join(', ')
+  return `${verdict}. ${found.why}
+  ${found.trades} trades in ${found.coins} coins, average ${inPercent(found.averagePct)}, won ${inPercent(found.wonPct)}, surely above ${inPercent(found.surelyAbovePct)}. At random ${inPercent(found.chancePct)}. Instead: ${instead}${months ? `\n  By month: ${months}` : ''}`
+}
+
+/** Its one look at the hidden prices. Only says whether it passed. */
+async function blindTest(
+  database: Database,
+  group: Group,
+  strategy: LabStrategy,
+  second: Judgement,
+) {
+  const { name } = strategy
+  const strategyId = idOf(name)
+  const version = {
+    strategyId,
+    name,
+    style: group.style,
+    versionId: versionOf(strategyId, strategy),
+  }
+  const middlePct = second.averagePct ?? 0
+  const lowPct = Math.min(middlePct, second.surelyAbovePct ?? middlePct)
+  const expected = { lowPct, middlePct, highPct: 2 * middlePct - lowPct, trades: second.trades }
+  const turn = await takeBlindTurn(database, version.versionId, expected, Date.now())
+  if ('refused' in turn) return turn.refused
+  const { coins, others, may } = await marketOf(database, group, true)
+  const options = { costPct: COST_PCT, isOnce: group.isOnce, period: turn }
+  const found = judge({ ...strategy, may }, coins, options, group.needed[2], others)
+  return (await finishBlindTurn(database, version, turn, found, Date.now())) ? 'passed' : 'failed'
+}
+const idOf = (name: string) => `lab-${name.split(':')[0]!.toLowerCase()}`
 
 if (import.meta.main) {
   const config = databaseConfig()
   if (!config) throw new Error('database.local.json is missing.')
   // The agents' login, because the database itself then refuses the prices of the blind test.
-  const database = openDatabase(config, 'agents', APP_DATABASE)
+  const reading = openDatabase(config, 'agents', APP_DATABASE)
+  const writing = openDatabase(config, 'app', APP_DATABASE)
   const now = Date.now()
   const { first, second } = stagesOf(now - 183 * DAY, now)
-  for (const { title, strategies, minutes, lowestUsd, days, isOnce, needed } of [
-    {
-      ...{ title: 'Day trades', strategies: DAY_STRATEGIES, minutes: 5, days: 0, isOnce: true },
-      ...{ lowestUsd: MIN_MCAP_USD, needed: [100, 50] },
-    },
-    {
-      ...{ title: 'Swing trades', strategies: SWING_STRATEGIES, minutes: 60, isOnce: false },
-      ...{ lowestUsd: ESTABLISHED_MCAP_USD, days: ESTABLISHED_DAYS, needed: [50, 25] },
-    },
-    {
-      ...{ title: 'Holding', strategies: HOLD_STRATEGIES, minutes: 1_440, isOnce: false },
-      ...{ lowestUsd: ESTABLISHED_MCAP_USD, days: ESTABLISHED_DAYS, needed: [50, 25] },
-    },
-  ]) {
-    const all = await readSeries(database, minutes)
-    const others: Series[] = all.filter(({ mint }) => BENCHMARKS.includes(mint))
-    const coins = all.filter(({ mint }) => !BENCHMARKS.includes(mint))
-    const supplyOf = new Map(
-      coins.flatMap(({ bars, supply }) =>
-        supply === null || !bars[0] ? [] : [[bars[0], supply] as const],
-      ),
-    )
+  for (const group of GROUPS) {
+    const { coins, others, may } = await marketOf(reading, group)
     const candles = coins.reduce((total, { bars }) => total + bars.length, 0)
-    console.info(`\n${title}: ${coins.length} coins, ${candles} candles.`)
-    for (const [stage, period, tradesNeeded, costPct] of [
-      ['oldest 60%', first, needed[0]!, COST_PCT],
-      ['next 20%, 1.5 times the costs', second, needed[1]!, 1.5 * COST_PCT],
-    ] as const)
-      for (const strategy of strategies) {
-        const options = { costPct, isOnce, period }
-        const allowed = { ...strategy, may: whileAllowed(supplyOf, lowestUsd, days) }
-        const found = judge(allowed, coins, options, tradesNeeded, others)
-        const instead = Object.entries(found.insteadPct)
-          .map(([name, value]) => `${name} ${inPercent(value)}`)
-          .join(', ')
-        console.info(
-          `${strategy.name}, ${stage}: ${found.hasPassed ? 'NOT REJECTED' : found.trades < tradesNeeded ? 'not known yet' : 'rejected'}. ${found.why}
-  ${found.trades} trades in ${found.coins} coins, average ${inPercent(found.averagePct)}, won ${inPercent(found.wonPct)}, surely above ${inPercent(found.surelyAbovePct)}. At random ${inPercent(found.chancePct)}. Instead: ${instead}`,
-        )
+    console.info(`\n${group.title}. ${coins.length} coins, ${candles} candles.`)
+    for (const strategy of group.strategies) {
+      const strategyId = idOf(strategy.name)
+      const version = {
+        ...{ strategyId, name: strategy.name, style: group.style },
+        versionId: versionOf(strategyId, strategy),
       }
+      const run = async (stage: Stage, period: typeof first, costPct: number, needed: number) => {
+        const options = { costPct, isOnce: group.isOnce, period }
+        const found = judge({ ...strategy, may }, coins, options, needed, others)
+        console.info(`${strategy.name}, ${stage}: ${describe(found, needed)}`)
+        await saveResult(writing, version, stage, found, Date.now())
+        return found
+      }
+      const one = await run('backtest-1', first, COST_PCT, group.needed[0])
+      const two = await run('backtest-2', second, 1.5 * COST_PCT, group.needed[1])
+      if (one.hasPassed && two.hasPassed)
+        console.info(`${strategy.name}, blind: ${await blindTest(writing, group, strategy, two)}`)
+    }
   }
+  if (await moveOnWhenUsedUp(writing, Date.now()))
+    console.info('The hidden prices were used up. Newer ones are hidden now.')
   console.info(
     '\nNothing here is proof. These are coins the app knows because they did well enough to be met, so results look better than they were. That can reject a strategy, never prove one. Random buying has the same advantage; BTC and SOL do not.\nCandles do not say who bought and who sold, so day strategies use a guess: 60% on the side the price went.',
   )
-  await database.destroy()
+  await reading.destroy()
+  await writing.destroy()
 }

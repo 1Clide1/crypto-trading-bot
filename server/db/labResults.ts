@@ -1,0 +1,164 @@
+import { randomUUID } from 'node:crypto'
+import { sql } from 'kysely'
+import type { Judgement } from '../engine/lab.ts'
+import type { Database } from './connect.ts'
+
+export type Stage = 'backtest-1' | 'backtest-2' | 'blind'
+export interface LabVersion {
+  strategyId: string
+  name: string
+  style: 'day' | 'swing' | 'hold'
+  /** Changes with every change to the rules, so a new idea never inherits an old result. */
+  versionId: string
+}
+/** The same hidden prices tell more each time they are used, so only this many ideas may see them. */
+export const MOST_VERSIONS = 5
+
+export async function saveResult(
+  database: Database,
+  { strategyId, name, style, versionId }: LabVersion,
+  stage: Stage,
+  result: Judgement,
+  now: number,
+): Promise<void> {
+  await database
+    .insertInto('strategies')
+    .values({ id: strategyId, name, style, evidence: null })
+    .onConflict((conflict) => conflict.doNothing())
+    .execute()
+  const { latest } = await database
+    .selectFrom('strategy_versions')
+    .select(({ fn }) => fn.max('version').as('latest'))
+    .where('strategy_id', '=', strategyId)
+    .executeTakeFirstOrThrow()
+  await database
+    .insertInto('strategy_versions')
+    .values({
+      ...{ id: versionId, strategy_id: strategyId, version: ((latest as number | null) ?? 0) + 1 },
+      ...{ settings: '{}', parent_id: null, created_by: 'the lab', reason: null },
+    })
+    .onConflict((conflict) => conflict.column('id').doNothing())
+    .execute()
+  await database
+    .insertInto('backtests')
+    .values({
+      ...{ id: randomUUID(), at: new Date(now), strategy_version_id: versionId, stage },
+      ...{ trades: result.trades, average_pct: result.averagePct, won_pct: result.wonPct },
+      has_passed: result.hasPassed,
+      details: JSON.stringify(result),
+    })
+    .execute()
+}
+
+export interface BlindTurn {
+  from: number
+  to: number
+  /** Written down before anyone looked. The result may not be worse. */
+  lowPct: number
+}
+
+/**
+ * Gives a version its only try at the hidden prices, or says why not. The try is used up and the
+ * expectation is saved before the prices are read, so a crash cannot give a second one.
+ */
+export async function takeBlindTurn(
+  database: Database,
+  versionId: string,
+  expected: { lowPct: number; middlePct: number; highPct: number; trades: number },
+  now: number,
+): Promise<BlindTurn | { refused: string }> {
+  return database.transaction().execute(async (trx) => {
+    const block = await trx
+      .selectFrom('blind.blocks')
+      .selectAll()
+      .where('opened_at', 'is', null)
+      .orderBy('from_at')
+      .forUpdate()
+      .executeTakeFirst()
+    if (!block) return { refused: 'No prices are hidden yet.' }
+    const { rows } = await sql<{ stage: Stage; has_passed: boolean }>`
+      select distinct on (stage) stage, has_passed from backtests
+      where strategy_version_id = ${versionId} order by stage, at desc`.execute(trx)
+    const hasPassed = (stage: Stage) => rows.find((row) => row.stage === stage)?.has_passed === true
+    if (!hasPassed('backtest-1') || !hasPassed('backtest-2'))
+      return { refused: 'It has to pass both backtests first.' }
+    const before = await trx
+      .selectFrom('projections')
+      .select('id')
+      .where('strategy_version_id', '=', versionId)
+      .where('kind', '=', 'backtest')
+      .executeTakeFirst()
+    if (before) return { refused: 'It had its only try at the blind test.' }
+    if (block.versions_tested >= MOST_VERSIONS)
+      return { refused: `${MOST_VERSIONS} versions have used these hidden prices.` }
+    await trx
+      .updateTable('blind.blocks')
+      .set({ versions_tested: block.versions_tested + 1 })
+      .where('id', '=', block.id)
+      .execute()
+    await trx
+      .insertInto('projections')
+      .values({
+        ...{ id: `blind:${versionId}`, at: new Date(now), kind: 'backtest' },
+        ...{ decision_id: null, pool_id: null, strategy_version_id: versionId, days: null },
+        ...{ target_first: null, low: expected.lowPct, middle: expected.middlePct },
+        ...{ high: expected.highPct, based_on: expected.trades, actual: null, resolved_at: null },
+      })
+      .execute()
+    const from = block.from_at.getTime()
+    return { from, to: block.to_at.getTime(), lowPct: expected.lowPct }
+  })
+}
+
+/** What is known afterwards: passed or not. Why is only for the user, never for the agents. */
+export async function finishBlindTurn(
+  database: Database,
+  version: LabVersion,
+  { lowPct }: BlindTurn,
+  result: Judgement,
+  now: number,
+): Promise<boolean> {
+  const isAsExpected = result.averagePct !== null && result.averagePct >= lowPct
+  const hasPassed = result.hasPassed && isAsExpected
+  await saveResult(database, version, 'blind', { ...result, hasPassed }, now)
+  if (result.averagePct !== null)
+    await database
+      .updateTable('projections')
+      .set({ actual: result.averagePct, resolved_at: new Date(now) })
+      .where('id', '=', `blind:${version.versionId}`)
+      .execute()
+  return hasPassed
+}
+
+/**
+ * Once enough versions saw the hidden prices they become normal ones, and what was recorded since is
+ * hidden instead. Nothing happens before that.
+ */
+export async function moveOnWhenUsedUp(database: Database, now: number): Promise<boolean> {
+  return database.transaction().execute(async (trx) => {
+    const block = await trx
+      .selectFrom('blind.blocks')
+      .selectAll()
+      .where('opened_at', 'is', null)
+      .orderBy('from_at')
+      .forUpdate()
+      .executeTakeFirst()
+    if (!block || block.versions_tested < MOST_VERSIONS || now <= block.to_at.getTime())
+      return false
+    await trx
+      .updateTable('blind.blocks')
+      .set({ opened_at: new Date(now) })
+      .where('id', '=', block.id)
+      .execute()
+    await trx
+      .insertInto('blind.blocks')
+      .values({
+        ...{ id: randomUUID(), from_at: block.to_at, to_at: new Date(now), opened_at: null },
+      })
+      .execute()
+    await sql`
+      with moved as (delete from blind.candles where at < ${block.to_at} returning *)
+      insert into candles select * from moved on conflict do nothing`.execute(trx)
+    return true
+  })
+}

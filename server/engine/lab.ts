@@ -195,10 +195,19 @@ export function insteadPct(trades: LabTrade[], { bars }: Series, costPct: number
   return trades.length && results.length === trades.length ? mean(results) : null
 }
 
+const monthsOf = (trades: LabTrade[]): Judgement['months'] =>
+  [...Map.groupBy(trades, ({ openedAt }) => new Date(openedAt).toISOString().slice(0, 7))]
+    .map(([month, own]) => ({
+      ...{ month, trades: own.length, averagePct: mean(own.map(({ resultPct }) => resultPct)) },
+    }))
+    .toSorted((left, right) => left.month.localeCompare(right.month))
+
 export interface Judgement extends LabResult {
   chancePct: number | null
   /** What each thing it is compared with made. */
   insteadPct: Record<string, number | null>
+  /** By the month a trade was bought in, oldest first, so one lucky month shows. */
+  months: { month: string; trades: number; averagePct: number }[]
   hasPassed: boolean
   why: string
 }
@@ -234,6 +243,7 @@ export function judge(
     ...result,
     chancePct: chance.averagePct,
     insteadPct: instead,
+    months: monthsOf(trades),
     hasPassed: problem === null,
     why: problem ?? 'It made money after costs, more than random buying, and hardly by luck.',
   }

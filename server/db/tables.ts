@@ -92,6 +92,33 @@ export interface Tables {
     is_new: boolean
     gone_at: Date | null
   }
+  backtests: {
+    id: string
+    at: Date
+    strategy_version_id: string | null
+    stage: string
+    trades: number
+    average_pct: MaybeExact
+    won_pct: MaybeExact
+    has_passed: boolean | null
+    details: Json
+  }
+  projections: {
+    id: string
+    at: Date
+    kind: string
+    decision_id: string | null
+    pool_id: number | null
+    strategy_version_id: string | null
+    days: MaybeExact
+    target_first: MaybeExact
+    low: Exact
+    middle: Exact
+    high: Exact
+    based_on: number
+    actual: MaybeExact
+    resolved_at: Date | null
+  }
   market_moods: {
     at: Date
     fear_greed: number | null

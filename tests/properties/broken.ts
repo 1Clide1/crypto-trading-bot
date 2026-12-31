@@ -900,6 +900,41 @@ export const BROKEN: Broken[] = [
     `return true`,
     'tests/coinFeed',
   ),
+  broken(
+    'A version gets one try at the blind test',
+    'server/db/labResults.ts',
+    `if (before) return`,
+    `if (before && (false as boolean)) return`,
+    'tests/blindTest',
+  ),
+  broken(
+    'Only what passed both backtests may take the blind test',
+    'server/db/labResults.ts',
+    `if (!hasPassed('backtest-1') || !hasPassed('backtest-2'))`,
+    `if (!hasPassed('backtest-1'))`,
+    'tests/blindTest',
+  ),
+  broken(
+    'A blind test may not do worse than was written down',
+    'server/db/labResults.ts',
+    `result.averagePct >= lowPct`,
+    `(true as boolean)`,
+    'tests/blindTest',
+  ),
+  broken(
+    'The hidden prices wear out',
+    'server/db/labResults.ts',
+    `if (block.versions_tested >= MOST_VERSIONS)`,
+    `if (false as boolean)`,
+    'tests/blindTest',
+  ),
+  broken(
+    'Paper trades and followed coins are never added together',
+    'server/db/periods.ts',
+    `from placed group by source, unit, start`,
+    `from placed group by unit, start, source having source = 'pool'`,
+    'tests/periods',
+  ),
 ]
 
 /** Breaks the rule numbered BREAK while the file is loaded. Nothing on disk changes. */
