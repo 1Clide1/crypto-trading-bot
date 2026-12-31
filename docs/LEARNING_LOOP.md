@@ -64,6 +64,7 @@ The user's message of 30 December 2026, as sent. What they changed afterwards co
   - Each level is chosen by a test on the same saved cases: accuracy, time to answer and share of the weekly usage. A model that is cheaper but clearly less accurate is not used. Accurate and fast come first; price only decides between equals.
   - While the agents run, Haiku, Sonnet and the other models that are on get the same question about the same coin every ten minutes. Nothing is traded on it. What the coin does in the next 4 hours grades them, and charts show mistakes, time and price side by side.
   - Until the results are in, Sonnet judges coins and strategies and Haiku does the simple work. Haiku takes over judging only when it is proven to be as accurate and as fast.
+  - Opus may do the rare work where time does not matter: backtests, future tests and choosing or improving a strategy. Only where results show that it is better at it than Sonnet; otherwise Sonnet does that too.
   - It works with any number of providers. With one, that provider's own small, medium and strong models share the work. With three, each job goes to the best measured model of all of them.
   - The stops, sizes and safety checks stay code, whichever model is asked.
 - **The state of the whole market.** The fear and greed index, altcoin season (the share of the 50 largest coins that beat Bitcoin over 30 days), Bitcoin's part of the market, and the price of BTC, ETH, SOL, Zcash, Hyperliquid and Venice are read twice an hour from free sources and saved. They are watched, never traded.
