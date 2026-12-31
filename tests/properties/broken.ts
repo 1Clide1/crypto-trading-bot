@@ -181,8 +181,8 @@ export const BROKEN: Broken[] = [
   broken(
     'A local model never sells a real coin early',
     'server/desk.ts',
-    `if (provider === 'local' && this.#mayBeReal(position))`,
-    `if (false as boolean)`,
+    '!countsForRealMoney(provider) && this.#mayBeReal(position)',
+    'false',
     'eleventhReview',
   ),
   broken(
@@ -1471,8 +1471,8 @@ export const BROKEN: Broken[] = [
   broken(
     'The loop keeps nothing that may be luck',
     'server/engine/improve.ts',
-    '(DRAWS * (100 - SURE_PCT))',
-    '(DRAWS * 60)',
+    'Math.floor(draws * luck)',
+    'Math.floor(draws * 0.6)',
     'tests/improve',
   ),
   broken(
@@ -1492,8 +1492,8 @@ export const BROKEN: Broken[] = [
   broken(
     'Real money needs Claude and Grok, not just any two models',
     'server/desk.ts',
-    "provider === 'claude' || provider === 'grok' ? [provider] : []",
-    "provider === 'local' ? [] : [provider]",
+    'countsForRealMoney(provider) ? [provider] : []',
+    '[provider]',
     'tests/learning',
   ),
   broken(
@@ -1520,9 +1520,30 @@ export const BROKEN: Broken[] = [
   broken(
     'No other model than Claude and Grok makes the desk ready for real money',
     'server/engine/analytics.ts',
-    "judges.filter(({ provider }) => provider === 'claude' || provider === 'grok')",
+    'judges.filter(({ provider }) => countsForRealMoney(provider))',
     'judges',
     'fifteenthReview',
+  ),
+  broken(
+    'Only Claude or Grok sell real money early',
+    'server/desk.ts',
+    '? answers.filter(({ provider }) => countsForRealMoney(provider))',
+    '? answers',
+    'nineteenthReview',
+  ),
+  broken(
+    'Codex never sees an API key of this computer',
+    'server/agents/chatgpt.ts',
+    'NEEDED.has(name.toUpperCase())',
+    "name !== ''",
+    'nineteenthReview',
+  ),
+  broken(
+    'The bar rises with every idea that was tried',
+    'server/engine/improve.ts',
+    '0.05 / (tried * (tried + 1))',
+    '0.05',
+    'tests/improve',
   ),
 ]
 

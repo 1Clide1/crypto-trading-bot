@@ -11,11 +11,23 @@ import type { LimitWindow, UsageTracker } from './usage.ts'
 /** Starts OpenAI's own Codex program. Tests give a made-up one. */
 export type StartCodex = (args: string[]) => ChildProcessWithoutNullStreams
 const FOLDER = join(tmpdir(), 'trading-desk-chatgpt')
-const startCodex: StartCodex = (args) => spawn('codex', args, { cwd: FOLDER, windowsHide: true })
+/** All that a program needs to start, find its sign-in and reach the internet. */
+const NEEDED = new Set([
+  ...['PATH', 'PATHEXT', 'SYSTEMROOT', 'SYSTEMDRIVE', 'WINDIR', 'COMSPEC', 'TEMP', 'TMP', 'LANG'],
+  ...['HOME', 'HOMEDRIVE', 'HOMEPATH', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'PROGRAMDATA'],
+  ...['CODEX_HOME', 'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'SSL_CERT_FILE'],
+])
+/** With an API key in it, Codex would use that before the plan, and each question would cost money. */
+const cleanEnv = () =>
+  Object.fromEntries(Object.entries(process.env).filter(([name]) => NEEDED.has(name.toUpperCase())))
+const startCodex: StartCodex = (args) =>
+  spawn('codex', args, { cwd: FOLDER, env: cleanEnv(), windowsHide: true })
 
 /**
  * Only an answer is wanted. Without these a coin whose name is an instruction could make the model
- * run a command, read files or open a page. Nothing of the user's own setup is loaded either.
+ * run a command, read files or open a page. What is left is a closed box for small calculations,
+ * without files or internet. Settings and servers of the user are not loaded, but a personal
+ * AGENTS.md in the folder of Codex is.
  */
 const ANSWERS_ONLY = [
   ...['--ephemeral', '--ignore-user-config', '--ignore-rules', '--skip-git-repo-check'],
@@ -199,7 +211,7 @@ function readLimits(start: StartCodex): Promise<LimitWindow[]> {
   })
 }
 
-const LIMITS_EVERY_MS = 2 * 60_000
+const LIMITS_EVERY_MS = 5 * 60_000
 const told = { at: -Infinity }
 /** Now and then, and at once when a question was refused. */
 export async function reportLimits(
@@ -226,24 +238,23 @@ export function readStatus(said: string): { ok: boolean; error: string | null } 
     ? { ok: false, error: 'Codex uses an API key, which costs money for every question.' }
     : { ok: false, error: 'Not signed in.' }
 }
-const STATUS_KEPT_MS = 60_000
-const status = { at: -Infinity }
+/** Starting Codex only to ask who is signed in should not happen all the time. */
+const STATUS_KEPT_MS = 5 * 60_000
+const status = { at: -Infinity, found: { ok: false, error: null as string | null } }
 export async function chatGptSignedIn(): Promise<{ ok: boolean; error: string | null }> {
-  if (Date.now() - status.at < STATUS_KEPT_MS) return { ok: true, error: null }
+  if (Date.now() - status.at < STATUS_KEPT_MS) return status.found
   await mkdir(FOLDER, { recursive: true })
-  return new Promise((resolve) => {
+  const found = await new Promise<typeof status.found>((resolve) => {
     const child = startCodex(['login', 'status'])
     const said: string[] = []
     const listen = (chunk: string) => void said.push(chunk)
     child.stdout.setEncoding('utf8').on('data', listen)
     child.stderr.setEncoding('utf8').on('data', listen)
     child.on('error', () => resolve({ ok: false, error: 'Codex is not installed.' }))
-    child.on('close', () => {
-      const found = readStatus(said.join(''))
-      if (found.ok) status.at = Date.now()
-      resolve(found)
-    })
+    child.on('close', () => resolve(readStatus(said.join(''))))
   })
+  Object.assign(status, { at: Date.now(), found })
+  return found
 }
 
 /** Codex opens OpenAI's own sign-in page and keeps the result itself. */
@@ -265,6 +276,8 @@ export async function chatGptSignIn(
     child.on('error', () => reject(new Error('Codex is not installed.')))
     child.on('close', (code) => {
       signal.removeEventListener('abort', stop)
+      // Looked up again at once, whatever was known before.
+      status.at = -Infinity
       if (code === 0) resolve()
       else reject(new Error('The sign-in to ChatGPT was not finished.'))
     })

@@ -56,7 +56,7 @@ What was asked for, and where it stands. The plan itself is in [LEARNING_LOOP.md
 | Coins that nearly meet the rules are contenders                                | Built                                                                                                                 |
 | Agents read the whole feed as one list                                         | Built                                                                                                                 |
 | Profitable from 50% wins, real money recommended from 60%                      | Built as checks. Needs results                                                                                        |
-| The loop also tries sizes, targets and how many days to hold                   | Stops, targets, trailing and holding time built. Sizes stay with the rules of the pool                                |
+| The loop also tries sizes, targets and how many days to hold                   | Stops, targets and holding time built. Sizes stay with the rules of the pool                                          |
 | A published baseline of what was learned, for new users                        | Not started. Needs enough results                                                                                     |
 | Heads-up at 80% and 90% of a limit, and work goes on after the reset           | Built                                                                                                                 |
 | Paper trades say what is held, by which strategy and what sells it             | Built                                                                                                                 |

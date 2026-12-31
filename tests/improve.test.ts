@@ -2,7 +2,13 @@ import * as fc from 'fast-check'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { improvements, keptChange, saveAttempt } from '../server/db/improvements.ts'
 import { saveResult, testResults } from '../server/db/labResults.ts'
-import { exitIdeas, isRegretted, surelyBetterBy, tryOne } from '../server/engine/improve.ts'
+import {
+  exitIdeas,
+  isRegretted,
+  luckFor,
+  surelyBetterBy,
+  tryOne,
+} from '../server/engine/improve.ts'
 import type { Attempt } from '../server/engine/improve.ts'
 import type { Judgement, LabStrategy, LabTrade, Series } from '../server/engine/lab.ts'
 import { currentOf, improve, versionOf } from '../server/lab.ts'
@@ -36,10 +42,10 @@ const PERIODS = {
   first: { from: 0, to: 600 * HOUR },
   second: { from: 600 * HOUR, to: 1_000 * HOUR },
 }
-const attemptOn = (series: Series[], needed: [number, number] = [50, 25]) =>
+const attemptOn = (series: Series[], needed: [number, number] = [50, 25], triedBefore = 0) =>
   tryOne({
     ...{ now: STRATEGY, ideas: exitIdeas(EXIT, EXIT, 'swing'), series, needed, ...PERIODS },
-    options: { costPct: 0.5, isOnce: false },
+    ...{ options: { costPct: 0.5, isOnce: false }, triedBefore },
   })
 
 describe('ideas about when to sell', () => {
@@ -62,6 +68,8 @@ describe('ideas about when to sell', () => {
         for (const { exit } of ideas) {
           expect(exit.stopPct).toBeLessThanOrEqual(stop + 0.05)
           expect(exit.maxHoldMinutes).toBeLessThanOrEqual(30 * 24 * 60)
+          // The replay flatters a wider distance, so the loop leaves it alone.
+          expect(exit.trail).toEqual(now.trail)
           const parts = ['stopPct', 'takeProfits', 'trail', 'maxHoldMinutes'] as const
           const changed = parts.filter(
             (part) => JSON.stringify(exit[part]) !== JSON.stringify(now[part]),
@@ -106,6 +114,18 @@ describe('better or lucky', () => {
     const lucky = coins.map((coin) => trade(coin, coin === 'A' ? 60 : -1))
     expect(surelyBetterBy(lucky, flat)).toBeLessThan(0)
     expect(surelyBetterBy([trade('A', 9)], [trade('A', 0)])).toBeNull()
+  })
+  it('asks for more with every idea, so all of them together pass by luck in under 5%', () => {
+    const all = Array.from({ length: 1_000 }, (_, index) => luckFor(index + 1))
+    expect(all.reduce((sum, luck) => sum + luck, 0)).toBeLessThan(0.05)
+    expect(all.every((luck, index) => index === 0 || luck < all[index - 1]!)).toBe(true)
+    // Good enough as the first idea, and not as the tenth.
+    const coins = Array.from({ length: 12 }, (_, index) => `Coin${index}`)
+    const [now, next] = [0, 1].map((gain) =>
+      coins.map((coin, index) => trade(coin, gain * (index % 3 ? 2 : -2.2))),
+    )
+    expect(surelyBetterBy(next!, now!, 1)).toBeGreaterThan(-0.5)
+    expect(surelyBetterBy(next!, now!, 10)!).toBeLessThan(surelyBetterBy(next!, now!, 1)!)
   })
   it('regrets a change only after enough new trades', () => {
     const many = (resultPct: number, count = 30) =>

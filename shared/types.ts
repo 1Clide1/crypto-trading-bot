@@ -14,6 +14,9 @@ import type { TradeQuestion } from './tradeQuestion.ts'
 export type StrategyId = 'scalp' | 'pullback' | 'runner' | 'rebound'
 /** local: a model on this computer. */
 export type ProviderId = 'claude' | 'grok' | 'openai' | 'local'
+/** Whose word counts when real money is in it, for buying, for selling early and for being ready. */
+export const countsForRealMoney = (provider: ProviderId): boolean =>
+  provider === 'claude' || provider === 'grok'
 
 export interface Window {
   priceChangePct: number | null

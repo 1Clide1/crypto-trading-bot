@@ -1,7 +1,7 @@
 import { ENOUGH_TRADES, WIN_RATE } from '../../shared/profit.ts'
 import { RULES } from '../../shared/playbook.ts'
 import { USUAL_QUESTION, chanceOdds } from '../../shared/tradeQuestion.ts'
-import { isByTheRules } from '../../shared/types.ts'
+import { countsForRealMoney, isByTheRules } from '../../shared/types.ts'
 import type {
   AnalyticsReport,
   CalibrationBucket,
@@ -290,7 +290,7 @@ function readinessFor(
 ): Readiness {
   const rows = stats ? trades.filter((stat) => stat.strategy === stats.strategy) : trades
   // Real money needs Claude and Grok, so what another model knows says nothing about it.
-  const judging = judges.filter(({ provider }) => provider === 'claude' || provider === 'grok')
+  const judging = judges.filter(({ provider }) => countsForRealMoney(provider))
   const calibrated = judging.some(
     ({ resolved, brier, guessing }) =>
       // How hard a question is depends on its target and stop, so both are scored on the same ones.

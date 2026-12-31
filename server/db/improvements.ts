@@ -49,6 +49,15 @@ export async function triedBefore(database: Database, versions: string[]): Promi
     .execute()
   return new Set(rows.map(({ fingerprint }) => fingerprint))
 }
+/** How many ideas a strategy had so far, whatever came of them. */
+export async function triesOf(database: Database, root: string): Promise<number> {
+  const { tries } = await database
+    .selectFrom('improvements')
+    .select(({ fn }) => fn.countAll<string>().as('tries'))
+    .where(sql<string>`change ->> 'root'`, '=', root)
+    .executeTakeFirstOrThrow()
+  return Number(tries)
+}
 export async function triesSince(database: Database, from: number): Promise<number> {
   const { tries } = await database
     .selectFrom('improvements')

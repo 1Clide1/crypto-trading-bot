@@ -20,9 +20,12 @@ const inDays = (minutes: number) =>
 /**
  * Every single step from the way a strategy sells now. A stop never gets wider than the one its
  * author gave it, because that would raise the risk instead of improving the idea.
+ *
+ * How closely it follows the price is left alone. A candle does not say whether its high or its low
+ * came first, and the replay takes the high, so a wider distance looks better than it really is.
  */
 export function exitIdeas(now: ExitPlan, original: ExitPlan, style: TradeStyle): ExitIdea[] {
-  const { stopPct, takeProfits, trail, maxHoldMinutes } = now
+  const { stopPct, takeProfits, maxHoldMinutes } = now
   const stops = [0.7, 1.4]
     .map((times) => rounded(Math.min(original.stopPct, stopPct * times)))
     .map((next) => ({
@@ -39,15 +42,6 @@ export function exitIdeas(now: ExitPlan, original: ExitPlan, style: TradeStyle):
         }
       })
     : []
-  const trails = trail
-    ? [0.7, 1.4].map((times) => {
-        const next = rounded(trail.trailPct * times)
-        return {
-          label: `following the price at ${next}% instead of ${trail.trailPct}%`,
-          exit: { ...now, trail: { ...trail, trailPct: next } },
-        }
-      })
-    : []
   const times = [0.5, 2]
     .map((share) => Math.min(LONGEST_MINUTES[style], Math.round(maxHoldMinutes * share)))
     .map((next) => ({
@@ -57,7 +51,7 @@ export function exitIdeas(now: ExitPlan, original: ExitPlan, style: TradeStyle):
   const isReal = ({ exit }: ExitIdea) =>
     JSON.stringify(exit) !== JSON.stringify(now) &&
     Math.min(exit.stopPct, ...exit.takeProfits.map(({ atPct }) => atPct)) >= SMALLEST_PCT
-  return [...stops, ...targets, ...trails, ...times].filter(isReal)
+  return [...stops, ...targets, ...times].filter(isReal)
 }
 
 /** Remembers what a rule said, because ideas about selling ask about the same candles again. */
@@ -74,24 +68,51 @@ export function remembered(rule: Entry): Entry {
 
 const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length
 const averageOf = (trades: LabTrade[]) => mean(trades.map(({ resultPct }) => resultPct))
-const DRAWS = 1_000
-/** Many ideas are tried, so one that only looks better has to be rare. */
-const SURE_PCT = 95
+/** So many draws have to lie beyond the limit, or the limit itself would be luck. */
+const BEYOND = 50
+const MOST_DRAWS = 40_000
+/**
+ * How often luck may pass. All ideas for one strategy are decided on the same prices, so each gets
+ * less room than the one before. Together they stay under 5%, however many there are.
+ */
+export const luckFor = (tried: number): number => 0.05 / (tried * (tried + 1))
 
 /** How much better the new results surely are, drawing whole coins. null: nothing to compare. */
-export function surelyBetterBy(next: LabTrade[], now: LabTrade[], seed = 1): number | null {
-  const [newOnes, oldOnes] = [next, now].map((trades) => Map.groupBy(trades, ({ mint }) => mint))
-  const coins = [...new Set([...newOnes!.keys(), ...oldOnes!.keys()])]
+export function surelyBetterBy(next: LabTrade[], now: LabTrade[], tried = 1): number | null {
+  const sums = new Map<string, { after: number; afters: number; before: number; befores: number }>()
+  const sumOf = (mint: string) => {
+    const own = sums.get(mint) ?? { after: 0, afters: 0, before: 0, befores: 0 }
+    sums.set(mint, own)
+    return own
+  }
+  for (const { mint, resultPct } of next) {
+    const own = sumOf(mint)
+    own.after += resultPct
+    own.afters++
+  }
+  for (const { mint, resultPct } of now) {
+    const own = sumOf(mint)
+    own.before += resultPct
+    own.befores++
+  }
+  const coins = [...sums.values()]
   if (coins.length < 2) return null
-  const random = randomFrom(seed)
-  const gains = Array.from({ length: DRAWS }, () => {
-    const drawn = coins.map(() => coins[Math.floor(random() * coins.length)]!)
-    const [better, before] = [newOnes!, oldOnes!].map((own) =>
-      drawn.flatMap((coin) => own.get(coin) ?? []),
-    )
-    return better!.length && before!.length ? averageOf(better!) - averageOf(before!) : 0
+  const luck = luckFor(tried)
+  const draws = Math.min(MOST_DRAWS, Math.ceil(BEYOND / luck))
+  const random = randomFrom(1)
+  const gains = Array.from({ length: draws }, () => {
+    const total = { after: 0, afters: 0, before: 0, befores: 0 }
+    for (const own of coins.map(() => coins[Math.floor(random() * coins.length)]!)) {
+      total.after += own.after
+      total.afters += own.afters
+      total.before += own.before
+      total.befores += own.befores
+    }
+    return total.afters && total.befores
+      ? total.after / total.afters - total.before / total.befores
+      : 0
   }).toSorted((left, right) => left - right)
-  return gains[Math.round((DRAWS * (100 - SURE_PCT)) / 100)]!
+  return gains[Math.floor(draws * luck)]!
 }
 
 export interface Attempt extends ExitIdea {
@@ -111,6 +132,8 @@ interface Trial {
   second: Period
   /** Trades it needs in the first and in the second period. */
   needed: [number, number]
+  /** How many ideas this strategy had before. */
+  triedBefore: number
 }
 /**
  * Picks the one idea that did best on the older prices, and lets newer ones decide. Only that one is
@@ -124,6 +147,7 @@ export function tryOne({
   first,
   second,
   needed,
+  triedBefore,
 }: Trial): Attempt | null {
   const strategy = { ...now, wants: remembered(now.wants) }
   const run = (exit: ExitPlan, period: Period) =>
@@ -133,25 +157,30 @@ export function tryOne({
   const best = ideas
     .map((idea) => ({ idea, trades: run(idea.exit, first) }))
     .filter(({ trades }) => trades.length >= needed[0])
+    // Only counted, not looked at. An idea with too few trades there gets its turn later.
+    .filter(({ idea }) => run(idea.exit, second).length >= needed[1])
     .toSorted((left, right) => averageOf(right.trades) - averageOf(left.trades))[0]
   if (!best || averageOf(best.trades) <= averageOf(before[0]) || looksAhead(now, series))
     return null
   const after = run(best.idea.exit, second)
   const known = {
     ...{ ...best.idea, trades: after.length, beforePct: averageOf(before[1]) },
-    averagePct: after.length ? averageOf(after) : null,
+    averagePct: averageOf(after),
   }
-  const gain = surelyBetterBy(after, before[1])
-  if (after.length < needed[1])
-    return { ...known, isBetter: false, why: `Only ${after.length} trades on newer prices.` }
-  if (known.averagePct! <= known.beforePct)
+  const tried = triedBefore + 1
+  const gain = surelyBetterBy(after, before[1], tried)
+  if (known.averagePct <= known.beforePct)
     return {
       ...known,
       isBetter: false,
       why: 'It did better on older prices, but not on newer ones.',
     }
   return (gain ?? 0) > 0
-    ? { ...known, isBetter: true, why: `Better on older and on newer prices, ${SURE_PCT}% sure.` }
+    ? {
+        ...known,
+        isBetter: true,
+        why: `Better on older and on newer prices, ${(100 * (1 - luckFor(tried))).toFixed(1)}% sure.`,
+      }
     : { ...known, isBetter: false, why: 'It did better on newer prices too, but that may be luck.' }
 }
 

@@ -459,6 +459,7 @@ export async function readHistory(db: Database, callsSince: number): Promise<His
       at: row.at.getTime(),
       provider: row.provider,
       tokens: row.tokens,
+      id: row.id,
       latencyMs: row.latency_ms,
       ok: row.is_ok,
       model: row.model,

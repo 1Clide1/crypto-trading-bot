@@ -33,6 +33,8 @@ import { CANDLE_SOURCES, PRICE_SOURCE } from './tables.ts'
 import type { Tables } from './tables.ts'
 
 export interface UsageCall {
+  /** Missing in what was saved before each call had one. */
+  id?: string
   at: number
   provider: string
   tokens: number
@@ -317,6 +319,7 @@ export const SCHEMAS: { [Name in Kind]: z.ZodType<Records[Name]> } = {
     ),
   equity: z.strictObject({ at: time, pool: z.number().int().positive(), equityUsd: amount }),
   call: z.strictObject({
+    id: text.optional(),
     at: time,
     provider,
     tokens: amount,
@@ -537,9 +540,9 @@ export const idOf: { [Name in Kind]: (record: Records[Name]) => string } = {
   position: (record) => record.id,
   trade: (record) => record.id,
   equity: (record) => `${record.pool}:${record.at}`,
-  // Several can end in the same millisecond, so everything that tells them apart is in it.
-  call: ({ provider, at, tokens, latencyMs, model, job, tokensIn }) =>
-    [provider, at, tokens, latencyMs, model, job, tokensIn].join(':'),
+  // Several can end in the same millisecond with the same figures.
+  call: ({ id, provider, at, tokens, latencyMs, model, job, tokensIn }) =>
+    id ?? [provider, at, tokens, latencyMs, model, job, tokensIn].join(':'),
   pick: (record) => `${record.group}:${record.mint}:${record.at}`,
   tryout: (record) => record.id,
   live: () => 'ledger',

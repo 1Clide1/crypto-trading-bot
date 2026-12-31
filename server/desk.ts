@@ -1,6 +1,6 @@
 import { GAP_MS, catchUp } from './engine/downtime.ts'
 import type { CandleBar } from './engine/candles.ts'
-import { isDeskTrade, isByTheRules } from '../shared/types.ts'
+import { countsForRealMoney, isByTheRules, isDeskTrade } from '../shared/types.ts'
 import { headsUps } from '../shared/headsUp.ts'
 import { fitPctOf, isCloseEnough, signalsFor } from './engine/strategies.ts'
 import type { MarketMood } from '../shared/market.ts'
@@ -608,8 +608,8 @@ export class Desk {
   #sellForAgent(positionId: string, reason: string, provider: ProviderId): string {
     const position = this.positions.find((open) => open.id === positionId)
     if (!position) return 'It was already closed'
-    // For real money only the cloud models count. Stops and targets still sell it.
-    if (provider === 'local' && this.#mayBeReal(position))
+    // Stops and targets still sell it.
+    if (!countsForRealMoney(provider) && this.#mayBeReal(position))
       return 'Real money is in it, so only Claude or Grok may sell it early'
     this.#sell(position, {
       sellFraction: 1,
@@ -1310,12 +1310,15 @@ export class Desk {
     decision.answers.push(...answers)
     this.#deps.store.saveDecision(decision)
     const position = this.positions.find((open) => open.decisionId === decision.id)
-    if (!position || manipulationRisk(answers) <= RULES.maxManipulated) return
-    if (answers.every(({ provider }) => provider === 'local') && this.#mayBeReal(position)) return
+    if (!position) return
+    const heard = this.#mayBeReal(position)
+      ? answers.filter(({ provider }) => countsForRealMoney(provider))
+      : answers
+    if (manipulationRisk(heard) <= RULES.maxManipulated) return
     this.#sell(position, {
       sellFraction: 1,
       reason: 'agent',
-      detail: `The second check found a risk of manipulation: ${answers[0]!.note}`,
+      detail: `The second check found a risk of manipulation: ${heard[0]!.note}`,
     })
   }
 
@@ -1467,9 +1470,7 @@ export class Desk {
     this.#review.bought++
     // For real money, Claude and Grok have to agree. No other model is proven enough for that.
     const checkedBy = new Set(
-      decision?.answers.flatMap(({ provider }) =>
-        provider === 'claude' || provider === 'grok' ? [provider] : [],
-      ),
+      decision?.answers.flatMap(({ provider }) => (countsForRealMoney(provider) ? [provider] : [])),
     )
     // Real money is never spent on one model's word, or when linked wallets could not be checked.
     if (!isPractice && checkedBy.size > 1 && coin.bundledPct !== null)

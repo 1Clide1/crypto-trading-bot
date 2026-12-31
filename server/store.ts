@@ -707,7 +707,7 @@ export class Store {
     this.#save('equity', point)
   }
   addCall(call: UsageCall) {
-    this.#save('call', call)
+    this.#save('call', { id: randomUUID(), ...call })
   }
   calls(since: number): UsageCall[] {
     return this.#list('call').filter((call) => call.at >= since)

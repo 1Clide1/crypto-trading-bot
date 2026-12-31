@@ -5,7 +5,14 @@ import { MIN_MCAP_USD } from '../shared/coinRules.ts'
 import { databaseConfig, openDatabase } from './db/connect.ts'
 import type { Database } from './db/connect.ts'
 import { readSeries } from './db/candles.ts'
-import { keptChange, saveAttempt, triedBefore, triesSince, undo } from './db/improvements.ts'
+import {
+  keptChange,
+  saveAttempt,
+  triedBefore,
+  triesOf,
+  triesSince,
+  undo,
+} from './db/improvements.ts'
 import {
   addVersion,
   finishBlindTurn,
@@ -445,6 +452,7 @@ export async function improve(
     ideas: all.filter(({ version }) => !tried.has(version) && !before.includes(version)),
     ...{ series: coins, options: { costPct: 1.5 * COST_PCT, isOnce: group.isOnce } },
     ...{ ...periods, needed: [group.needed[0], group.needed[1]] },
+    triedBefore: await triesOf(database, before[0]),
   })
   if (!attempt) return null
   const toVersion = versionBy(attempt.exit)
