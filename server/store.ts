@@ -128,6 +128,7 @@ export class Store {
       return true
     } catch (error) {
       this.#setHealth(false, messageOf(error))
+      this.#sendSoon(RETRY_MS)
       return false
     }
   }
@@ -217,7 +218,8 @@ export class Store {
   #sendOnce(): Promise<void> {
     this.#saving ??= this.#send().finally(() => {
       this.#saving = null
-      if (!this.#isClosed && this.#local.length) this.#sendSoon(this.#isUp ? 0 : RETRY_MS)
+      if (!this.#isUp) this.#sendSoon(RETRY_MS)
+      else if (this.#local.length) this.#sendSoon(0)
     })
     return this.#saving
   }
@@ -318,7 +320,7 @@ export class Store {
     if (this.#timer) clearTimeout(this.#timer)
     this.#timer = null
     await this.#saving
-    if (this.#local.length) await this.#sendOnce()
+    if (this.#local.length || !this.#isUp) await this.#sendOnce()
   }
 
   #list<Name extends Kind>(kind: Name, limit?: number): Records[Name][] {
@@ -424,6 +426,7 @@ export class Store {
   async close() {
     await this.settle()
     this.#isClosed = true
+    await this.#saving
     if (this.#timer) clearTimeout(this.#timer)
     this.#local.close()
     await this.#database?.destroy()

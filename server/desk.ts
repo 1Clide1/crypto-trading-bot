@@ -250,6 +250,7 @@ export class Desk {
   /** Takes in the history once the database has it. Until then nothing is bought. */
   readHistory() {
     const { store, engine } = this.#deps
+    if (!store.knowsBalances) return
     if (this.#hasGuessedBalances) {
       this.#hasGuessedBalances = false
       this.settings = store.settings()
