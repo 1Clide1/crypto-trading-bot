@@ -10,7 +10,9 @@ import { notProven } from './engine/analytics.ts'
 import { engine } from './engine/index.ts'
 import { Store } from './store.ts'
 import { databaseConfig, openDatabase } from './db/connect.ts'
+import { lookAfterDatabase } from './db/care.ts'
 import { APP_DATABASE } from './db/setup.ts'
+import { priceGuard } from './engine/priceGuard.ts'
 import { UsageTracker } from './agents/usage.ts'
 import { Judges } from './agents/judges.ts'
 import { closeClaude } from './agents/claude.ts'
@@ -43,10 +45,10 @@ const changed = () => {
 }
 const databaseSettings = databaseConfig(process.env['DESK_DATABASE'])
 if (!databaseSettings) console.warn('database.local.json is missing, so nothing is saved for good.')
+const database = databaseSettings && openDatabase(databaseSettings, 'app', APP_DATABASE)
 const store = new Store(process.env['DESK_LOCAL'], {
-  database: databaseSettings && openDatabase(databaseSettings, 'app', APP_DATABASE),
+  database,
   strategies: engine.strategies,
-  onChange: () => onStoreChange(),
 })
 await store.open()
 const usage = new UsageTracker(store)
@@ -130,6 +132,52 @@ function onStoreChange() {
       : `The database is away (${problem}). Stops keep working; nothing new is bought.`,
   )
 }
+const MINUTE = 60_000
+const startedAt = Date.now()
+store.saveUptime(startedAt, startedAt)
+setInterval(() => store.saveUptime(startedAt, Date.now()), MINUTE)
+
+const refusedAt = new Map<string, number>()
+/** One note per coin in ten minutes is enough to see what a source got wrong. */
+priceGuard.onRefused = (tick, last) => {
+  if (Date.now() - (refusedAt.get(tick.mint) ?? 0) < 10 * MINUTE) return
+  refusedAt.set(tick.mint, Date.now())
+  store.reportIssue('prices', 'A sudden price that nothing confirmed was not used.', {
+    ...tick,
+    lastPriceUsd: last,
+  })
+}
+
+const care: { day: string; isBusy: boolean } = { day: '', isBusy: false }
+/** Once a day, and at the first start of a day. */
+async function lookAfterRecords() {
+  const today = new Date().toDateString()
+  if (!database || !store.health.isUp) return
+  if (care.isBusy || care.day === today) return
+  care.isBusy = true
+  try {
+    const { mismatches, problem } = await lookAfterDatabase(
+      database,
+      databaseSettings,
+      APP_DATABASE,
+    )
+    care.day = today
+    for (const { name, cashUsd, expectedUsd } of mismatches) {
+      const reason = `The ${name} balance holds $${cashUsd.toFixed(2)}, but its trades add up to $${expectedUsd.toFixed(2)}.`
+      store.reportIssue('balances', reason)
+      desk.say('desk', 'bad', reason)
+    }
+    if (problem) desk.say('desk', 'bad', `Today's backup did not work. ${problem}`)
+    else desk.say('desk', 'good', 'Balances checked. Backup saved and tested.')
+  } finally {
+    care.isBusy = false
+  }
+}
+setInterval(() => void lookAfterRecords(), MINUTE)
+
+store.onChange = onStoreChange
+if (database && !store.health.isUp)
+  desk.say('desk', 'bad', `The database is away (${store.health.problem}). Nothing new is bought.`)
 /** Connects the wallet from .env. Real money stays off until the user turns it on. */
 async function connectSavedWallet() {
   const key = savedKey(process.env['DESK_ENV'] ?? '.env')
@@ -379,6 +427,7 @@ async function shutdown() {
   signIns.stop()
   marketFeed.stop()
   await vite?.close()
+  store.saveUptime(startedAt, Date.now(), 'closed')
   await store.close()
   process.exit(0)
 }
