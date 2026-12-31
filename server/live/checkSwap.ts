@@ -85,7 +85,7 @@ export async function tokenAccounts(
   )
   if (!lists.every(Array.isArray)) throw new Error('Could not read the wallet from Solana.')
   return new Map(
-    (lists.flat() as unknown[]).flatMap((entry) => {
+    lists.flat().flatMap((entry) => {
       const address = str(asRecord(entry)?.['pubkey'])
       const token = readAccount(asRecord(entry)?.['account'])?.token
       return address && token ? [[address, token] as const] : []

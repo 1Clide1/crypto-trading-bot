@@ -52,7 +52,10 @@ The three X posts the user linked are inspiration, not requirements. The Jev mod
 ## Code
 
 - TypeScript run directly by Node (erasable syntax only, `.ts` in import paths). `shared/` is the contract between server, engine and web.
-- `const` only. No `let`, no `var`, no implicit or explicit `any`.
+- `const` only. No `let`, no `var`.
+- Every variable, parameter and field has a real type. `any` is not allowed: not written, not implicit, and not hidden in what a library or `JSON.parse` returns. TypeScript may work the type out from the value; where it cannot, write it.
+- Reuse types: share them from `shared/types.ts`, or build on them with `Pick`, `Omit` and `Partial`, instead of writing the same shape twice.
+- Data from outside is `unknown` until it is checked. Never get around the rule with a cast. `npm run check` refuses `any` in every form, and `@ts-ignore`, `@ts-expect-error` and ESLint comments that would hide it.
 - Names say what a value is or what a function does, in as few words as that takes. No one-letter names, except `x` and `y` for screen coordinates.
 - Few comments: only where the reason is not obvious from the code.
 - Formatted by Prettier, checked by ESLint. `npm run check` passes before every commit.

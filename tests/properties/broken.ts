@@ -457,6 +457,13 @@ export const BROKEN: Broken[] = [
     'if (this.running &&',
     'store',
   ),
+  broken(
+    'No variable has the type any',
+    'tools/noHiddenAny.ts',
+    'if (isAny(type)) return true',
+    'if (isAny(type)) return false',
+    'tests/types',
+  ),
 ]
 
 /** Breaks the rule numbered BREAK while the file is loaded. Nothing on disk changes. */

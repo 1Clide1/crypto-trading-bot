@@ -28,7 +28,7 @@ const chunks = <Item>(items: Item[], size: number) =>
 
 function balanceOf(account: unknown): bigint {
   const data = asRecord(account)?.data
-  const encoded: unknown = Array.isArray(data) ? data[0] : null
+  const encoded = Array.isArray(data) ? data[0] : null
   return typeof encoded === 'string' ? Buffer.from(encoded, 'base64').readBigUInt64LE() : 0n
 }
 

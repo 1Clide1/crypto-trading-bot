@@ -3,6 +3,7 @@ import prettier from 'eslint-config-prettier'
 import hooks from 'eslint-plugin-react-hooks'
 import { defineConfig, globalIgnores } from 'eslint/config'
 import ts from 'typescript-eslint'
+import { noHiddenAny } from './tools/noHiddenAny.ts'
 
 export default defineConfig(
   globalIgnores(['dist/', 'data/', 'node_modules/', 'coverage/']),
@@ -16,6 +17,7 @@ export default defineConfig(
         tsconfigRootDir: import.meta.dirname,
       },
     },
+    plugins: { desk: { rules: { 'no-hidden-any': noHiddenAny } } },
     rules: {
       // Project rule: values are never reassigned.
       'no-var': 'error',
@@ -24,7 +26,13 @@ export default defineConfig(
         'error',
         { selector: "VariableDeclaration[kind='let']", message: 'Use const.' },
       ],
+      // Every variable has a real type: not a written any, not a silent one, and no way around it.
       '@typescript-eslint/no-explicit-any': 'error',
+      'desk/no-hidden-any': 'error',
+      '@typescript-eslint/ban-ts-comment': [
+        'error',
+        { 'ts-expect-error': true, 'ts-ignore': true, 'ts-nocheck': true },
+      ],
       '@typescript-eslint/consistent-type-imports': 'error',
       '@typescript-eslint/switch-exhaustiveness-check': 'error',
       // Names should explain themselves.

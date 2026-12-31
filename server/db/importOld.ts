@@ -125,7 +125,7 @@ const inOrder = (value: unknown): unknown =>
     ? value.map(inOrder)
     : value !== null && typeof value === 'object'
       ? Object.fromEntries(
-          Object.entries(value)
+          Object.entries<unknown>(value as Record<string, unknown>)
             .toSorted(([left], [right]) => left.localeCompare(right))
             .map(([key, inner]) => [key, inOrder(inner)]),
         )
