@@ -781,6 +781,34 @@ export const BROKEN: Broken[] = [
     `on: listed }`,
     'sixthReview',
   ),
+  broken(
+    'A coin that is followed is decided only when its time is over',
+    'server/db/looks.ts',
+    `outcome = 'pending' and at <= \${over}`,
+    `outcome = 'pending'`,
+    'tests/looks',
+  ),
+  broken(
+    'One wrong price does not decide what became of a coin',
+    'server/db/looks.ts',
+    `least(price_usd, next_usd) >=`,
+    `price_usd >=`,
+    'tests/looks',
+  ),
+  broken(
+    'After a long silence nobody knows which way a coin went first',
+    'server/db/looks.ts',
+    `< coalesce(gap_at, 'infinity')`,
+    `< 'infinity'`,
+    'tests/looks',
+  ),
+  broken(
+    'A coin that was passed over is still followed',
+    'server/priceLog.ts',
+    `[...this.#lastSeen.keys(), ...looks]`,
+    `[...this.#lastSeen.keys()]`,
+    'tests/looks',
+  ),
 ]
 
 /** Breaks the rule numbered BREAK while the file is loaded. Nothing on disk changes. */
