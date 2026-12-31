@@ -445,9 +445,9 @@ function Trading({ desk }: { desk: DeskSnapshot }) {
         </ul>
       </div>
       <div>
-        <h3 className="text-lg font-semibold">Clear paper results</h3>
+        <h3 className="text-lg font-semibold">Start again</h3>
         <p className="max-w-prose text-soft">
-          Deletes every paper trade, judgment and balance. This cannot be undone.
+          Starts new paper balances. Earlier trades and everything the app learned are kept.
         </p>
         <div className="mt-2 flex flex-wrap gap-2">
           <Button
@@ -458,9 +458,9 @@ function Trading({ desk }: { desk: DeskSnapshot }) {
               setSure(!sure)
             }}
           >
-            {sure ? 'Yes, delete all results' : 'Clear results'}
+            {sure ? 'Yes, start again' : 'Start again'}
           </Button>
-          {sure && <Button onClick={() => setSure(false)}>Keep them</Button>}
+          {sure && <Button onClick={() => setSure(false)}>Cancel</Button>}
         </div>
         <Problem>{error}</Problem>
       </div>

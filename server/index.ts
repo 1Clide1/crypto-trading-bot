@@ -9,6 +9,8 @@ import type { Settings } from '../shared/types.ts'
 import { notProven } from './engine/analytics.ts'
 import { engine } from './engine/index.ts'
 import { Store } from './store.ts'
+import { databaseConfig, openDatabase } from './db/connect.ts'
+import { APP_DATABASE } from './db/setup.ts'
 import { UsageTracker } from './agents/usage.ts'
 import { Judges } from './agents/judges.ts'
 import { closeClaude } from './agents/claude.ts'
@@ -39,7 +41,14 @@ const screen = { stale: true }
 const changed = () => {
   screen.stale = true
 }
-const store = new Store(process.env['DESK_DB'])
+const databaseSettings = databaseConfig(process.env['DESK_DATABASE'])
+if (!databaseSettings) console.warn('database.local.json is missing, so nothing is saved for good.')
+const store = new Store(process.env['DESK_LOCAL'], {
+  database: databaseSettings && openDatabase(databaseSettings, 'app', APP_DATABASE),
+  strategies: engine.strategies,
+  onChange: () => onStoreChange(),
+})
+await store.open()
 const usage = new UsageTracker(store)
 const judges = new Judges(usage)
 judges.onActivity = changed
@@ -105,6 +114,22 @@ const marketFeed: LiveMarketFeed = new LiveMarketFeed({
   isNeeded: () => clients.size > 0 || desk.running,
   onChange: changed,
 })
+const lastHealth = { isUp: store.health.isUp }
+/** Says once when the database goes away or comes back, and takes in what was missed. */
+function onStoreChange() {
+  const { isUp, problem } = store.health
+  changed()
+  if (isUp === lastHealth.isUp) return
+  lastHealth.isUp = isUp
+  if (isUp) desk.readHistory()
+  desk.say(
+    'desk',
+    isUp ? 'good' : 'bad',
+    isUp
+      ? 'The database is back. Everything that was waiting is saved.'
+      : `The database is away (${problem}). Stops keep working; nothing new is bought.`,
+  )
+}
 /** Connects the wallet from .env. Real money stays off until the user turns it on. */
 async function connectSavedWallet() {
   const key = savedKey(process.env['DESK_ENV'] ?? '.env')
@@ -178,6 +203,7 @@ const snapshot = () => ({
   ...desk.snapshot(),
   marketFeed: marketFeed.current,
   pickResults: picks.results,
+  database: store.health,
   terminal: terminal.state,
   live: live.state,
   signIns: signIns.state,
@@ -233,10 +259,7 @@ const actions: Record<string, (body: Body) => unknown> = {
     desk.kill()
   },
   'desk/close': (body) => desk.closeOne(String(body['id'])),
-  'desk/reset': () => {
-    desk.resetPaper()
-    picks.clear()
-  },
+  'desk/reset': () => desk.resetPaper(),
   settings: (body) =>
     desk.updateSettings(settingsSchema.parse({ ...DEFAULT_SETTINGS, ...desk.settings, ...body })),
   'models/refresh': () => signIns.refresh(),
@@ -356,7 +379,7 @@ async function shutdown() {
   signIns.stop()
   marketFeed.stop()
   await vite?.close()
-  store.close()
+  await store.close()
   process.exit(0)
 }
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK'] as const)

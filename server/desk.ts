@@ -28,6 +28,7 @@ import { Pilot } from './agents/pilot.ts'
 import type { PilotHands } from './agents/pilot.ts'
 import type { FeedReview, SearchReview } from './agents/tuning.ts'
 import { priorityOf, rankCoins } from './engine/priority.ts'
+import { STALE_MS } from './engine/paper.ts'
 import { projectBalance } from './projection.ts'
 import type { Judges } from './agents/judges.ts'
 import type { Terminal } from './terminal.ts'
@@ -118,6 +119,8 @@ export class Desk {
   /** Coins that were ever bought. They are never bought again, whatever the result. */
   #bought: Set<string>
   #quoted = new Map<string, number>()
+  /** Sales that were decided while there was no usable price. */
+  #waitingSales = new Map<string, ExitDecision>()
   #deps: DeskDeps
   #now: () => number
   #mode: DeskMode = 'idle'
@@ -158,11 +161,12 @@ export class Desk {
     const saved = deps.store.accounts()
     this.accounts = deps.engine.strategies.map(
       (strategy) =>
-        saved.find((account) => account.strategy === strategy.id) ?? this.#newAccount(strategy.id),
+        saved.find((account) => account.strategy === strategy.id) ?? this.#openAccount(strategy.id),
     )
     this.#bought = new Set([...this.positions, ...deps.store.trades()].map((entry) => entry.mint))
     this.#pending = deps.store.decisions().filter((decision) => decision.resolvedAt === null)
     this.#day = midnight(this.#now())
+    this.#startDay()
     this.#priceTimer = setInterval(() => void this.priceTick(), 3000)
     if (this.positions.length)
       this.say(
@@ -172,9 +176,28 @@ export class Desk {
       )
   }
 
-  #newAccount(strategy: StrategyId): Account {
+  #openAccount(strategy: StrategyId): Account {
     const bank = this.settings.bankPerStrategyUsd
-    return { strategy, startUsd: bank, cashUsd: bank, dayStartEquityUsd: bank, equityUsd: bank }
+    const account = {
+      strategy,
+      startUsd: bank,
+      cashUsd: bank,
+      dayStartEquityUsd: bank,
+      dayStartedAt: midnight(this.#now()),
+      equityUsd: bank,
+    }
+    this.#deps.store.saveAccount(account)
+    return account
+  }
+  /** The daily loss limit counts from midnight, also when the app was closed at midnight. */
+  #startDay() {
+    for (const { strategy, dayStartedAt } of this.accounts)
+      if (dayStartedAt !== this.#day)
+        this.#account(strategy, (account) => ({
+          ...account,
+          dayStartEquityUsd: account.equityUsd,
+          dayStartedAt: this.#day,
+        }))
   }
   say(who: FeedEvent['who'], level: FeedEvent['level'], text: string, mint?: string) {
     this.#feed.unshift({
@@ -207,6 +230,15 @@ export class Desk {
     this.control = 'agents'
     this.say('desk', 'info', 'Started on live market data. Paper money only.')
     this.#schedule(0)
+  }
+  /** Takes in the history once the database has it. Until then nothing is bought. */
+  readHistory() {
+    const { store } = this.#deps
+    for (const { mint } of store.trades()) this.#bought.add(mint)
+    const known = new Set(this.#pending.map(({ id }) => id))
+    this.#pending.push(
+      ...store.decisions().filter(({ id, resolvedAt }) => resolvedAt === null && !known.has(id)),
+    )
   }
   /** Starts by itself once a model is signed in, unless the user pressed Stop. */
   startIfReady() {
@@ -471,12 +503,14 @@ export class Desk {
   resetPaper() {
     if (this.running || this.positions.length)
       throw new Error('Stop the desk and close open positions first.')
-    this.#deps.store.resetPaper()
-    this.#deps.tryouts?.clear()
+    this.#deps.store.startAgain(this.#now())
     this.#bought = new Set()
-    this.#pending = []
-    this.accounts = this.accounts.map((account) => this.#newAccount(account.strategy))
-    this.say('desk', 'info', 'Paper results cleared.')
+    this.accounts = this.accounts.map((account) => this.#openAccount(account.strategy))
+    this.say(
+      'desk',
+      'info',
+      'Started again with new balances. Earlier trades and lessons are kept.',
+    )
   }
 
   #schedule(ms: number) {
@@ -557,6 +591,11 @@ export class Desk {
     const abort = this.#abort
     try {
       if (!this.checkUsage()) return
+      if (!store.canBuy)
+        return this.#set(
+          'scanning',
+          'Waiting for the database. Stops keep working; nothing is bought.',
+        )
       const busy = new Set(this.positions.map((position) => position.strategy))
       if (engine.strategies.every((strategy) => busy.has(strategy.id)))
         return this.#set('holding', 'Every strategy has an open position.')
@@ -691,7 +730,7 @@ export class Desk {
     // Judges take seconds, so decide on the price as it is now.
     const ticks = await engine.fetchPrices([before.mint], signal).catch(() => [] as PriceTick[])
     const tick = ticks.find((entry) => this.#now() - entry.at < FRESH_PRICE_MS)
-    if (this.#interrupted(signal)) return
+    if (this.#interrupted(signal) || this.pausedUntil !== null) return
     const verdict = combine(answers, failures, settings.minConfidence)
     const drift = tick ? (tick.priceUsd / before.priceUsd - 1) * 100 : 0
     const isPractice =
@@ -753,7 +792,7 @@ export class Desk {
 
   /** The other model answered after the trade was decided. It can still undo it. */
   #hearSecondOpinion(decision: Decision, answers: JudgeAnswer[]) {
-    if (!answers.length || !this.running || this.control === 'user') return
+    if (!answers.length || this.control === 'user') return
     decision.answers.push(...answers)
     this.#deps.store.saveDecision(decision)
     const position = this.positions.find((open) => open.decisionId === decision.id)
@@ -775,8 +814,11 @@ export class Desk {
   /** Buys with the first suitable strategy. Returns why not, or null once bought. */
   #tryToBuy(scored: ScoredCandidate, decision: Decision, isPractice: boolean): string | null {
     const { candidate: coin, signals } = scored
+    if (!this.#deps.store.canBuy) return 'The database is away, so nothing new is bought.'
     if (this.#bought.has(coin.mint)) return 'Already bought once, so it is not bought again.'
     const costPct = this.#quoted.get(coin.mint)
+    if (this.#deps.costPct && costPct === undefined)
+      return 'What it costs to trade is unknown, so it is not bought.'
     if (costPct !== undefined && costPct > RULES.maxCostPct)
       return `Buying and selling it costs ${costPct.toFixed(1)}%, more than the ${RULES.maxCostPct}% limit.`
     const byStrength = signals
@@ -873,6 +915,17 @@ export class Desk {
     )
   }
   #sell(position: Position, exit: ExitDecision) {
+    if (this.#now() - position.lastPriceAt >= STALE_MS && exit.reason !== 'stale-data') {
+      if (this.#waitingSales.has(position.id)) return
+      this.#waitingSales.set(position.id, exit)
+      return this.say(
+        'broker',
+        'warn',
+        `${position.symbol} has no price right now. It is sold at the next one.`,
+        position.mint,
+      )
+    }
+    this.#waitingSales.delete(position.id)
     const sale = this.#deps.engine.sell(
       position,
       exit,
@@ -945,12 +998,8 @@ export class Desk {
       const now = this.#now()
       if (midnight(now) !== this.#day) {
         this.#day = midnight(now)
-        this.#deps.store.dropCallsBefore(this.#day)
-        for (const account of this.accounts)
-          this.#account(account.strategy, (account) => ({
-            ...account,
-            dayStartEquityUsd: account.equityUsd,
-          }))
+        this.#deps.store.forgetCallsBefore(this.#day)
+        this.#startDay()
       }
       const withPending = now - this.#lastPendingPrice > 10_000
       const mints = new Set(this.positions.map((position) => position.mint))
@@ -972,8 +1021,10 @@ export class Desk {
             position.id === id ? marked : position,
           )
           this.#deps.store.savePosition(marked)
-          const exit = this.#deps.engine.exit(marked, this.settings, this.#now())
-          if (exit) this.#sell(marked, exit)
+          const exit =
+            this.#waitingSales.get(id) ?? this.#deps.engine.exit(marked, this.settings, this.#now())
+          // Without a new price only a write-off is possible. Anything else waits for one.
+          if (exit && (tick || exit.reason === 'stale-data')) this.#sell(marked, exit)
         }
         if (withPending) {
           this.#resolve(at)
@@ -1043,7 +1094,10 @@ export class Desk {
     )
   }
 
-  snapshot(): Omit<DeskSnapshot, 'signIns' | 'marketFeed' | 'pickResults' | 'terminal' | 'live'> {
+  snapshot(): Omit<
+    DeskSnapshot,
+    'signIns' | 'marketFeed' | 'pickResults' | 'database' | 'terminal' | 'live'
+  > {
     const now = this.#now()
     const { usage, store, engine } = this.#deps
     return {

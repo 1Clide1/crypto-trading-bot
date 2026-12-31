@@ -710,6 +710,7 @@ describe('working the screen', () => {
   it('sells an open position when the agent asks', async () => {
     const { desk, steer, store, market } = await bought()
     market.now += MIN
+    await desk.priceTick()
     steer.mockResolvedValue(says('sell', '1'))
     await desk.pilotTurn()
     expect(desk.positions).toHaveLength(0)

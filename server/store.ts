@@ -1,138 +1,408 @@
-import { DatabaseSync } from 'node:sqlite'
-import { mkdirSync } from 'node:fs'
-import type { LiveLedger } from './live/broker.ts'
+import { randomUUID } from 'node:crypto'
+import { sql } from 'kysely'
 import { DEFAULT_SETTINGS } from '../shared/types.ts'
 import type {
   Account,
+  DatabaseHealth,
   Decision,
   EquityPoint,
   FeedPick,
   Position,
   Settings,
+  StrategyInfo,
   Trade,
   Tryout,
 } from '../shared/types.ts'
+import type { Database } from './db/connect.ts'
+import { readHistory } from './db/history.ts'
+import { LocalQueue } from './db/localQueue.ts'
+import type { Waiting } from './db/localQueue.ts'
+import { SCHEMAS, WRITERS, idOf, versionOf } from './db/records.ts'
+import type { Kind, Records, UsageCall } from './db/records.ts'
+import type { LiveLedger } from './live/broker.ts'
 
-export interface UsageCall {
-  at: number
-  provider: string
-  tokens: number
-  latencyMs: number
-  ok: boolean
+export type { UsageCall } from './db/records.ts'
+
+const BATCH = 200
+const RETRY_MS = 5_000
+/** Records others point to are saved first, when they wait together. */
+const ORDER: Kind[] = ['restart', 'settings', 'account', 'decision', 'position', 'trade']
+const placeOf = (kind: string) => {
+  const place = ORDER.indexOf(kind as Kind)
+  return place === -1 ? ORDER.length : place
+}
+/** Kept in the local file too, because open trades need them with or without PostgreSQL. */
+const LOCAL: Kind[] = ['settings', 'account', 'position', 'live']
+
+/** Tells a bad record from a lost connection, so one bad record never holds up the others. */
+const answers = (database: Database) =>
+  sql`select 1`.execute(database).then(
+    () => true,
+    () => false,
+  )
+const messageOf = (error: unknown) =>
+  (error instanceof Error ? error.message : 'Unknown problem').slice(0, 400)
+
+type Kept = { [Name in Kind]: Map<string, Records[Name]> }
+const emptyMemory = (): Kept => ({
+  settings: new Map(),
+  account: new Map(),
+  decision: new Map(),
+  position: new Map(),
+  trade: new Map(),
+  equity: new Map(),
+  call: new Map(),
+  pick: new Map(),
+  tryout: new Map(),
+  live: new Map(),
+  restart: new Map(),
+})
+
+interface StoreOptions {
+  /** With a database, buying waits until it is connected. Tests can run without one. */
+  database?: Database | null
+  strategies?: StrategyInfo[]
+  onChange?: () => void
 }
 
+/**
+ * The only way to the app's records. Saving checks a record, writes it to a small local file and
+ * returns at once; PostgreSQL gets it moments later. Reading comes from memory.
+ */
 export class Store {
-  #db: DatabaseSync
-  constructor(file = 'data/desk.db') {
-    if (file !== ':memory:') mkdirSync('data', { recursive: true })
-    this.#db = new DatabaseSync(file)
-    this.#db.exec(`
-      PRAGMA journal_mode = WAL;
-      CREATE TABLE IF NOT EXISTS docs(kind TEXT, id TEXT, at INTEGER, json TEXT, PRIMARY KEY(kind, id));
-      CREATE INDEX IF NOT EXISTS docs_at ON docs(kind, at);
-      CREATE TABLE IF NOT EXISTS bench(mint TEXT PRIMARY KEY, until INTEGER);
-    `)
+  #local: LocalQueue
+  #memory = emptyMemory()
+  #database: Database | null
+  #strategies: StrategyInfo[]
+  #onChange: () => void
+  #isUp = false
+  #problem: string | null = null
+  #issues = 0
+  #saving: Promise<void> | null = null
+  #timer: NodeJS.Timeout | null = null
+  #isClosed = false
+
+  constructor(
+    file = 'data/local.db',
+    { database = null, strategies = [], onChange = () => {} }: StoreOptions = {},
+  ) {
+    this.#local = new LocalQueue(file)
+    this.#database = database
+    this.#strategies = strategies
+    this.#onChange = onChange
+    for (const kind of LOCAL)
+      for (const record of this.#local.kept(kind)) this.#remember(kind, record)
   }
-  #put(kind: string, id: string, at: number, content: unknown) {
-    this.#db
-      .prepare('INSERT OR REPLACE INTO docs VALUES (?,?,?,?)')
-      .run(kind, id, at, JSON.stringify(content))
+
+  /** Loads the history. False when PostgreSQL cannot be reached; it keeps trying by itself. */
+  async open(): Promise<boolean> {
+    if (!this.#database) return false
+    try {
+      await this.#addStrategies(this.#database)
+      await this.#sendWaiting(this.#database)
+      const midnight = new Date().setHours(0, 0, 0, 0)
+      const history = await readHistory(this.#database, midnight)
+      // The local file is newer than the database for anything that is still open.
+      const isFirstTime = !this.#memory.account.size
+      if (isFirstTime) {
+        for (const account of history.accounts) this.#remember('account', account)
+        for (const position of history.positions) this.#remember('position', position)
+      }
+      this.#merge('trade', history.trades)
+      this.#merge('equity', history.equity)
+      this.#merge('decision', history.decisions)
+      this.#merge('pick', history.picks)
+      this.#merge('tryout', history.tryouts)
+      this.#merge('call', history.calls)
+      this.#setHealth(true, null)
+      return true
+    } catch (error) {
+      this.#setHealth(false, messageOf(error))
+      return false
+    }
   }
-  #list<Row>(kind: string, since = 0, limit = 1_000_000): Row[] {
-    const rows = this.#db
-      .prepare('SELECT json FROM docs WHERE kind=? AND at>=? ORDER BY at DESC LIMIT ?')
-      .all(kind, since, limit)
-    return rows.map((row) => JSON.parse(String(row['json'])) as Row).reverse()
+
+  get health(): DatabaseHealth {
+    return {
+      isUp: this.#isUp,
+      waiting: this.#local.length,
+      issues: this.#issues,
+      problem: this.#problem,
+    }
   }
+  /** Buying needs the whole record: a coin is bought only once, and every trade must be saved. */
+  get canBuy(): boolean {
+    return !this.#database || this.#isUp
+  }
+
+  #setHealth(isUp: boolean, problem: string | null) {
+    const hasChanged = isUp !== this.#isUp || problem !== this.#problem
+    this.#isUp = isUp
+    this.#problem = problem
+    if (hasChanged) this.#onChange()
+  }
+
+  #remember(kind: Kind, record: unknown) {
+    const checked = SCHEMAS[kind].safeParse(record)
+    if (!checked.success) return
+    const memory = this.#memory[kind] as Map<string, unknown>
+    memory.set((idOf[kind] as (value: unknown) => string)(checked.data), checked.data)
+  }
+  /** Older records from the database go in front of anything saved since the start. */
+  #merge<Name extends Kind>(kind: Name, records: Records[Name][]) {
+    const memory = this.#memory[kind] as Map<string, Records[Name]>
+    const recent = [...memory]
+    memory.clear()
+    for (const record of records) memory.set(idOf[kind](record), record)
+    for (const [id, record] of recent) memory.set(id, record)
+  }
+
+  #save<Name extends Kind>(kind: Name, record: Records[Name]) {
+    const checked = SCHEMAS[kind].safeParse(record)
+    if (!checked.success) {
+      const reason = checked.error.issues
+        .map((issue) => [issue.path.join('.'), issue.message].filter(Boolean).join(': '))
+        .join('; ')
+      return this.#addIssue(kind, reason, record)
+    }
+    const id = idOf[kind](record)
+    this.#local.together(() => {
+      // Balances from before and after a restart are different ones, though they share a name.
+      this.#local.add(kind, kind === 'account' ? `${id}#${this.#startedAgainAt()}` : id, record)
+      if (LOCAL.includes(kind)) this.#local.keep(kind, id, record)
+    })
+    const memory = this.#memory[kind] as Map<string, Records[Name]>
+    memory.set(id, record)
+    this.#sendSoon(0)
+  }
+
+  #startedAgainAt() {
+    const [last] = this.#local.kept('restart') as { at: number }[]
+    return last?.at ?? 0
+  }
+
+  /** Something that failed a check. It is written down with the reason, and never used. */
+  #addIssue(source: string, reason: string, record: unknown) {
+    this.#issues++
+    this.#local.add('issue', randomUUID(), { at: Date.now(), source, reason, record })
+    this.#onChange()
+    this.#sendSoon(0)
+  }
+  reportIssue(source: string, reason: string, record: unknown = null) {
+    this.#addIssue(source, reason, record)
+  }
+
+  #sendSoon(ms: number) {
+    if (!this.#database || this.#timer || this.#saving || this.#isClosed) return
+    this.#timer = setTimeout(() => {
+      this.#timer = null
+      void this.#sendOnce()
+    }, ms)
+  }
+  /** Only one sender at a time, so no record is written twice at once. */
+  #sendOnce(): Promise<void> {
+    this.#saving ??= this.#send().finally(() => {
+      this.#saving = null
+      if (!this.#isClosed && this.#local.length) this.#sendSoon(this.#isUp ? 0 : RETRY_MS)
+    })
+    return this.#saving
+  }
+  async #send() {
+    if (!this.#database) return
+    // After a break the history has to be read again before anything is bought.
+    if (!this.#isUp) {
+      await this.open()
+      return
+    }
+    try {
+      await this.#sendWaiting(this.#database)
+    } catch (error) {
+      this.#setHealth(false, messageOf(error))
+    }
+  }
+  async #sendWaiting(database: Database) {
+    const batch = this.#local.next(BATCH)
+    const restarts = batch.filter(({ kind }) => kind === 'restart').map(({ seq }) => seq)
+    /** What was saved before a restart belongs to the balances from before it. */
+    const eraOf = ({ seq }: Waiting) => restarts.filter((restart) => restart <= seq).length
+    const inOrder = batch.toSorted(
+      (left, right) =>
+        eraOf(left) - eraOf(right) ||
+        placeOf(left.kind) - placeOf(right.kind) ||
+        left.seq - right.seq,
+    )
+    for (const waiting of inOrder) await this.#sendOne(database, waiting)
+    // Records that were added meanwhile, such as the reason one was refused, go along too.
+    if (batch.length) await this.#sendWaiting(database)
+  }
+  async #sendOne(database: Database, waiting: Waiting) {
+    const record = JSON.parse(waiting.json) as unknown
+    try {
+      await database.transaction().execute(async (trx) => {
+        if (waiting.kind !== 'issue')
+          return (
+            WRITERS[waiting.kind as Kind] as (on: typeof trx, value: unknown) => Promise<void>
+          )(trx, record)
+        const issue = record as { at: number; source: string; reason: string; record: unknown }
+        await trx
+          .insertInto('data_issues')
+          .values({
+            id: waiting.id,
+            at: new Date(issue.at),
+            source: issue.source,
+            reason: issue.reason.replaceAll('\0', ''),
+            // PostgreSQL cannot store this one character in any form.
+            record: JSON.stringify(issue.record ?? null).replaceAll('\\u0000', ''),
+            resolved_at: null,
+            resolution: null,
+          })
+          .onConflict((conflict) => conflict.column('id').doNothing())
+          .execute()
+      })
+    } catch (error) {
+      if (!(await answers(database))) throw error
+      this.#forget(waiting)
+      const reason = `The database refused it: ${messageOf(error)}`
+      // A note about a problem that is itself refused is kept without the part that is.
+      if (waiting.kind === 'issue') console.error('A data issue could not be saved.', reason)
+      else this.#addIssue(waiting.kind, reason, record)
+    }
+    this.#local.done(waiting)
+  }
+  /** A refused record must not be used either. Open trades stay, so their stops keep working. */
+  #forget({ kind, id }: Waiting) {
+    if (kind !== 'issue' && !LOCAL.includes(kind as Kind)) this.#memory[kind as Kind].delete(id)
+  }
+
+  async #addStrategies(database: Database) {
+    if (!this.#strategies.length) return
+    await database
+      .insertInto('strategies')
+      .values(this.#strategies.map(({ id, name }) => ({ id, name, style: 'day', evidence: null })))
+      .onConflict((conflict) => conflict.doNothing())
+      .execute()
+    await database
+      .insertInto('strategy_versions')
+      .values(
+        this.#strategies.map(({ id, summary, exit }) => ({
+          id: versionOf(id),
+          strategy_id: id,
+          version: 1,
+          settings: JSON.stringify({ exit }),
+          parent_id: null,
+          created_by: 'the app',
+          reason: summary,
+        })),
+      )
+      .onConflict((conflict) => conflict.doNothing())
+      .execute()
+  }
+
+  /** Resolves once nothing is waiting, or PostgreSQL turned out to be away. */
+  async settle(): Promise<void> {
+    if (!this.#database) return
+    if (this.#timer) clearTimeout(this.#timer)
+    this.#timer = null
+    await this.#saving
+    if (this.#local.length) await this.#sendOnce()
+  }
+
+  #list<Name extends Kind>(kind: Name, limit?: number): Records[Name][] {
+    const all = [...(this.#memory[kind] as Map<string, Records[Name]>).values()]
+    return limit === undefined ? all : all.slice(-limit)
+  }
+
   settings(): Settings {
-    return { ...DEFAULT_SETTINGS, ...this.#list<Partial<Settings>>('settings')[0] }
+    return { ...DEFAULT_SETTINGS, ...this.#list('settings')[0] }
   }
   saveSettings(settings: Settings) {
-    this.#put('settings', 'main', 0, settings)
+    this.#save('settings', settings)
   }
-  accounts() {
-    return this.#list<Account>('account')
+  accounts(): Account[] {
+    return this.#list('account')
   }
   saveAccount(account: Account) {
-    this.#put('account', account.strategy, 0, account)
+    this.#save('account', account)
   }
-  positions() {
-    return this.#list<Position>('position')
+  positions(): Position[] {
+    return this.#list('position')
   }
   savePosition(position: Position) {
-    this.#put('position', position.id, position.openedAt, position)
+    this.#save('position', position)
   }
+  /** The trade is closed. What it became is saved with `addTrade`. */
   dropPosition(id: string) {
-    this.#db.prepare("DELETE FROM docs WHERE kind='position' AND id=?").run(id)
+    this.#memory.position.delete(id)
+    this.#local.drop('position', id)
   }
-  trades(limit?: number) {
-    return this.#list<Trade>('trade', 0, limit)
+  trades(limit?: number): Trade[] {
+    return this.#list('trade', limit)
   }
   addTrade(trade: Trade) {
-    this.#put('trade', trade.id, trade.closedAt, trade)
+    this.#save('trade', trade)
   }
-  decisions(limit?: number) {
-    return this.#list<Decision>('decision', 0, limit)
+  decisions(limit?: number): Decision[] {
+    return this.#list('decision', limit)
   }
   saveDecision(decision: Decision) {
-    this.#put('decision', decision.id, decision.at, decision)
+    this.#save('decision', decision)
   }
-  equity(since = 0) {
-    return this.#list<EquityPoint>('equity', since)
+  equity(since = 0): EquityPoint[] {
+    return this.#list('equity').filter((point) => point.at >= since)
   }
   addEquity(point: EquityPoint) {
-    this.#put('equity', `${point.strategy}:${point.at}`, point.at, point)
+    this.#save('equity', point)
   }
   addCall(call: UsageCall) {
-    this.#put('call', `${call.provider}:${call.at}:${Math.random()}`, call.at, call)
+    this.#save('call', call)
   }
-  calls(since: number) {
-    return this.#list<UsageCall>('call', since)
+  calls(since: number): UsageCall[] {
+    return this.#list('call').filter((call) => call.at >= since)
   }
-  picks() {
-    return this.#list<FeedPick>('pick')
+  picks(): FeedPick[] {
+    return this.#list('pick')
   }
   savePick(pick: FeedPick) {
-    this.#put('pick', `${pick.group}:${pick.mint}:${pick.at}`, pick.at, pick)
+    this.#save('pick', pick)
   }
-  tryouts() {
-    return this.#list<Tryout>('tryout')
+  tryouts(): Tryout[] {
+    return this.#list('tryout')
   }
   saveTryout(tryout: Tryout) {
-    this.#put('tryout', tryout.id, tryout.at, tryout)
+    this.#save('tryout', tryout)
   }
   bench(mint: string, until: number) {
-    this.#db.prepare('INSERT OR REPLACE INTO bench VALUES (?,?)').run(mint, until)
+    this.#local.bench(mint, until)
   }
   benched(now: number): Set<string> {
-    this.#db.prepare('DELETE FROM bench WHERE until<=?').run(now)
-    return new Set(
-      this.#db
-        .prepare('SELECT mint FROM bench')
-        .all()
-        .map((row) => String(row['mint'])),
-    )
+    return this.#local.benched(now)
   }
-  /** Model calls are only needed for today's totals. */
-  dropCallsBefore(time: number) {
-    this.#db.prepare("DELETE FROM docs WHERE kind='call' AND at<?").run(time)
+  /** Only today's calls are needed in memory. The database keeps them all. */
+  forgetCallsBefore(time: number) {
+    for (const [id, call] of this.#memory.call) if (call.at < time) this.#memory.call.delete(id)
   }
-  /** Real trades survive clearing paper results. The wallet key is never stored. */
+  /** The wallet key is never stored. */
   liveLedger(): LiveLedger {
-    return (
-      this.#list<LiveLedger>('live')[0] ?? { address: null, buying: null, holdings: [], trades: [] }
-    )
+    return this.#list('live')[0] ?? { address: null, buying: null, holdings: [], trades: [] }
   }
   saveLiveLedger(ledger: LiveLedger) {
-    this.#put('live', 'ledger', 0, ledger)
+    this.#save('live', ledger)
   }
-  /** Clears paper results so a new experiment starts clean. Settings and usage history stay. */
-  resetPaper() {
-    this.#db.exec(
-      "DELETE FROM docs WHERE kind IN ('account','position','trade','decision','equity','pick','tryout'); DELETE FROM bench;",
-    )
+  /** Starts with new balances. Every trade and everything learned stays in the database. */
+  startAgain(at = Date.now()) {
+    this.#save('restart', { at })
+    this.#local.keep('restart', 'last', { at })
+    for (const kind of ['account', 'position', 'trade', 'equity'] as const) {
+      this.#memory[kind].clear()
+      this.#local.drop(kind)
+    }
+    this.#local.clearBench()
   }
-  close() {
-    this.#db.close()
+  async close() {
+    await this.settle()
+    this.#isClosed = true
+    if (this.#timer) clearTimeout(this.#timer)
+    this.#local.close()
+    await this.#database?.destroy()
   }
 }
