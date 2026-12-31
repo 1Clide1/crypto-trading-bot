@@ -139,23 +139,39 @@ export async function benchmarkReadAt(
   return rows.length && times.length === rows.length ? Math.min(...times) : null
 }
 
-/** Only candles that are not hidden for the blind test, with the supply that gives a coin its worth. */
-export async function readSeries(
-  database: Database,
-  minutes: number,
-): Promise<(Series & { supply: number | null })[]> {
-  const { rows } = await sql<{
-    name: string
-    supply: number | null
-    bars: [number, number, number, number, number, number | null][]
-  }>`
+interface SeriesRow {
+  name: string
+  supply: number | null
+  bars: [number, number, number, number, number, number | null][]
+}
+async function readOne(database: Database, id: number): Promise<SeriesRow[]> {
+  const { rows } = await sql<SeriesRow>`
     select coalesce(benchmark, mint) as name,
       (select (mcap_usd / price_usd)::float8 from prices
         where prices.mint = candle_series.mint and mcap_usd > 0 order by at desc limit 1) as supply,
       json_agg(json_build_array(extract(epoch from at) * 1000, open::float8, high::float8,
         low::float8, close::float8, volume_usd::float8) order by at) as bars
     from candle_series join candles on candles.series_id = candle_series.id
-    where minutes = ${minutes} group by candle_series.id`.execute(database)
+    where candle_series.id = ${id} group by candle_series.id`.execute(database)
+  return rows
+}
+
+/** Only candles that are not hidden for the blind test, with the supply that gives a coin its worth. */
+export async function readSeries(
+  database: Database,
+  minutes: number,
+): Promise<(Series & { supply: number | null })[]> {
+  const known = await database
+    .selectFrom('candle_series')
+    .select('id')
+    .where('minutes', '=', minutes)
+    .orderBy('id')
+    .execute()
+  // One at a time: all candles at once can take longer than a question may.
+  const rows = await known.reduce<Promise<SeriesRow[]>>(
+    async (before, { id }) => [...(await before), ...(await readOne(database, id))],
+    Promise.resolve([]),
+  )
   return rows.map(({ name, supply, bars }) => ({
     ...{ mint: name, supply },
     bars: bars.map(([at, open, high, low, close, volume]) => ({

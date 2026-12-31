@@ -24,11 +24,10 @@ function startOf(bars: readonly CandleBar[], index: number, from: number): numbe
     place > 0 && bars[place - 1]!.t >= from ? back(place - 1) : place
   return back(index)
 }
-/** The change over some time up to the end of a candle. null: its history does not go back that far. */
+/** The change over some time up to the end of an hourly candle. null: its history is too short. */
 function changePct(bars: readonly CandleBar[], index: number, ms: number): number | null {
   const now = bars[index]!
-  const step = index > 0 ? now.t - bars[index - 1]!.t : 0
-  const from = now.t + step - ms
+  const from = now.t + HOUR - ms
   if (bars[0]!.t > from) return null
   return (now.c / bars[startOf(bars, index, from)]!.o - 1) * 100
 }
@@ -187,13 +186,13 @@ if (import.meta.main) {
           .map(([name, value]) => `${name} ${inPercent(value)}`)
           .join(', ')
         console.info(
-          `${strategy.name}, ${stage}: ${found.hasPassed ? 'PASSED' : 'not passed'}. ${found.why}
+          `${strategy.name}, ${stage}: ${found.hasPassed ? 'NOT REJECTED' : found.trades < tradesNeeded ? 'not known yet' : 'rejected'}. ${found.why}
   ${found.trades} trades in ${found.coins} coins, average ${inPercent(found.averagePct)}, won ${inPercent(found.wonPct)}, surely above ${inPercent(found.surelyAbovePct)}. At random ${inPercent(found.chancePct)}. Instead: ${instead}`,
         )
       }
   }
   console.info(
-    '\nCandles do not say who bought and who sold, so day strategies use a guess: 60% on the side the price went.',
+    '\nNothing here is proof. These are coins the app knows because they did well enough to be met, so results look better than they were. That can reject a strategy, never prove one. Random buying has the same advantage; BTC and SOL do not.\nCandles do not say who bought and who sold, so day strategies use a guess: 60% on the side the price went.',
   )
   await database.destroy()
 }
