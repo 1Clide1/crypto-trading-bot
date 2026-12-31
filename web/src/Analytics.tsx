@@ -30,6 +30,7 @@ import type {
 import { LookBars, ModelBars, ResultBars, TargetLines } from './Charts.tsx'
 import { TEST_STAGES } from '../../shared/types.ts'
 import { Periods } from './Periods.tsx'
+import { ChangeHistory } from './Changes.tsx'
 import { Button, EXIT, MODEL, STRATEGY, get, pct, share, signed, tone, usd, when } from './lib.tsx'
 
 interface Backtest {
@@ -551,6 +552,12 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
       </Section>
       <Section title="Data health">
         <Health desk={desk} history={history} />
+      </Section>
+      <Section
+        title="Changes the desk tried"
+        note="The latest 50 attempts, newest first. Before and after compare average returns per trade after costs on the same newer prices."
+      >
+        <ChangeHistory connected={desk.database.isUp} />
       </Section>
       <Section
         title="Results over time"
