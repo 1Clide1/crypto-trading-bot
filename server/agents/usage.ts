@@ -134,7 +134,8 @@ export class UsageTracker {
     const top =
       state.windows.toSorted((limit, nextLimit) => nextLimit.usedPct - limit.usedPct)[0] ?? null
     const pace = this.#pacePerMs(provider, now)
-    const level: UsageLevel = !state.configured
+    const enabled = cfg.providers[provider]
+    const level: UsageLevel = !(state.configured && enabled)
       ? 'off'
       : state.blockedUntil
         ? 'stop'
@@ -148,6 +149,7 @@ export class UsageTracker {
     const room = top ? Math.max(0, cfg.usageStopPct - top.usedPct) : null
     const projected = pace && room !== null ? now + room / pace : null
     return {
+      enabled,
       provider: provider,
       configured: state.configured,
       via: state.via,
@@ -196,7 +198,7 @@ const clock = (timestamp: number) =>
   new Date(timestamp).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })
 
 export function route(usage: ProviderUsage[]): Routing {
-  const on = usage.filter((usage) => usage.configured)
+  const on = usage.filter((usage) => usage.configured && usage.enabled)
   const active = on.filter((usage) => usage.level !== 'stop')
   const out = on.filter((usage) => usage.level === 'stop')
   const preferred =
@@ -206,7 +208,7 @@ export function route(usage: ProviderUsage[]): Routing {
     `${NAME[usage.provider]} is unavailable${usage.resetsAt ? ` until ${clock(usage.resetsAt)}` : ''} (${usage.usedPct !== null && usage.usedPct >= 75 ? `${Math.round(usage.usedPct)}% of ${usage.windowLabel} used` : usage.windowLabel})`
   const alone = active[0] && NAME[active[0].provider]
   const both = preferred ? `Using both. ${NAME[preferred]} has more usage left.` : ''
-  const other = active[0]?.provider === 'claude' ? NAME.grok : NAME.claude
+  const other = usage.find(({ provider }) => provider !== active[0]?.provider)
   const detail = !on.length
     ? 'No model is connected yet.'
     : !alone
@@ -214,7 +216,7 @@ export function route(usage: ProviderUsage[]): Routing {
       : out.length
         ? `Using ${alone} alone. ${out.map(reset).join('. ')}.`
         : active.length === 1
-          ? `Using ${alone} alone. ${other} is not connected.`
+          ? `Using ${alone} alone.${other ? ` ${NAME[other.provider]} is ${other.enabled ? 'not connected' : 'switched off'}.` : ''}`
           : both
   return { active: active.map((usage) => usage.provider), preferred, detail }
 }
