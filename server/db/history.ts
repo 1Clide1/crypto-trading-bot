@@ -159,9 +159,10 @@ export async function readHistory(db: Database, callsSince: number): Promise<His
       checkedAt: row.listings_checked_at!.getTime(),
       on: exchanges
         .filter(({ mint }) => mint === row.mint)
-        .map(({ exchange, first_seen_at, is_new }) => ({
+        .map(({ exchange, first_seen_at, gone_at, is_new }) => ({
           exchange,
           firstSeenAt: first_seen_at.getTime(),
+          goneAt: gone_at?.getTime() ?? null,
           isNew: is_new,
         })),
     })),

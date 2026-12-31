@@ -1,4 +1,4 @@
-import type { Candidate, LaunchpadAccess, Settings } from './types.ts'
+import type { BundlerCheck, Candidate, LaunchpadAccess, Settings } from './types.ts'
 
 /** No coin below this may be judged, followed or bought. No setting can lower it. */
 export const MIN_MCAP_USD = 1_000_000
@@ -22,9 +22,19 @@ export const atPrice = (coin: Candidate, priceUsd: number): Candidate => ({
   mcapUsd: coin.mcapUsd * (priceUsd / coin.priceUsd),
 })
 
+/** The exchanges that list a coin now. null: not known. */
+export const listedOn = ({ listings }: Pick<Candidate, 'listings'>) =>
+  listings ? listings.on.filter(({ goneAt }) => goneAt === null) : null
+
+/** RugCheck names at most this many groups, so there may be more. */
+const MOST_GROUPS = 10
+/** Whether linked wallets may hold more than what was measured. */
+export const isAtLeast = (check: Pick<BundlerCheck, 'groups'> | null | undefined): boolean =>
+  (check?.groups?.length ?? 0) >= MOST_GROUPS
+
 /** How long ago the newest listing came that the app saw appear. null: none that is known to be new. */
-export function newestListingDays({ listings }: Pick<Candidate, 'listings'>, now: number) {
-  const seen = (listings?.on ?? []).flatMap(({ isNew, firstSeenAt }) =>
+export function newestListingDays(coin: Pick<Candidate, 'listings'>, now: number) {
+  const seen = (listedOn(coin) ?? []).flatMap(({ isNew, firstSeenAt }) =>
     isNew ? [firstSeenAt] : [],
   )
   return seen.length ? Math.max(0, (now - Math.max(...seen)) / 86_400_000) : null

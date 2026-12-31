@@ -76,20 +76,17 @@ export class Listings {
     this.#waiting.delete(mint)
     const before = this.#deps.store.listings().get(mint)
     const now = this.#now()
-    const found: CoinListings = {
-      mint,
-      symbol,
-      checkedAt: now,
+    const known = new Map(before?.on.map((listing) => [listing.exchange, listing]))
+    const listed: CoinListings['on'] = exchanges.map((exchange) => ({
+      exchange,
       // One that was there at the first look may be years old. Only a later one is known to be new.
-      on: exchanges.map(
-        (exchange) =>
-          before?.on.find((listing) => listing.exchange === exchange) ?? {
-            exchange,
-            firstSeenAt: now,
-            isNew: before !== undefined,
-          },
-      ),
-    }
+      ...(known.get(exchange) ?? { firstSeenAt: now, isNew: before !== undefined }),
+      goneAt: null,
+    }))
+    const gone = [...known.values()]
+      .filter(({ exchange }) => !exchanges.includes(exchange))
+      .map((listing) => ({ ...listing, goneAt: listing.goneAt ?? now }))
+    const found: CoinListings = { mint, symbol, checkedAt: now, on: [...listed, ...gone] }
     this.#deps.store.saveListings(found)
   }
 }

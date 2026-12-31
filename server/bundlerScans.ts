@@ -85,10 +85,11 @@ export class BundlerScans {
     return scan
   }
   async #scanNow({ mint, symbol }: Candidate): Promise<BundlerCheck> {
-    const before = this.#deps.store.bundlerChecks().get(mint)
     const found = await (this.#deps.holdings ?? scanHoldings)(mint).catch(
       (error: unknown) => error as Error,
     )
+    // Read only now: the launch may have been measured in the meantime.
+    const before = this.#deps.store.bundlerChecks().get(mint)
     const isKnown = !(found instanceof Error)
     if (isKnown) this.#failedAt.delete(mint)
     else this.#failedAt.set(mint, this.#now())

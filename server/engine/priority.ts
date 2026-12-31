@@ -4,6 +4,7 @@ import {
   SMALL_LIQUIDITY_USD,
   accessOf,
   capGroupOf,
+  listedOn,
 } from '../../shared/coinRules.ts'
 import { FOCUS_GROUPS, TRAITS } from '../../shared/playbook.ts'
 import type {
@@ -55,12 +56,12 @@ function bestSignal({ signals }: Pick<ScoredCandidate, 'signals'>, { style }: Fe
  * While the agents look for one strategy, coins only the others want get at most 50 too.
  */
 export function priorityOf(scored: ScoredCandidate, plan: FeedPlan = NO_PLAN): number {
-  const { launchpad, mcapUsd, listings } = scored.candidate
+  const { launchpad, mcapUsd } = scored.candidate
   const group = capGroupOf(mcapUsd)
   const extra =
     (launchpad !== null && launchpad === plan.launchpad ? LAUNCHPAD_POINTS : 0) +
     (group && FOCUS_GROUPS.includes(group) ? FOCUS_POINTS : 0) +
-    Math.min(MOST_LISTING_POINTS, (listings?.on.length ?? 0) * LISTING_POINTS)
+    Math.min(MOST_LISTING_POINTS, (listedOn(scored.candidate)?.length ?? 0) * LISTING_POINTS)
   const quality = qualityFor(scored.score, plan)
   const signal = bestSignal(scored, plan)
   if (!signal) return Math.min(50, quality * 0.5 + extra)

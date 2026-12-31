@@ -53,7 +53,13 @@ export interface Tables {
     top_holders_pct: MaybeExact
     in_feed: boolean | null
   }
-  exchange_listings: { mint: string; exchange: string; first_seen_at: Date; is_new: boolean }
+  exchange_listings: {
+    mint: string
+    exchange: string
+    first_seen_at: Date
+    is_new: boolean
+    gone_at: Date | null
+  }
   bundler_checks: {
     id: string
     mint: string

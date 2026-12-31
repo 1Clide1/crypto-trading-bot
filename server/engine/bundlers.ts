@@ -71,15 +71,18 @@ export interface Holdings {
 /** The groups of wallets that RugCheck saw sending the coin to each other. */
 export function groupsIn(graph: unknown): string[][] {
   if (graph === null) return []
-  if (!Array.isArray(graph)) throw new Error('RugCheck did not say which wallets are linked.')
+  const unreadable = () => new Error('RugCheck did not say which wallets are linked.')
+  if (!Array.isArray(graph)) throw unreadable()
   return graph.flatMap((network) => {
     const nodes = asRecord(network)?.nodes
-    if (!Array.isArray(nodes)) return []
-    const wallets = nodes.flatMap((node) => {
+    // Skipping what cannot be read would make a coin look safer than it is.
+    if (!Array.isArray(nodes)) throw unreadable()
+    const wallets = nodes.map((node) => {
       const id = str(asRecord(node)?.id)
-      return id && !LEAVE_OUT.has(id) ? [id] : []
+      if (!id) throw unreadable()
+      return id
     })
-    const own = [...new Set(wallets)]
+    const own = [...new Set(wallets)].filter((wallet) => !LEAVE_OUT.has(wallet))
     return own.length >= 2 ? [own] : []
   })
 }
@@ -146,24 +149,26 @@ interface Trade {
   signature: string
   slot: number
 }
-const tradesIn = (rows: unknown): Trade[] => {
-  if (!Array.isArray(rows)) throw new Error('Solana did not list the first trades.')
-  return rows.flatMap((row) => {
+const tradesIn = (rows: unknown[]): Trade[] =>
+  rows.flatMap((row) => {
     const trade = asRecord(row)
     const [signature, slot] = [str(trade?.signature), num(trade?.slot)]
     return signature && slot !== null ? [{ signature, slot }] : []
   })
-}
 
 /** Goes back page by page to the moment the coin was made. */
 async function firstTrades(account: string, read: BundlerRead): Promise<Trade[]> {
   const back = async (before: string | null, newer: Trade[], page: number): Promise<Trade[]> => {
-    const rows = tradesIn(await read.signatures(account, before))
-    const known = [...newer, ...rows].slice(-PER_PAGE)
+    const rows = await read.signatures(account, before)
+    if (!Array.isArray(rows)) throw new Error('Solana did not list the first trades.')
+    const known = [...newer, ...tradesIn(rows)].slice(-PER_PAGE)
+    // The page itself says whether there is more, not how much of it could be read.
     if (rows.length < PER_PAGE) return known
     if (page >= MOST_PAGES) throw new Error('Too many trades to find the first ones.')
+    const oldest = str(asRecord(rows.at(-1))?.signature)
+    if (!oldest) throw new Error('Solana did not say where the next page begins.')
     await read.rest()
-    return back(rows.at(-1)!.signature, known, page + 1)
+    return back(oldest, known, page + 1)
   }
   return back(null, [], 1)
 }
@@ -215,8 +220,8 @@ export async function scanLaunch(
     for (const [wallet, amount] of boughtIn(await read.transaction(signature), mint))
       if (wallet !== curve) bought.set(wallet, (bought.get(wallet) ?? 0n) + amount)
   }
-  // Where the curve is not known by its address: whoever got most of the supply is the curve.
-  const amounts = [...bought.values()].filter((amount) => amount * 2n <= supply)
+  // Only where the address of the curve is not known: whoever got most of the supply is the curve.
+  const amounts = [...bought.values()].filter((amount) => curve !== null || amount * 2n <= supply)
   return shareOf(
     amounts.reduce((total, amount) => total + amount, 0n),
     supply,

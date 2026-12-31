@@ -141,6 +141,8 @@ export function factCheck(coin: Candidate, settings: Settings, now: number): Rej
       now,
     )
   }
+  if (coin.rugRisks === null)
+    return rejection(coin, 'facts', 'rug-risk', 'the safety report could not be read', 10, now)
   const danger = coin.rugRisks.filter((risk) => /rug|honeypot|freeze|mint/i.test(risk))
   if (danger.length > 0) {
     return rejection(coin, 'facts', 'rug-risk', danger.join(', '), 180, now)

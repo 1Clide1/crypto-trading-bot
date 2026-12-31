@@ -313,7 +313,14 @@ export const SCHEMAS: { [Name in Kind]: z.ZodType<Records[Name]> } = {
     mint: text.min(1),
     symbol: text,
     checkedAt: time,
-    on: z.array(z.strictObject({ exchange: text.min(1), firstSeenAt: time, isNew: z.boolean() })),
+    on: z.array(
+      z.strictObject({
+        exchange: text.min(1),
+        firstSeenAt: time,
+        goneAt: time.nullable(),
+        isNew: z.boolean(),
+      }),
+    ),
   }),
   bundlerCheck: z
     .strictObject({
@@ -788,11 +795,12 @@ export const WRITERS: { [Name in Kind]: (trx: Write, record: Records[Name]) => P
     await trx
       .insertInto('exchange_listings')
       .values(
-        found.map(({ exchange, firstSeenAt, isNew }) => ({
+        found.map(({ exchange, firstSeenAt, goneAt, isNew }) => ({
           mint,
           exchange,
           first_seen_at: on(firstSeenAt),
           is_new: isNew,
+          gone_at: maybeOn(goneAt),
         })),
       )
       .execute()

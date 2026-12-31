@@ -4,11 +4,11 @@ Checked on 30 December 2026. "Probably linked" is the right phrase: a shared tra
 
 ## What the scan returns
 
-`scanBundlers` returns the fields in `bundler_checks` and `linked_wallets`: wallets, groups, held share now, launch bought share, direction, time, and a problem when something is unknown. A failed read, a missing balance, or more than 3,000 linked wallets stays unknown. It is never turned into 0%.
+`scanHoldings` in `server/engine/bundlers.ts` gives the share that linked wallets hold now, and each group with its number of wallets and its share. `scanLaunch` gives the share bought within about a second of the coin being made. Both throw when any part could not be read. The app then calls the number unknown, and an unknown coin is never bought.
 
-RugCheck's insider graph says which wallets are probably linked. Current holdings come from Solana token accounts, not from RugCheck's holdings. Launchpad programs, the Bags authority, the StonkFun launcher and the Raydium authority are left out of the groups.
+RugCheck's insider graph says which wallets are probably linked. It names at most 10 groups, so a coin with 10 groups may have more. The app then says "at least". Current holdings come from Solana token accounts, not from RugCheck's holdings. Launchpad programs, the Bags authority, the StonkFun launcher and the Raydium authority are left out of the groups.
 
-Direction needs two scans. The first scan leaves direction unknown.
+Whether they are buying or selling needs two scans. The first scan leaves it unknown.
 
 ## isitbundled.com
 
@@ -18,11 +18,13 @@ So on this date the API did not work, and its limits and terms could not be read
 
 ## Launch buys from Solana
 
-If the mint has fewer than 1,000 signatures, the scan reads the creation slot and counts tokens that left for buyers in that slot. If one recipient took more than half the supply, that recipient is treated as the curve or pool and left out. A coin with 1,000 or more signatures stays unknown for the launch share, because the creation slot was not reached.
+For pump.fun the scan pages back through the trades of the bonding curve, which ends when the curve is full, so its first trade is found much sooner than through the coin itself. At most 45 pages of 1,000 trades are read, one at a time. Then it counts what wallets gained in the first slot and the two after it. The curve is known by its address and left out. On other launchpads its address is not known, and one account that got more than half the supply is taken for the curve.
 
-Funding from the same wallet was not measured. That needs each buyer's earlier transactions, and this pass did not read them.
+Funding from the same wallet was not measured. That needs each buyer's earlier transactions.
 
 ## Twenty coins
+
+Measured with the first version, which read only 1,000 trades of the coin and so rarely reached its launch.
 
 Holdings are the share still held by the RugCheck groups. Launch share is unknown when the creation slot was not reached. isitbundled returned nothing for every coin.
 

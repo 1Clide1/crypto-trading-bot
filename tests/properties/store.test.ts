@@ -381,8 +381,8 @@ describe('the records', () => {
     const listed = {
       ...{ mint: 'Coin', symbol: 'C', checkedAt: NOON },
       on: [
-        { exchange: 'Gate', firstSeenAt: NOON, isNew: true },
-        { exchange: 'Kraken', firstSeenAt: NOON, isNew: false },
+        { exchange: 'Gate', firstSeenAt: NOON, goneAt: NOON + 5, isNew: true },
+        { exchange: 'Kraken', firstSeenAt: NOON, goneAt: null, isNew: false },
       ],
     }
     store.saveListings(listed)

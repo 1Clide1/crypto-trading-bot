@@ -60,6 +60,6 @@ export const coins: fc.Arbitrary<Candidate> = fc
     mintAuthorityDisabled: fc.option(fc.boolean()),
     freezeAuthorityDisabled: fc.option(fc.boolean()),
     lpLockedPct: share,
-    rugRisks: fc.subarray(['Honeypot', 'Low liquidity', 'Freeze enabled']),
+    rugRisks: fc.option(fc.subarray(['Honeypot', 'Low liquidity', 'Freeze enabled'])),
   })
   .map(candidate)

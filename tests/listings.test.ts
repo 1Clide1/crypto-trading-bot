@@ -56,7 +56,7 @@ describe('following listings', () => {
     return { clock, state, store, exchanges, listings, coin, look }
   }
   it('does not call a listing new that was there at the first look', async () => {
-    const { state, look } = setup()
+    const { clock, state, look } = setup()
     // The first question is the list of coins.
     expect(await look()).toBeUndefined()
     expect((await look())!.on).toMatchObject([{ exchange: 'Kraken', isNew: false }])
@@ -68,7 +68,10 @@ describe('following listings', () => {
     ])
     expect(on[0]!.firstSeenAt).toBeGreaterThan(on[1]!.firstSeenAt)
     state.on = ['Kraken']
-    expect((await look(6))!.on).toHaveLength(1)
+    expect((await look(6))!.on).toMatchObject([
+      { exchange: 'Kraken', goneAt: null },
+      { exchange: 'Coinbase', goneAt: clock.now },
+    ])
   })
   it('keeps a coin unknown that the source does not know, or could not check', async () => {
     const { listings, look, exchanges, store } = setup()
@@ -97,6 +100,7 @@ describe('the place in the feed', () => {
     on: Array.from({ length: count }, (_, index) => ({
       exchange: String(index),
       firstSeenAt: NOON,
+      goneAt: null,
       isNew: false,
     })),
   })
@@ -112,5 +116,7 @@ describe('the place in the feed', () => {
     expect(five).toBeGreaterThan(one!)
     expect(twenty).toBe(five)
     expect(priority()).toBe(none)
+    const gone = { ...on(5), on: on(5).on.map((listing) => ({ ...listing, goneAt: NOON })) }
+    expect(priority(gone)).toBe(none)
   })
 })

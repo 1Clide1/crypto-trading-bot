@@ -97,7 +97,7 @@ export function mapJupiterToken(raw: unknown, now: number): Candidate | null {
     mintAuthorityDisabled: bool(audit?.mintAuthorityDisabled),
     freezeAuthorityDisabled: bool(audit?.freezeAuthorityDisabled),
     lpLockedPct: null,
-    rugRisks: [],
+    rugRisks: null,
     fetchedAt: now,
   }
 }
@@ -129,14 +129,12 @@ function bestMarket(markets: unknown[]): {
 
 export function applyRugcheck(candidate: Candidate, raw: unknown): Candidate {
   const report = asRecord(raw)
-  if (!report) return candidate
+  if (!report) return { ...candidate, rugRisks: null }
 
+  // A warning whose name cannot be read is still a warning.
   const risks = Array.isArray(report.risks)
-    ? report.risks.flatMap((item) => {
-        const name = str(asRecord(item)?.name)
-        return name ? [name] : []
-      })
-    : []
+    ? report.risks.map((item) => str(asRecord(item)?.name) ?? 'an unreadable rug warning')
+    : null
 
   const market =
     Array.isArray(report.markets) && report.markets.length > 0

@@ -9,7 +9,7 @@ import type {
   StrategyRecord,
   Tuning,
 } from '../../shared/types.ts'
-import { newestListingDays } from '../../shared/coinRules.ts'
+import { isAtLeast, listedOn, newestListingDays } from '../../shared/coinRules.ts'
 import { RULES } from '../../shared/playbook.ts'
 import type { SDKAgent } from '@cursor/sdk'
 import type { UsageTracker } from './usage.ts'
@@ -153,8 +153,9 @@ export function judgeState(coin: Candidate) {
     top_10_holders_pct: rounded(coin.topHoldersPct),
     developer_pct: rounded(coin.devPct),
     held_by_linked_wallets_pct: rounded(coin.bundledPct),
-    exchanges_that_list_it: coin.listings?.on.length ?? null,
+    exchanges_that_list_it: listedOn(coin)?.length ?? null,
     newest_listing_days_ago: rounded(newestListingDays(coin, coin.fetchedAt)),
+    linked_wallets_may_hold_more: isAtLeast(coin.bundlers),
     linked_wallets_are: coin.bundlers?.direction ?? null,
     bought_together_at_launch_pct: rounded(coin.bundlers?.launchBoughtPct ?? null),
     launchpad: coin.launchpad,

@@ -12,7 +12,7 @@ import type {
   TargetRecord,
   Tryout,
 } from '../shared/types.ts'
-import { isEarlyRiseKnown, newestListingDays, whyHidden } from '../shared/coinRules.ts'
+import { isEarlyRiseKnown, listedOn, newestListingDays, whyHidden } from '../shared/coinRules.ts'
 import { nameOfLaunchpad } from '../shared/launchpads.ts'
 import { transferCostPct } from './engine/fills.ts'
 import { usualBuyUsd } from './engine/pool.ts'
@@ -151,7 +151,7 @@ export class Tryouts {
         upFirst: 'pending',
         launchpad: coin.launchpadId,
         bundledPct: null,
-        listings: coin.listings?.on.length ?? null,
+        listings: listedOn(coin)?.length ?? null,
         newestListingDays: newestListingDays(coin, now),
         peakPct: 0,
         endPct: null,

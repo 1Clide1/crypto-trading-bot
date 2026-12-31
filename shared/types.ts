@@ -56,7 +56,8 @@ export interface Candidate {
   mintAuthorityDisabled: boolean | null
   freezeAuthorityDisabled: boolean | null
   lpLockedPct: number | null
-  rugRisks: string[]
+  /** The warnings RugCheck gives. null: its report was not read. */
+  rugRisks: string[] | null
   fetchedAt: number
 }
 
@@ -317,6 +318,8 @@ export interface CoinListings {
   on: {
     exchange: string
     firstSeenAt: number
+    /** When it was gone at the latest look. It is kept, so that coming back does not look new. */
+    goneAt: number | null
     /** It was not there at an earlier look. Otherwise its real age is not known. */
     isNew: boolean
   }[]

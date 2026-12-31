@@ -41,9 +41,8 @@ const tradeWith = (after: [owner: string, amount: string][]) => ({
   },
 })
 
-/** Marked `fails` until each is fixed. Then remove `.fails`, and it guards the fix. */
 describe('findings of the sixth review', () => {
-  it.fails('a coin whose RugCheck report could not be read is not bought', async () => {
+  it('a coin whose RugCheck report could not be read is not bought', async () => {
     resetHttpForTests()
     vi.stubGlobal('fetch', () => Promise.resolve(new Response('busy', { status: 503 })))
     const store = new Store(':memory:')
@@ -52,7 +51,7 @@ describe('findings of the sixth review', () => {
     expect(coin.bundledPct).toBe(3)
     expect(factCheck(coin, DEFAULT_SETTINGS, NOON)).not.toBeNull()
   })
-  it.fails.each([
+  it.each([
     ['nothing in a group', [{}]],
     ['no wallets in a group', [{ nodes: null }]],
     ['wallets without an address', [{ nodes: [{ wallet: 'one' }, { wallet: 'two' }] }]],
@@ -60,7 +59,7 @@ describe('findings of the sixth review', () => {
     const read = reading({ graph: () => Promise.resolve(graph) })
     await expect(scanHoldings(MINT, read)).rejects.toThrow()
   })
-  it.fails('a listing that is missing once is not new when it is back', async () => {
+  it('a listing that is missing once is not new when it is back', async () => {
     const store = new Store(':memory:')
     const clock = { now: NOON }
     const answers = [['Binance'], [], ['Binance']]
@@ -79,7 +78,7 @@ describe('findings of the sixth review', () => {
     const [binance] = store.listings().get(candidate().mint)!.on
     expect(binance).toMatchObject({ exchange: 'Binance', isNew: false })
   })
-  it.fails('the launch share is kept when holdings were being read meanwhile', async () => {
+  it('the launch share is kept when holdings were being read meanwhile', async () => {
     const store = new Store(':memory:')
     const clock = { now: NOON }
     const slow = { finish: () => {} }
@@ -104,7 +103,7 @@ describe('findings of the sixth review', () => {
     await measuring
     expect(store.bundlerChecks().get(candidate().mint)!.launchBoughtPct).toBe(44)
   })
-  it.fails('one wallet that buys most of a coin at launch is not taken for the curve', async () => {
+  it('one wallet that buys most of a coin at launch is not taken for the curve', async () => {
     const seeds = [Buffer.from('bonding-curve'), getAddressEncoder().encode(address(MINT))]
     const [curve] = await getProgramDerivedAddress({ programAddress: PUMP, seeds })
     const read = reading({
@@ -119,7 +118,7 @@ describe('findings of the sixth review', () => {
     })
     expect(await scanLaunch(MINT, 'pump-fun', read)).toBe(60)
   })
-  it.fails('a row that cannot be read does not end the search for the first trade', async () => {
+  it('a row that cannot be read does not end the search for the first trade', async () => {
     const full = Array.from({ length: 1_000 }, (_, index) =>
       index === 5 ? {} : { signature: `later${index}`, slot: 9_000 - index },
     )

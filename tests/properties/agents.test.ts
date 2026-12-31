@@ -200,6 +200,7 @@ describe('no coin on the wrong side of a rule is bought', () => {
           (coin.bundledPct ?? 0) <= settings.maxBundledPct &&
           coin.mintAuthorityDisabled === true &&
           coin.freezeAuthorityDisabled === true &&
+          coin.rugRisks !== null &&
           !coin.rugRisks.some((name) => name !== 'Low liquidity')
         if (!isAllowed) expect(positions).toHaveLength(0)
         seen.bought += positions.length
