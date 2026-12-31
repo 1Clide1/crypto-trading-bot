@@ -454,7 +454,7 @@ const settingsSchema: z.ZodType<Settings> = z
       )
       .max(5),
     localModel: z.string().max(200).nullable(),
-    usageWarnPct: num(10, 95),
+    usageWarnPct: num(10, 97),
     usageStopPct: num(20, 98),
     grokDailyTokenBudget: num(10_000, 1e10),
     feePct: num(0, 10),

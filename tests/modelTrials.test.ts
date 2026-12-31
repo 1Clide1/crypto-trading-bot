@@ -59,7 +59,7 @@ describe('comparing models', () => {
   })
   it('stops when usage gets short, because trading comes first', async () => {
     const claude = vi.fn<AskFn>(async ({ model }) => ({ value, model, tokens: 1 }))
-    const nearly = DEFAULT_SETTINGS.usageWarnPct + 1
+    const nearly = 76
     expect(await setup(nearly, claude).compare(candidate(), DEFAULT_SETTINGS)).toEqual([])
     expect(claude).not.toHaveBeenCalled()
   })
@@ -77,11 +77,11 @@ describe('models on this computer', () => {
       await new Promise((resolve) => setTimeout(resolve, 60))
       return {
         value: { p_up_first: 0.6, p_move_already_spent: 0, p_manipulated: 0 },
-        ...{ model, tokens: 1, loadMs: 50 },
+        ...{ model, tokens: 1, loadMs: 1_000 },
       }
     }
     const answer = await new Judges(usage, { local }).answerLater('small', 'x')
-    expect(answer!.latencyMs).toBeLessThan(45)
+    expect(answer!.latencyMs).toBe(0)
   })
 })
 

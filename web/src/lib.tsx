@@ -67,7 +67,7 @@ export const EXIT: Record<string, string> = {
   trail: 'Trailing stop',
   time: 'Time limit',
   'stale-data': 'Lost price data',
-  'usage-limit': 'Out of model usage',
+  'usage-limit': 'All models asleep',
   manual: 'Closed by you',
   'kill-switch': 'Close everything',
   'daily-loss': 'Daily loss limit',

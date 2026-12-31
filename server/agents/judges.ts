@@ -5,6 +5,7 @@ import type {
   JudgeFailure,
   ModelJob,
   ProviderId,
+  ProviderUsage,
   Settings,
   StrategyId,
   StrategyRecord,
@@ -68,6 +69,8 @@ const together = (first: Verdicts, second: Verdicts): Verdicts => ({
   answers: [...first.answers, ...second.answers],
   failures: [...first.failures, ...second.failures],
 })
+const isPlenty = ({ level, usedPct }: ProviderUsage) =>
+  level === 'ok' && (usedPct ?? 0) <= MOST_USED_FOR_TRIALS
 const answeredIn = (startedAt: number, { loadMs = 0 }: Reply) =>
   Math.max(0, Date.now() - startedAt - loadMs)
 const sleep = (ms: number) => new Promise<null>((resolve) => setTimeout(() => resolve(null), ms))
@@ -279,6 +282,8 @@ const RIVALS: Record<ProviderId, string[]> = { claude: ['haiku', 'sonnet'], grok
 /** Costs several times as much, so it takes part in every fourth comparison. */
 const COSTLY_RIVAL = 'opus'
 const COSTLY_EVERY = 4
+/** Above this, what is left of a limit is kept for trading. */
+const MOST_USED_FOR_TRIALS = 75
 
 /** Judging needs the stronger model; searching and sorting does not. */
 const DEMANDING: ReadonlySet<ModelJob> = new Set(['judge', 'check', 'strategy', 'trial'])
@@ -523,7 +528,7 @@ export class Judges {
   ): Promise<TrialAnswer[]> {
     const ready = this.#usage
       .routing(settings)
-      .active.filter((provider) => this.#usage.usage(provider, settings).level === 'ok')
+      .active.filter((provider) => isPlenty(this.#usage.usage(provider, settings)))
     const clouds = ready.filter((provider) => provider !== 'local')
     const locals = ready.includes('local') ? this.#local.rivals() : []
     const isCostlyTurn = this.#compared % COSTLY_EVERY === 0

@@ -99,6 +99,12 @@ export function limitEndsAt(message: string, now: number): number | null {
   return now + Number(count) * UNIT_MS[unit.toLowerCase() as keyof typeof UNIT_MS]
 }
 
+/** Which limit it is, when the message names it. */
+export const limitName = (message: string): string => {
+  const [name] = /\b(\d+-hour|daily|weekly|monthly)\b/i.exec(message) ?? []
+  return name ? `${name.toLowerCase()} limit` : 'plan limit'
+}
+
 export async function askGrok(request: Ask, usage: UsageTracker): Promise<Reply> {
   const { RateLimitError } = await sdk()
   const key = `${request.model}\n${request.system}`
@@ -128,6 +134,7 @@ export async function askGrok(request: Ask, usage: UsageTracker): Promise<Reply>
       tokens: result.usage?.totalTokens ?? 0,
     }
   } catch (error) {
+    const { message } = error as Error
     // What went wrong may be the conversation itself, so it is not used again.
     void close(chat)
     if (error instanceof RateLimitError) {
@@ -138,10 +145,12 @@ export async function askGrok(request: Ask, usage: UsageTracker): Promise<Reply>
         reset
           ? 'usage limit reached'
           : 'usage limit reached; Cursor gave no reset time, trying again in 30 minutes',
+        limitName(message),
       )
     }
-    const endsAt = limitEndsAt((error as Error).message, Date.now())
-    if (endsAt !== null) usage.reportBlocked('grok', endsAt, 'usage limit reached')
+    const endsAt = limitEndsAt(message, Date.now())
+    if (endsAt !== null)
+      usage.reportBlocked('grok', endsAt, 'usage limit reached', limitName(message))
     throw error
   } finally {
     timeout.abort()

@@ -21,6 +21,8 @@ interface State {
   windows: LimitWindow[]
   blockedUntil: number | null
   blockedWhy: string | null
+  /** The limit that is used up. null: it is blocked for another reason. */
+  usedUp: string | null
   failuresInRow: number
   samples: { at: number; pct: number; resetsAt: number }[]
   lastLatencyMs: number | null
@@ -42,6 +44,15 @@ const midnightBefore = (now: number) => {
   return date.getTime()
 }
 
+/** A used-up limit is shown as 100%, also when the provider only said no and gave no figure. */
+function withUsedUp({ windows, usedUp, blockedUntil }: State): LimitWindow[] {
+  if (!usedUp || !blockedUntil) return windows
+  const isIt = ({ resetsAt }: LimitWindow) => Math.abs(resetsAt - blockedUntil) < MIN
+  return windows.some(isIt)
+    ? windows.map((limit) => (isIt(limit) ? { ...limit, usedPct: 100 } : limit))
+    : [{ label: usedUp, usedPct: 100, resetsAt: blockedUntil }, ...windows]
+}
+
 /** Records every model call and decides which models the desk may use. */
 export class UsageTracker {
   #states: Record<ProviderId, State>
@@ -54,6 +65,7 @@ export class UsageTracker {
       windows: [],
       blockedUntil: null,
       blockedWhy: null,
+      usedUp: null,
       failuresInRow: 0,
       samples: [],
       lastLatencyMs: null,
@@ -77,8 +89,14 @@ export class UsageTracker {
     this.#states[provider].windows = windows
     this.#sample(provider, now)
   }
-  /** The provider refused: out of quota. */
-  reportBlocked(provider: ProviderId, until: number, why: string) {
+  /** The provider refused: out of quota, or it keeps failing, and then no limit is used up. */
+  reportBlocked(
+    provider: ProviderId,
+    until: number,
+    why: string,
+    usedUp: string | null = 'plan limit',
+  ) {
+    this.#states[provider].usedUp = usedUp
     this.#states[provider].blockedUntil = until
     this.#states[provider].blockedWhy = why
   }
@@ -111,7 +129,7 @@ export class UsageTracker {
     state.lastError = call.error ?? null
     state.failuresInRow = call.error ? state.failuresInRow + 1 : 0
     if (state.failuresInRow >= 3 && !(state.blockedUntil && state.blockedUntil > now)) {
-      this.reportBlocked(provider, now + 10 * MIN, `failed 3 times in a row: ${call.error}`)
+      this.reportBlocked(provider, now + 10 * MIN, `failed 3 times in a row: ${call.error}`, null)
       state.failuresInRow = 0
     }
   }
@@ -132,6 +150,7 @@ export class UsageTracker {
     if (state.blockedUntil && state.blockedUntil <= now) {
       state.blockedUntil = null
       state.blockedWhy = null
+      state.usedUp = null
     }
     const calls = this.#store
       .calls(midnightBefore(now))
@@ -149,8 +168,8 @@ export class UsageTracker {
       const last = state.samples.at(-1)
       if (!last || now - last.at > MIN) this.#sample(provider, now)
     }
-    const top =
-      state.windows.toSorted((limit, nextLimit) => nextLimit.usedPct - limit.usedPct)[0] ?? null
+    const windows = withUsedUp(state)
+    const top = windows.toSorted((limit, nextLimit) => nextLimit.usedPct - limit.usedPct)[0] ?? null
     const pace = this.#pacePerMs(provider, now)
     const enabled = cfg.providers[provider]
     const level: UsageLevel = !(state.configured && enabled)
@@ -174,12 +193,12 @@ export class UsageTracker {
       configured: state.configured,
       via: state.via,
       level,
-      windows: state.windows.map((limit) => ({
+      windows: windows.map((limit) => ({
         ...limit,
         usedPct: Math.round(limit.usedPct * 10) / 10,
       })),
       usedPct: top ? Math.round(top.usedPct * 10) / 10 : null,
-      windowLabel: state.blockedWhy ?? top?.label ?? null,
+      windowLabel: (state.usedUp ? null : state.blockedWhy) ?? top?.label ?? null,
       resetsAt: state.blockedUntil ?? top?.resetsAt ?? null,
       projectedStopAt:
         projected !== null && top && projected < top.resetsAt ? Math.round(projected) : null,

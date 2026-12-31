@@ -294,7 +294,7 @@ describe('desk', () => {
     const { desk, usage, market } = await bought()
     usage.reportWindows(
       'claude',
-      [{ label: '5-hour limit', usedPct: 92, resetsAt: market.now + 60 * MIN }],
+      [{ label: '5-hour limit', usedPct: 98, resetsAt: market.now + 60 * MIN }],
       market.now,
     )
     await desk.priceTick()
@@ -303,14 +303,16 @@ describe('desk', () => {
     expect(snapshot.routing.active).toEqual(['grok'])
     expect(snapshot.routing.detail).toMatch(/Using Grok alone.*until/)
     expect(
-      snapshot.feed.some((event) => event.who === 'claude' && /92%.*Resets/.test(event.text)),
+      snapshot.feed.some(
+        (event) => event.who === 'claude' && /98%.*goes to bed.*Resets/.test(event.text),
+      ),
     ).toBe(true)
   })
   it('closes everything and waits for the earliest reset when both run out, then resumes', async () => {
     const { desk, usage, market } = await bought()
     usage.reportWindows(
       'claude',
-      [{ label: '5-hour limit', usedPct: 95, resetsAt: NOON + 60 * MIN }],
+      [{ label: '5-hour limit', usedPct: 99, resetsAt: NOON + 60 * MIN }],
       NOON,
     )
     usage.reportBlocked('grok', NOON + 30 * MIN, 'usage limit reached')
@@ -694,7 +696,7 @@ describe('usage', () => {
         NOON + minute * MIN,
       )
     const usage = tracker.usage('claude', DEFAULT_SETTINGS, NOON + 20 * MIN)
-    expect(usage.projectedStopAt).toBe(NOON + 40 * MIN)
+    expect(usage.projectedStopAt).toBe(NOON + 48 * MIN)
     expect(usage.sustainableSeats).toBe(0)
   })
   it('says unknown rather than guessing without enough history', () => {

@@ -42,13 +42,13 @@ const NEW: Model = {
 }
 const stale = ({ asked }: Model): Model['asked'] => asked.map(() => 'stale')
 const sold = ({ coin }: Model): Model['coin'] => (coin === 'held' ? 'sold' : coin)
-/** Every look at the usage: without a model, everything is sold and the desk waits. */
+/** Without a model, everything is sold and the desk waits. In the user's hands, trades go on. */
 const lookAtUsage = (model: Model): Model =>
   model.hasModels
     ? { ...model, paused: false }
     : {
         ...model,
-        coin: sold(model),
+        coin: model.control === 'agents' ? sold(model) : model.coin,
         paused: model.paused || (model.running && model.control === 'agents'),
       }
 

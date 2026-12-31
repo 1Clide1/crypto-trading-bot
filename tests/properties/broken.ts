@@ -116,6 +116,20 @@ export const BROKEN: Broken[] = [
     'deskStates',
   ),
   broken(
+    'Trades in the hands of the user go on without a model',
+    'server/desk.ts',
+    "if (this.positions.length && this.control === 'agents')",
+    'if (this.positions.length)',
+    'deskStates',
+  ),
+  broken(
+    'A used-up limit is shown as used up',
+    'server/agents/usage.ts',
+    'usedPct: 100, resetsAt: blockedUntil }',
+    'usedPct: 0, resetsAt: blockedUntil }',
+    'tests/usage',
+  ),
+  broken(
     'Manipulated coins are blocked',
     'server/agents/judges.ts',
     '  if (manipulated > RULES.maxManipulated)\n',
@@ -869,8 +883,8 @@ export const BROKEN: Broken[] = [
   broken(
     'Models are not compared when usage is short',
     'server/agents/judges.ts',
-    `this.#usage.usage(provider, settings).level === 'ok'`,
-    `this.#usage.usage(provider, settings).level !== 'off'`,
+    `level === 'ok' && (usedPct ?? 0) <= MOST_USED_FOR_TRIALS`,
+    `level === 'ok' && usedPct !== null`,
     'tests/modelTrials',
   ),
   broken(

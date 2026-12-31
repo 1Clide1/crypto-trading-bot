@@ -4,16 +4,22 @@ import { Button, MODEL, Problem, post, span, useAction, useNow, when } from './l
 
 const BAR = { claude: 'bg-violet', grok: 'bg-sky', local: 'bg-mint' }
 
-function status(usage: ProviderUsage, now: number): { text: string; tone: string } {
+function status(
+  usage: ProviderUsage,
+  now: number,
+  warnPct: number,
+): { text: string; tone: string } {
   if (!usage.enabled) return { text: 'Switched off', tone: 'text-soft' }
   if (!usage.configured)
     return { text: usage.provider === 'local' ? 'Not ready' : 'Not connected', tone: 'text-soft' }
   if (usage.provider === 'local' && usage.level === 'ok') return { text: 'Ready', tone: 'text-up' }
   const reset = usage.resetsAt === null ? '' : `, back in ${span(usage.resetsAt - now)}`
-  if (usage.level === 'stop') return { text: `Out of usage${reset}`, tone: 'text-down' }
+  if (usage.level === 'stop' && (usage.usedPct ?? 0) < warnPct)
+    return { text: `Not answering${reset}`, tone: 'text-down' }
+  if (usage.level === 'stop') return { text: `Used up, asleep${reset}`, tone: 'text-down' }
   if (usage.projectedStopAt !== null)
     return { text: `Runs out in about ${span(usage.projectedStopAt - now)}`, tone: 'text-down' }
-  if (usage.level === 'warn') return { text: 'Running low', tone: 'text-down' }
+  if (usage.level === 'warn') return { text: 'Nearly used up, better stop', tone: 'text-down' }
   if (usage.level === 'unknown') return { text: 'Known after the first answer', tone: 'text-soft' }
   return { text: 'Plenty left', tone: 'text-up' }
 }
@@ -79,7 +85,7 @@ function Meter({
   stopPct: number
   now: number
 }) {
-  const condition = status(usage, now)
+  const condition = status(usage, now, desk.settings.usageWarnPct)
   return (
     <div className="min-w-0 flex-1 basis-64">
       <div className="flex flex-wrap items-center justify-between gap-x-3">
@@ -126,6 +132,12 @@ function Meter({
             <p className="mt-0.5 text-[13px] text-soft">No usage figure yet</p>
           </div>
         )}
+      {usage.enabled && usage.configured && usage.provider !== 'local' && (
+        <p className="mt-1 text-[13px] text-soft">
+          Today: {usage.calls.toLocaleString()} questions, {usage.tokens.toLocaleString()} tokens.
+          Counts again from midnight.
+        </p>
+      )}
     </div>
   )
 }

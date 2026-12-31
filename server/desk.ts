@@ -755,11 +755,12 @@ export class Desk {
       // A model on this computer has no limit to warn about.
       if (usage.provider === 'local') continue
       const who = usage.provider === 'claude' ? 'Claude' : 'Grok'
+      const isTired = (usage.usedPct ?? 0) >= this.settings.usageWarnPct
       const used = usage.usedPct === null ? '' : `${Math.round(usage.usedPct)}%, `
       this.say(
         usage.provider,
         usage.level === 'stop' ? 'bad' : 'warn',
-        `${who} usage: ${used}${usage.windowLabel}. ${usage.resetsAt ? `Resets ${clock(usage.resetsAt)}.` : 'Reset time unknown.'}`,
+        `${who} usage: ${used}${usage.windowLabel}. ${isTired ? (usage.level === 'stop' ? 'It is tired and goes to bed, so it is switched off until then. ' : 'It is getting tired, so better stop using it soon. ') : ''}${usage.resetsAt ? `Resets ${clock(usage.resetsAt)}.` : 'Reset time unknown.'}`,
       )
     }
     const routing = this.#deps.usage.routing(this.settings, now)
@@ -773,14 +774,18 @@ export class Desk {
       }
       return true
     }
-    if (this.positions.length)
+    // In the user's hands, trades go on: the stops need no model.
+    if (this.positions.length && this.control === 'agents')
       this.closeAll('usage-limit', 'No model has usage left, so the position was closed.')
     if (this.running && this.control === 'agents') {
       const resets = all
         .filter((usage) => usage.configured && usage.resetsAt !== null)
         .map((usage) => usage.resetsAt!)
       this.pausedUntil = resets.length ? Math.min(...resets) : now + 10 * MIN
-      this.#set('paused', `Out of model usage. Resumes ${clock(this.pausedUntil)}.`)
+      this.#set(
+        'paused',
+        `All models are asleep. They are back ${clock(this.pausedUntil)}. Until then you can take over and trade yourself.`,
+      )
     }
     return false
   }

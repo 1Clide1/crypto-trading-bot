@@ -231,7 +231,7 @@ strategy they think fits, and make simulated trades so you can compare their pic
 
 ## Usage limits
 
-Both models are always shown with how much is used and when it resets. At 90% the app tells you, moves
+Both models are always shown with how much is used and when it resets. At 95% the app tells you, at 98% it lets that model sleep, moves
 to the model with more left, and only if neither is available closes open positions and pauses until
 the first reset. Claude reports its own limits. Cursor does not, so the Grok bar measures a daily
 budget that you set.

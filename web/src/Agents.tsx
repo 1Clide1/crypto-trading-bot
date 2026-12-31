@@ -200,10 +200,15 @@ function speech(agent: AgentActivity, mood: Mood, desk: DeskSnapshot): string {
     return desk.signIns[agent.provider].waiting
       ? 'Approve me in your browser and I will wake up.'
       : 'Zzz. Sign me in and I will wake up.'
+  const own = desk.usage.find(({ provider }) => provider === agent.provider)
   if (mood === 'spent') {
-    const until = desk.usage.find(({ provider }) => provider === agent.provider)?.resetsAt
-    return `Out of usage.${until ? ` Back ${when(until)}.` : ''}`
+    const until = own?.resetsAt
+    if ((own?.usedPct ?? 0) < desk.settings.usageWarnPct)
+      return `I had trouble answering.${until ? ` I try again ${when(until)}.` : ''}`
+    return `I am tired and went to bed. Good night.${until ? ` Back ${when(until)}.` : ''}`
   }
+  if (own?.level === 'warn' && mood !== 'thinking')
+    return `I am getting tired: ${Math.floor(own.usedPct ?? 0)}% of my ${own.windowLabel} is used. Better switch me off soon.`
   if (mood === 'thinking') return `Looking at ${agent.thinkingAbout.join(' and ')}`
   if (mood === 'worried') return `Something went wrong: ${agent.problem}`
   if (agent.said && mood !== 'resting') return agent.said.text
