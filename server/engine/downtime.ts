@@ -1,6 +1,7 @@
 import type { ExitDecision, ExitReason, Position, Settings } from '../../shared/types.ts'
 import type { ChartRange } from '../../shared/chartRanges.ts'
 import { replayGap } from './candles.ts'
+import { AGREE, JUMP, apart } from './priceGuard.ts'
 import type { CandleBar } from './candles.ts'
 import { cappedStopPct, strategyById } from './strategies.ts'
 
@@ -26,9 +27,38 @@ export interface CaughtUp {
   peakPrice: number
   /** The last price in the candles, and when. null: no candle began after the last known price. */
   last: { price: number; at: number } | null
+  /** When a price was found that nothing confirms, so what it would have sold is not known. */
+  doubtedAt: number | null
 }
 const REASON: Record<'stop' | 'trail' | 'target' | 'time', ExitReason> = {
   ...{ stop: 'stop', trail: 'trail', target: 'take-profit', time: 'time' },
+}
+
+/**
+ * A rise to a multiple of the last price only counts when the next candle ended there as well.
+ * Otherwise it may be one wrong reading, as the price guard assumes while the app runs. Falls count
+ * at once: a wrong loss is less harmful than a missed crash.
+ */
+export function believable(
+  bars: CandleBar[],
+  lastPrice: number,
+): (CandleBar & { isDoubted?: true })[] {
+  const known = { price: lastPrice }
+  return bars.map((bar, index) => {
+    const next = bars[index + 1]
+    const top = Math.max(bar.o, bar.h, bar.c)
+    const isBelieved = top < known.price * JUMP || (!!next && apart(next.c, top) <= AGREE)
+    if (isBelieved) {
+      known.price = bar.c
+      return bar
+    }
+    const held = (value: number) => Math.min(value, known.price)
+    known.price = held(bar.c)
+    return {
+      ...{ ...bar, isDoubted: true as const },
+      ...{ o: held(bar.o), h: held(bar.h), l: held(bar.l), c: held(bar.c) },
+    }
+  })
 }
 
 /**
@@ -44,9 +74,12 @@ export function catchUp(
   const plan = strategyById(position.strategy).exit
   const { entryPrice, peakPrice, openedAt, tokens, tokensRemaining } = position
   // The candle of the last known price also holds prices from before it, which were seen already.
-  const unseen = bars
-    .filter(({ t: at }) => at >= position.lastPriceAt && at < now)
-    .toSorted((left, right) => left.t - right.t)
+  const unseen = believable(
+    bars
+      .filter(({ t: at }) => at >= position.lastPriceAt && at < now)
+      .toSorted((left, right) => left.t - right.t),
+    position.lastPrice,
+  )
   const newest = unseen.at(-1)
   const { hits, peakPrice: peak } = replayGap(
     {
@@ -69,6 +102,7 @@ export function catchUp(
   })
   return {
     ...{ sales, peakPrice: peak },
+    doubtedAt: unseen.find(({ isDoubted }) => isDoubted)?.t ?? null,
     last: newest ? { price: newest.c, at: newest.t } : null,
   }
 }

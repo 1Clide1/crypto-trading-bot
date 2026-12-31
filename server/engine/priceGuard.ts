@@ -3,7 +3,7 @@ import type { PriceTick } from '../../shared/types.ts'
 /** A price this many times higher or lower than the last one has to be confirmed. */
 export const JUMP = 2
 /** Prices count as the same when neither is more than this many times the other. */
-const AGREE = 1.35
+export const AGREE = 1.35
 /** Two low readings confirm a fall when they come this close together. */
 const FALL_MS = 60_000
 /** Two callers asking at the same moment get the same reading, which proves nothing more. */
@@ -20,7 +20,7 @@ interface Doubt {
   readings: number
 }
 
-const apart = (left: number, right: number) => Math.max(left / right, right / left)
+export const apart = (left: number, right: number) => Math.max(left / right, right / left)
 
 /**
  * Keeps one wrong reading from becoming a profit. A source once reported a coin at thousands of
