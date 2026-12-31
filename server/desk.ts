@@ -479,10 +479,11 @@ export class Desk {
   }
   /** What the feed offers now, for the agent that decides what it should look for. */
   #feedNow(): FeedReview {
-    const ready = this.#ranked
+    const usable = this.#ranked.filter(({ status }) => status !== 'small')
+    const ready = usable
       .filter(({ status }) => status === 'ready')
       .flatMap(({ wantedBy }) => wantedBy)
-    const changes = this.#ranked.flatMap(({ coin }) => coin.h1.priceChangePct ?? [])
+    const changes = usable.flatMap(({ coin }) => coin.h1.priceChangePct ?? [])
     const rising = changes.filter((change) => change > 0).length
     return {
       plan: this.#feedPlan(),
@@ -491,7 +492,7 @@ export class Desk {
       launchpadsNow: Object.fromEntries(
         [
           ...Map.groupBy(
-            this.#ranked.flatMap(({ coin }) => coin.launchpad ?? []),
+            usable.flatMap(({ coin }) => coin.launchpad ?? []),
             (launchpad) => launchpad,
           ),
         ].map(([name, coins]) => [name, coins.length]),

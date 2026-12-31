@@ -84,7 +84,10 @@ const smallRow = (coin: Candidate, settings: Settings, isTest: boolean): RankedC
   wantedBy: [],
   isTest,
   priority: scoreCandidate(coin, settings).total * 0.1,
-  why: 'Under $1M: only shown, never bought',
+  why:
+    coin.mcapUsd < MIN_MCAP_USD
+      ? 'Under $1M: only shown, never bought'
+      : 'Just over $1M: joins the coins above when it stays there',
 })
 
 /** The one feed, best first. Coins that break a size or safety limit are left out. */

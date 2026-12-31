@@ -1,7 +1,7 @@
 import { CandlestickSeries, createChart } from 'lightweight-charts'
 import type { IChartApi, ISeriesApi, UTCTimestamp } from 'lightweight-charts'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { CAP_GROUPS, capGroupOf } from '../../shared/coinRules.ts'
+import { CAP_GROUPS, MIN_MCAP_USD, capGroupOf } from '../../shared/coinRules.ts'
 import type { CapGroup } from '../../shared/coinRules.ts'
 import { nameOfLaunchpad } from '../../shared/launchpads.ts'
 import { describePlan } from '../../shared/playbook.ts'
@@ -103,7 +103,7 @@ function Row({ coin, act }: { coin: FeedCoin; act: Act }) {
                 Test
               </b>
             )}
-            {coin.status === 'small' && (
+            {coin.mcapUsd < MIN_MCAP_USD && (
               <b className="rounded-full bg-well px-2 text-[13px] leading-tight">Under $1M</b>
             )}
             {coin.earlyRise === 'unchecked' && coin.status !== 'small' && (
@@ -199,7 +199,7 @@ function Feed({ desk, act }: { desk: DeskSnapshot; act: Act }) {
   const { coins } = desk.marketFeed
   const shown = coins.filter(
     (coin) =>
-      (!group || (coin.status === 'small' ? 'small' : capGroupOf(coin.mcapUsd)) === group) &&
+      (!group || (capGroupOf(coin.mcapUsd) ?? 'small') === group) &&
       (!launchpad || coin.launchpadId === launchpad),
   )
   const launchpads = [...new Set(coins.flatMap(({ launchpadId }) => launchpadId ?? []))]
