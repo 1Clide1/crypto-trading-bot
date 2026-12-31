@@ -1,16 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { projectBalance } from '../server/projection.ts'
-import type { Account, Trade } from '../shared/types.ts'
+import type { Trade } from '../shared/types.ts'
 
 const DAY = 86_400_000
 const NOW = 100 * DAY
-const account: Account = {
-  strategy: 'scalp',
-  startUsd: 100,
-  cashUsd: 100,
-  dayStartEquityUsd: 100,
-  equityUsd: 100,
-}
+const account = { strategy: 'scalp' as const, startUsd: 100, equityUsd: 100 }
 const tradesOver = (days: number, results: number[]): Trade[] =>
   results.map((pnlUsd, index) => ({
     id: String(index),

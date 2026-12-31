@@ -7,8 +7,8 @@ import { Origins } from '../../server/origins.ts'
 import { Store } from '../../server/store.ts'
 import { Tryouts } from '../../server/tryouts.ts'
 import { DEFAULT_SETTINGS } from '../../shared/types.ts'
-import type { Account, RankedCoin, Trade } from '../../shared/types.ts'
-import { candidate, position } from '../engine/helpers.ts'
+import type { RankedCoin, Trade } from '../../shared/types.ts'
+import { candidate, pool, position } from '../engine/helpers.ts'
 import { MemoryDatabase } from '../memoryDatabase.ts'
 import { DeskWorld, answer } from './deskWorld.ts'
 
@@ -32,13 +32,6 @@ const openStore = async (isAway = false) => {
   opened.push(store)
   await store.open()
   return { store, trouble }
-}
-const account: Account = {
-  strategy: 'scalp',
-  startUsd: 100,
-  cashUsd: 100,
-  dayStartEquityUsd: 100,
-  equityUsd: 100,
 }
 const bought = (id: string, launchpadId: string) => {
   const times = { openedAt: NOON, lastPriceAt: NOON }
@@ -80,7 +73,7 @@ describe('findings of the third review', () => {
   })
   it('the database accepts a coin whose label Jupiter corrected', async () => {
     const { store } = await openStore()
-    store.saveAccount(account)
+    store.savePool(pool())
     store.savePrice({
       ...{ mint: 'coin', symbol: 'coin', at: NOON - 1000, launchpadId: 'met-dbc' },
       ...{ priceUsd: 1, mcapUsd: 5e6, liquidityUsd: 1e5, m5Pct: 1, h1Pct: 1, h24Pct: 1 },
@@ -93,7 +86,7 @@ describe('findings of the third review', () => {
   })
   it('a buy the database refused does not come in later as a finished trade', async () => {
     const { store } = await openStore()
-    store.saveAccount(account)
+    store.savePool(pool())
     const held = bought('bad', 'heaven')
     store.savePosition(held)
     await store.settle()
@@ -111,7 +104,7 @@ describe('findings of the third review', () => {
   it('a new launchpad does not reset settings that could not be read yet', async () => {
     const launchpads = { ...DEFAULT_SETTINGS.launchpads, 'pump-fun': 'off' as const }
     const first = await openStore()
-    first.store.saveAccount(account)
+    first.store.savePool(pool())
     first.store.saveSettings({ ...DEFAULT_SETTINGS, launchpads })
     await first.store.settle()
     const { store, trouble } = await openStore(true)

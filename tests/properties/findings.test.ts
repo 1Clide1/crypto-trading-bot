@@ -92,13 +92,7 @@ describe('findings of the first review', () => {
   })
   it('a new day resets the daily loss limit, also when the app was closed at midnight', async () => {
     const world = new DeskWorld()
-    world.store.saveAccount({
-      strategy: 'scalp',
-      startUsd: 100,
-      cashUsd: 94,
-      equityUsd: 94,
-      dayStartEquityUsd: 100,
-    })
+    world.store.savePool({ ...world.desk.pool, cashUsd: 94, equityUsd: 94 })
     world.crash(24 * HOUR)
     await world.offerOne()
     expect(world.desk.positions).toHaveLength(1)

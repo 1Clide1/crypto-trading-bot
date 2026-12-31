@@ -106,16 +106,19 @@ async function apply(world: DeskWorld, event: Event) {
 
 function checkBooks({ desk, store }: DeskWorld) {
   const trades = store.trades()
-  for (const { strategy, startUsd, cashUsd, equityUsd } of desk.accounts) {
-    const own = desk.positions.filter((position) => position.strategy === strategy)
+  for (const pool of store.pools().map((saved) => (saved.endedAt === null ? desk.pool : saved))) {
+    const own = desk.positions.filter((position) => position.pool === pool.number)
     const earned = trades
-      .filter((trade) => trade.strategy === strategy)
+      .filter((trade) => trade.pool === pool.number)
       .reduce((total, { pnlUsd }) => total + pnlUsd, 0)
     const inTrades = own.reduce((total, held) => total + held.costUsd - held.realizedUsd, 0)
-    expect(cashUsd).toBeCloseTo(startUsd + earned - inTrades, 6)
-    expect(own.length).toBeLessThanOrEqual(1)
-    expect(Number.isFinite(equityUsd)).toBe(true)
+    expect(pool.cashUsd).toBeCloseTo(pool.startUsd + earned - inTrades, 6)
+    expect(Number.isFinite(pool.equityUsd)).toBe(true)
+    // A pool only ends when it is empty and nothing is open.
+    if (pool.endedAt !== null) expect([own.length, pool.equityUsd < 20]).toEqual([0, true])
   }
+  expect(store.pools().filter(({ endedAt }) => endedAt === null)).toHaveLength(1)
+  expect(desk.positions.length).toBeLessThanOrEqual(desk.settings.maxOpenCoins)
   const everBought = [...trades, ...desk.positions].map(({ mint }) => mint)
   expect(new Set(everBought).size).toBe(everBought.length)
   expect(

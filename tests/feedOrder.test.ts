@@ -36,6 +36,12 @@ describe('rankCoins', () => {
     expect(ranked[1]!.priority).toBeGreaterThanOrEqual(50)
     expect(ranked[2]!.priority).toBeLessThanOrEqual(50)
   })
+  it('calls a coin ready only for the strategy in charge', () => {
+    const plan = { style: 'runner' as const, prefer: [], launchpad: null }
+    const [row] = rankCoins([STRONG], settings, nothing, NOON, plan)
+    expect(row).toMatchObject({ status: 'waiting', wantedBy: ['scalp'] })
+    expect(row!.why).toMatch(/^Only Scalp wants it/)
+  })
   it('leaves out coins that break a size or safety limit', () => {
     const coins = [
       moving('SMALL', 12, 2, { mcapUsd: 1000 }),

@@ -55,6 +55,9 @@ export class DeskWorld {
   usage = new UsageTracker(this.store)
   asked: { mint: string; reply: (verdicts: Verdicts) => void }[] = []
   liquidityUsd = 2e5
+  isProven = true
+  /** Which strategy the agent wants next. null: it does not answer. */
+  choose: () => ReturnType<Judges['chooseStrategy']> = () => Promise.resolve(null)
   isSourceUp = true
   /** What the desk asked the real wallet to sell. */
   sold: [id: string, fraction: number, isAll: boolean][] = []
@@ -99,6 +102,7 @@ export class DeskWorld {
       usage: this.usage,
       now: () => this.now,
       costPct: (mint, usd) => this.costPct!(mint, usd),
+      isProven: () => this.isProven,
       engine: {
         ...real,
         fetchUniverse: async () => this.#coins().filter(({ mint }) => this.listed.includes(mint)),
@@ -119,6 +123,7 @@ export class DeskWorld {
           }),
         tune: async () => null,
         steer: async () => ({ provider: 'claude', value: this.command }),
+        chooseStrategy: () => this.choose(),
         prepare: vi.fn(),
         activity: [],
       },

@@ -411,6 +411,14 @@ describe('coins that are worth $1M about an hour after they are made', () => {
     expect(await peakOf([[0, 0.1], [85, 0.8], [90, 7]])).toBeCloseTo(8e5) // prettier-ignore
     expect(await peakOf([[0, 0.1], [85, 1.2]])).toBeCloseTo(1.2e6) // prettier-ignore
   })
+  it('count the price at which they left their curve, though not one stray trade', async () => {
+    const born = NOON - 600 * MIN
+    const facts = { ageMinutes: 600, fetchedAt: NOON, priceUsd: 1, mcapUsd: 1e6 }
+    const falling = [[(born + 30 * MIN) / 1000, 1.2, 1.3, 0.7, 0.8, 1]]
+    const read = async () => ({ data: { attributes: { ohlcv_list: falling } } })
+    const left = candidate({ ...facts, graduatedAt: born + 30 * MIN })
+    expect(await earlyPeakUsd(left, read)).toBeCloseTo(1.2e6)
+  })
   it('are unknown when the first candles are missing, unless the coin was on its curve', async () => {
     expect(await peakOf([])).toBeNull()
     expect(await peakOf([[200, 0.05]])).toBeNull()

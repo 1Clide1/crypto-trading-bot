@@ -1,10 +1,11 @@
+import { RULES } from '../../shared/playbook.ts'
 import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { clipRoundTripCostPct } from '../../server/engine/fills.ts'
 import { buy, liquidationValue, mark, sell } from '../../server/engine/paper.ts'
 import { risk } from '../../server/engine/risk.ts'
 import type { Position, Settings, Trade } from '../../shared/types.ts'
-import { candidate } from '../engine/helpers.ts'
+import { candidate, pool } from '../engine/helpers.ts'
 import { anySize, between, holds } from './check.ts'
 import { START, costSettings, orders, prices, strategies } from './inputs.ts'
 
@@ -143,29 +144,27 @@ describe('money', () => {
       fc.record({
         strategy: strategies,
         settings: costSettings,
-        startUsd: between(20, 1e5),
+        equityUsd: between(1, 1e5),
+        isProven: fc.boolean(),
         cashShare: between(0, 1),
         liquidityUsd: anySize(1, 1e9),
       }),
-      ({ strategy, settings, startUsd, cashShare, liquidityUsd }) => {
-        const cashUsd = startUsd * cashShare
+      ({ strategy, settings, equityUsd, isProven, cashShare, liquidityUsd }) => {
+        const cashUsd = equityUsd * cashShare
         const { ok, sizeUsd } = risk({
-          account: {
-            strategy,
-            startUsd,
-            cashUsd,
-            dayStartEquityUsd: cashUsd,
-            equityUsd: cashUsd,
-          },
+          pool: pool({ strategy, cashUsd, equityUsd, dayStartEquityUsd: equityUsd }),
           strategy,
           candidate: candidate({ liquidityUsd }),
           confidence: 0.9,
           open: [],
           settings,
+          isProven,
         })
         expect(sizeUsd > 0).toBe(ok)
+        if (ok) expect(sizeUsd).toBeGreaterThanOrEqual(RULES.smallestTradeUsd)
+        if (ok) expect(equityUsd).toBeGreaterThanOrEqual(RULES.emptyPoolUsd)
         expect(sizeUsd).toBeLessThanOrEqual(cashUsd)
-        expect(sizeUsd).toBeLessThanOrEqual(startUsd * (settings.maxPositionPct / 100))
+        expect(sizeUsd).toBeLessThanOrEqual(equityUsd * (settings.maxCoinPct / 100))
       },
     ))
 })

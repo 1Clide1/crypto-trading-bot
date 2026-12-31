@@ -12,7 +12,7 @@ import { projectBalance } from '../../server/projection.ts'
 import { Store } from '../../server/store.ts'
 import { Tryouts } from '../../server/tryouts.ts'
 import { DEFAULT_SETTINGS } from '../../shared/types.ts'
-import type { EquityPoint, RankedCoin, StrategyId, Trade } from '../../shared/types.ts'
+import type { RankedCoin, StrategyId, Trade } from '../../shared/types.ts'
 import { candidate } from '../engine/helpers.ts'
 import { anySize, between, holds } from './check.ts'
 import { START, strategies } from './inputs.ts'
@@ -65,12 +65,17 @@ const trades = (minLength = 0) =>
         }
       }),
     )
-const reportOf = (list: Trade[], equity: EquityPoint[] = []) =>
+const tradeOf = (index: number): Trade => ({
+  ...{ id: String(index), strategy: 'scalp', mint: 'mint', symbol: 'COIN', openedAt: START },
+  ...{ closedAt: START, costUsd: 10, proceedsUsd: 10, pnlUsd: 0, pnlPct: 0, feesUsd: 0 },
+  ...{ exitReason: 'time', confidence: null },
+})
+const reportOf = (list: Trade[], poolStartUsd = 100) =>
   analytics({
     trades: list,
-    equity,
+    equity: [],
     decisions: [],
-    settings: DEFAULT_SETTINGS,
+    settings: { ...DEFAULT_SETTINGS, poolStartUsd },
     now: START + 60 * DAY,
   })
 
@@ -131,15 +136,18 @@ describe('statistics equal a simple calculation', () => {
     }))
   it('the worst fall from a peak', () =>
     holds(fc.array(between(1, 1_000), { minLength: 1, maxLength: 40 }), (values) => {
-      const equity = values.map((equityUsd, index) => ({
-        at: START + index,
-        strategy: 'scalp' as const,
-        equityUsd,
+      // Each trade takes the money from one value to the next.
+      const list = values.slice(1).map((value, index) => ({
+        ...tradeOf(index),
+        pnlUsd: value - values[index]!,
+        closedAt: START + index,
       }))
       const falls = values.flatMap((peak, index) =>
         values.slice(index).map((later) => ((peak - later) / peak) * 100),
       )
-      const stats = reportOf([], equity).strategies.find(({ strategy }) => strategy === 'scalp')!
+      const stats = reportOf(list, values[0]).strategies.find(
+        ({ strategy }) => strategy === 'scalp',
+      )!
       near(stats.maxDrawdownPct, Math.max(0, ...falls))
     }))
   it('how sure the average is above zero', () =>
@@ -199,13 +207,7 @@ describe('statistics equal a simple calculation', () => {
     holds(fc.tuple(trades(20), between(1, 500)), ([list, equityUsd]) => {
       const now = START + 60 * DAY
       const own = list.map((trade) => ({ ...trade, strategy: 'scalp' as const }))
-      const account = {
-        strategy: 'scalp' as const,
-        startUsd: 100,
-        cashUsd: equityUsd,
-        dayStartEquityUsd: equityUsd,
-        equityUsd,
-      }
+      const account = { strategy: 'scalp' as const, startUsd: 100, equityUsd }
       const { balances, tradesPerDay } = projectBalance(account, own, now)
       const grown = own.reduce((total, { pnlUsd }) => total * Math.max(0.01, 1 + pnlUsd / 100), 1)
       const days = (now - Math.min(...own.map(({ openedAt }) => openedAt))) / DAY

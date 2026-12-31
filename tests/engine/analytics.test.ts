@@ -107,11 +107,7 @@ describe('analytics on known inputs', () => {
     const report = analytics({
       trades,
       decisions: [],
-      equity: [
-        { at: 1, strategy: 'scalp', equityUsd: 1000 },
-        { at: 2, strategy: 'scalp', equityUsd: 1100 },
-        { at: 3, strategy: 'scalp', equityUsd: 900 },
-      ],
+      equity: [],
       settings: DEFAULT_SETTINGS,
       now: 3,
     })
@@ -119,7 +115,7 @@ describe('analytics on known inputs', () => {
     expect(scalp.trades).toBe(4)
     expect(scalp.wins).toBe(2)
     expect(scalp.profitFactor).toBeCloseTo(18 / 9, 6)
-    expect(scalp.maxDrawdownPct).toBeCloseTo(((1100 - 900) / 1100) * 100, 6)
+    expect(scalp.maxDrawdownPct).toBeCloseTo((5 / 110) * 100, 6)
     expect(scalp.confidenceProfitablePct).toBeNull()
     expect(report.readiness.ready).toBe(false)
     expect(report.readiness.checks.find((value) => value.key === 'trades')?.passed).toBe(false)
