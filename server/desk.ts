@@ -986,8 +986,8 @@ export class Desk {
       for (const { key, label, usedPct, resetsAt } of headsUps(usage)) {
         if (this.#warned.has(key)) continue
         this.#warned.add(key)
-        // From here on, the messages below say it.
-        if (usedPct < this.settings.usageWarnPct)
+        // From here on, the messages below say it. They are only about models that work here.
+        if (usedPct < this.settings.usageWarnPct || !usage.enabled)
           this.say(
             usage.provider,
             'warn',

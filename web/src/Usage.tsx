@@ -155,7 +155,8 @@ function Meter({ usage, desk, stopPct, now }: MeterProps) {
       {usage.enabled && !usage.configured && usage.provider !== 'local' && (
         <SignIn provider={usage.provider} desk={desk} />
       )}
-      {usage.enabled && <Limits usage={usage} desk={desk} stopPct={stopPct} now={now} />}
+      {/* Also while it is off here: other work can use up the same plan. */}
+      {usage.configured && <Limits usage={usage} desk={desk} stopPct={stopPct} now={now} />}
       {usage.enabled &&
         usage.configured &&
         usage.provider !== 'local' &&

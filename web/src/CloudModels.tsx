@@ -192,7 +192,7 @@ export function CloudModels({ desk }: { desk: DeskSnapshot }) {
   const clouds = desk.usage.filter(({ provider }) => provider !== 'local')
   const usage = clouds.find(({ provider }) => provider === picked) ?? clouds[0]
   if (!usage) return null
-  const { provider, enabled, configured } = usage
+  const { provider, configured } = usage
   const { warnPct, stopPct } = {
     warnPct: desk.settings.usageWarnPct,
     stopPct: desk.settings.usageStopPct,
@@ -250,7 +250,7 @@ export function CloudModels({ desk }: { desk: DeskSnapshot }) {
             title="Usage"
             help={`Today ${usage.calls.toLocaleString()} questions and ${usage.tokens.toLocaleString()} tokens.`}
           >
-            {enabled && configured && (
+            {configured && usage.windows.length > 0 && (
               <div className="w-full sm:w-96">
                 <Limits usage={usage} desk={desk} stopPct={stopPct} now={now} />
               </div>

@@ -82,21 +82,26 @@ describe('a heads-up', () => {
     usage.reportWindows('claude', [{ label: '5-hour limit', usedPct, resetsAt }], NOW)
     return headsUps(usage.usage('claude', DEFAULT_SETTINGS, NOW)).map(({ key }) => key)
   }
-  it('comes at 80% and at 90%, once each, and again after a reset', () => {
+  it('comes at 80%, at 90% and when it runs out, once each, and again after a reset', () => {
     expect(told(79.9)).toEqual([])
     expect(told(80)).toHaveLength(1)
     expect(told(89)).toEqual(told(80))
     expect(told(90)).not.toEqual(told(80))
-    expect(told(99)).toEqual(told(90))
+    expect(told(97)).toEqual(told(90))
+    expect(told(98)).not.toEqual(told(90))
     expect(told(80, NOW + 6 * HOUR)).not.toEqual(told(80))
   })
-  it('stays silent about a model that is switched off, and about local ones', () => {
+  it('also comes for a model that is off here, because other threads use the same plan', () => {
     const { usage } = setup()
     usage.reportWindows('claude', [{ label: 'x', usedPct: 95, resetsAt: NOW + HOUR }], NOW)
     const settings = {
       ...DEFAULT_SETTINGS,
       providers: { claude: false, grok: false, openai: false, local: true },
     }
+    expect(usage.all(settings, NOW).flatMap(headsUps)).toMatchObject([{ label: 'x', usedPct: 95 }])
+    // Who is not signed in, or has no limit at all, has nothing to warn about.
+    usage.setConfigured('claude', false)
+    usage.setConfigured('local', true)
     expect(usage.all(settings, NOW).flatMap(headsUps)).toEqual([])
   })
 })
