@@ -46,3 +46,13 @@ The three X posts the user linked are inspiration, not requirements. The Jev mod
 - Formatted by Prettier, checked by ESLint. `npm run check` passes before every commit.
 - Never use GitHub Actions or add workflow files. All testing runs locally.
 - No keys, sign-ins, trade history or browser profiles in git.
+
+## Testing and review
+
+- Before writing or reviewing tests, read how the Blood language does it: its [testing guide](https://raw.githubusercontent.com/anomalyco/blood/v0.0.19/docs/guide/testing.md) and its [verify library](https://raw.githubusercontent.com/anomalyco/blood/v0.0.19/pkg/verify/README.md). We borrow the ideas, not the language.
+- Test a rule with made-up cases (`holds` in `tests/properties/check.ts`). A failure shrinks to its smallest case and prints how to replay it.
+- Compare a fast calculation with a slow one that is obviously right. For anything with states, visit every state that can be reached.
+- A test that never reaches the case proves nothing, so count the cases that matter and fail when there are too few.
+- Say how sure a result is: proved (every state was visited), sampled (random cases passed) or unknown. Never call sampled proved.
+- Every safety and money rule has an entry in `tests/properties/broken.ts`. `npm run test:broken` breaks each one in memory and expects its test to fail.
+- Code is reviewed with the `mattpocock-skills:code-review` skill: once against these rules and once against `docs/LEARNING_LOOP.md`, reported apart. Then the property tests run on that commit.
