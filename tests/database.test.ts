@@ -84,6 +84,7 @@ const decision = (over: Partial<Decision> = {}): Decision => ({
       note: 'Broad buying.',
       latencyMs: 2300,
       tokens: 900,
+      briefing: 'The pool trades pullback.',
     },
   ],
   failures: [{ provider: 'grok', seat: 'Safety', error: 'no answer', latencyMs: 11_000 }],

@@ -128,7 +128,14 @@ export async function readHistory(db: Database, callsSince: number): Promise<His
       .select('coins.symbol')
       .orderBy('decisions.at')
       .execute(),
-    db.selectFrom('model_answers').selectAll().orderBy('decision_id').orderBy('place').execute(),
+    db
+      .selectFrom('model_answers')
+      .leftJoin('briefings', 'briefings.id', 'model_answers.briefing_id')
+      .selectAll('model_answers')
+      .select('briefings.content as briefing')
+      .orderBy('decision_id')
+      .orderBy('place')
+      .execute(),
     db.selectFrom('feed_picks').selectAll().orderBy('at').execute(),
     db.selectFrom('background_trades').selectAll().orderBy('at').execute(),
     db
@@ -374,6 +381,7 @@ export async function readHistory(db: Database, callsSince: number): Promise<His
                   note: answer.note ?? '',
                   latencyMs: answer.latency_ms,
                   tokens: answer.tokens ?? 0,
+                  ...(answer.briefing ? { briefing: answer.briefing } : {}),
                 },
               ]
             : [],

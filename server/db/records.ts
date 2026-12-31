@@ -1,5 +1,6 @@
 import type { TrackedWallet, WalletTrade } from '../../shared/wallets.ts'
 import type { Transaction } from 'kysely'
+import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import type {
   BundlerCheck,
@@ -158,6 +159,10 @@ const hasNoExtraTokens = (value: { tokens: number; tokensRemaining: number }) =>
 /** A trade can be this far from its own sums because of how computers round. */
 const ROUNDING_USD = 0.000001
 
+/** The same text always has the same id. */
+const briefingId = (content: string) =>
+  createHash('sha256').update(content).digest('hex').slice(0, 32)
+
 const answer = z.strictObject({
   provider,
   seat: text,
@@ -169,6 +174,7 @@ const answer = z.strictObject({
   note: text,
   latencyMs: amount,
   tokens: amount,
+  briefing: text.min(1).optional(),
 })
 const failure = z.strictObject({ provider, seat: text, error: text, latencyMs: amount })
 
@@ -678,6 +684,16 @@ export const WRITERS: { [Name in Kind]: (trx: Write, record: Records[Name]) => P
       .onConflict((conflict) => conflict.column('id').doUpdateSet(row))
       .execute()
     await trx.deleteFrom('model_answers').where('decision_id', '=', record.id).execute()
+    const read = record.answers.flatMap(({ provider: from, briefing }) =>
+      briefing ? [{ provider: from, content: briefing, id: briefingId(briefing) }] : [],
+    )
+    // Agents that read the same share one copy.
+    if (read.length)
+      await trx
+        .insertInto('briefings')
+        .values(read.map((own) => ({ ...own, at: on(record.at), role: 'judge', tokens: null })))
+        .onConflict((conflict) => conflict.doNothing())
+        .execute()
     const unknown = {
       model: null,
       briefing_id: null,
@@ -695,6 +711,7 @@ export const WRITERS: { [Name in Kind]: (trx: Write, record: Records[Name]) => P
         provider: given.provider,
         seat: given.seat,
         model: given.model,
+        briefing_id: given.briefing ? briefingId(given.briefing) : null,
         p_up_first: given.pUpFirst,
         p_move_spent: given.pMoveAlreadySpent,
         p_manipulated: given.pManipulated,

@@ -13,7 +13,7 @@ What was asked for, and where it stands. The plan itself is in [LEARNING_LOOP.md
 | 4    | Wallet tracker                              | Built with the user's own list. Results of following them are being measured                                                 |
 | 5    | One pool, switching, longer trades          | Pool, switching and catching up after a pause built. Longer trades run in the lab every day, without money, until one passes |
 | 6    | Prove the strategies: backtests, blind test | Backtests and the blind test built, v0.8.0. Waiting for enough candles                                                       |
-| 7    | Briefings for the agents                    | Built for judging coins, and tested against the same question without it. Saving each briefing with its decision is not      |
+| 7    | Briefings for the agents                    | Built for judging coins, saved with each decision, and tested against the same question without it                           |
 | 8    | Agents and models                           | Not started                                                                                                                  |
 | 9    | Projections before each trade               | A projection of the balance exists. The rest is not started                                                                  |
 | 10   | The live desk                               | Pool, agents around the feed and fast charts built. Rest to do                                                               |

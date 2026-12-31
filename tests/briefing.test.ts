@@ -92,7 +92,9 @@ describe('asking with and without it', () => {
   it('puts it before the question that decides', async () => {
     const { claude, judges } = setup()
     const settings = { ...DEFAULT_SETTINGS, agentsPerProvider: 1 }
-    await judges.judge(candidate(), settings, background)
+    const { answers } = await judges.judge(candidate(), settings, background)
+    // Kept with the answer, so it can be read later why a model said what it said.
+    expect(answers[0]!.briefing).toBe('measured for claude sonnet')
     expect(claude.mock.calls[0]![0].prompt).toMatch(/^measured for claude sonnet\n\nJudge this/)
     await judges.judge(candidate(), settings)
     expect(claude.mock.calls[1]![0].prompt).toMatch(/^Judge this/)

@@ -250,6 +250,14 @@ export interface Tables {
     outcome: boolean | null
     resolved_at: Date | null
   }
+  briefings: {
+    id: string
+    at: Date
+    role: string
+    provider: string | null
+    tokens: number | null
+    content: string
+  }
   model_answers: {
     decision_id: string
     place: number

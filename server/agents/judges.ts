@@ -660,9 +660,10 @@ export class Judges {
   ): Promise<JudgeAnswer | JudgeFailure> {
     const startedAt = Date.now()
     const model = modelFor(provider, job, settings)
+    const read = briefing?.(provider, model)
     const ask: Ask = {
       system: systemPrompt(seat.focus),
-      prompt: withBriefing(prompt, briefing?.(provider, model)),
+      prompt: withBriefing(prompt, read),
       model,
       timeoutMs: 45_000,
       schema: ANSWER_SCHEMA,
@@ -682,7 +683,10 @@ export class Judges {
       this.#usage.record(provider, { ...reply, job, latencyMs })
       const said = { symbol, text: answer.note, pUpFirst: answer.pUpFirst, at: Date.now() }
       this.#update(provider, seat, (agent) => ({ ...finished(agent), said }))
-      return { provider, seat: seat.name, model: answeredBy, ...answer, latencyMs, tokens }
+      return {
+        ...{ provider, seat: seat.name, model: answeredBy, ...answer, latencyMs, tokens },
+        ...(read ? { briefing: read } : {}),
+      }
     } catch (failure) {
       const latencyMs = Date.now() - startedAt
       const error = (failure as Error).message.slice(0, 240)

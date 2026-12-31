@@ -499,6 +499,8 @@ export interface JudgeAnswer {
   note: string
   latencyMs: number
   tokens: number
+  /** What the desk had measured, as the model read it before the question. */
+  briefing?: string
 }
 export interface JudgeFailure {
   provider: ProviderId

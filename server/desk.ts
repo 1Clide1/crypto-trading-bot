@@ -144,6 +144,19 @@ export interface DeskDeps {
  *  - scan: find coins, ask the judges, open paper positions
  *  - price: watch open positions and close them. Never waits for a model.
  */
+/** The page shows what a model read only for the newest decision. The others would weigh a lot. */
+const withoutOldBriefing = (decision: Decision, index: number): Decision =>
+  index === 0
+    ? decision
+    : {
+        ...decision,
+        answers: decision.answers.map((answer) => {
+          const short = { ...answer }
+          delete short.briefing
+          return short
+        }),
+      }
+
 export class Desk {
   settings: Settings
   running = false
@@ -1603,7 +1616,7 @@ export class Desk {
       candidates: this.#candidates,
       rejections: this.#rejections,
       scannedTotal: this.#scanned,
-      decisions: store.decisions(40).toReversed(),
+      decisions: store.decisions(40).toReversed().map(withoutOldBriefing),
       trades: store.trades(50).toReversed(),
       feed: this.#feed,
       strategies: engine.strategies,

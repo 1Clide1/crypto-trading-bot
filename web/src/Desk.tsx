@@ -215,6 +215,12 @@ function Verdict({ decision }: { decision: Decision }) {
                       : `Suits ${STRATEGY[answer.bestStrategy]}`}
                     . {answer.seat}, {(answer.latencyMs / 1000).toFixed(1)}s
                   </p>
+                  {answer.briefing && (
+                    <details className="mt-1 text-[13px] text-soft">
+                      <summary className="cursor-pointer">What it read first</summary>
+                      <p className="mt-1 whitespace-pre-line">{answer.briefing}</p>
+                    </details>
+                  )}
                 </div>
               ))}
               {!mine.length && (
