@@ -48,6 +48,10 @@ export async function recheckBalances(database: Database): Promise<Mismatch[]> {
 const PRICE_SOURCES = ['jupiter']
 const CANDLE_SOURCES = ['geckoterminal', 'coinbase']
 
+/** In words, without the kinds that were not there. */
+const counted = (kinds: [string | bigint, string][]): string[] =>
+  kinds.flatMap(([count, what]) => (Number(count) ? [`${count} ${what}`] : []))
+
 /** Records that cannot be real. An empty list means none were found. */
 export async function findMadeUp(database: Database): Promise<string[]> {
   const total = (query: string) => sql<string>`(${sql.raw(query)})`
@@ -58,11 +62,11 @@ export async function findMadeUp(database: Database): Promise<string[]> {
     ${total(`select count(*) from candle_series where source not in (${listed(CANDLE_SOURCES)})`)}
       as candles`.execute(database)
   const [found] = rows
-  return [
+  return counted([
     [found!.coins, 'coins without a real address'],
     [found!.prices, 'prices from an unknown source'],
     [found!.candles, 'price histories from an unknown source'],
-  ].flatMap(([count, what]) => (Number(count) ? [`${count} ${what}`] : []))
+  ])
 }
 
 const ISSUES_KEPT_DAYS = 30
@@ -87,11 +91,11 @@ export async function purgeWrong(database: Database, now = Date.now()): Promise<
       .deleteFrom('data_issues')
       .where('at', '<', new Date(now - ISSUES_KEPT_DAYS * 24 * 60 * 60_000))
       .executeTakeFirst()
-    return [
+    return counted([
       [prices.numDeletedRows, 'prices from an unknown source'],
       [histories.numDeletedRows, 'price histories from an unknown source'],
       [issues.numDeletedRows, 'refused records older than 30 days'],
-    ].flatMap(([count, what]) => (Number(count) ? [`${count} ${what}`] : []))
+    ])
   })
 }
 
