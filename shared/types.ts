@@ -717,7 +717,19 @@ export interface FeedPick {
 }
 /** How one part of the feed did after an hour, with the expected cost of trading taken off. */
 /** What a model is asked to do. */
-export type ModelJob = 'judge' | 'check' | 'feed' | 'strategy' | 'screen' | 'test'
+export type ModelJob = 'judge' | 'check' | 'feed' | 'strategy' | 'screen' | 'test' | 'trial'
+/** How models did on exactly the same questions. */
+export interface TrialScore {
+  model: string
+  asked: number
+  failed: number
+  usualMs: number | null
+  slowMs: number | null
+  costUsd: number | null
+  /** Questions every model answered, about coins that then rose or fell 10%. */
+  graded: number
+  error: number | null
+}
 /** How well one model does one job. */
 export interface ModelScore {
   provider: string
@@ -904,6 +916,7 @@ export interface DeskSnapshot {
   pickResults: PickResult[]
   /** What became of coins the desk wanted, and of those it passed over. */
   lookResults: LookResult[]
+  trialScores: TrialScore[]
   /** null: not read yet. */
   mood: MarketMood | null
   database: DatabaseHealth

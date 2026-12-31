@@ -1,5 +1,5 @@
 import { sql } from 'kysely'
-import type { ModelScore } from '../../shared/types.ts'
+import type { ModelScore, TrialScore } from '../../shared/types.ts'
 import type { Database } from './connect.ts'
 
 /** What each model costs for each job, how fast it is, and how often it was right. */
@@ -50,4 +50,32 @@ export async function modelScores(database: Database): Promise<ModelScore[]> {
     graded: row.graded,
     error: row.error,
   }))
+}
+
+/**
+ * How models did on the same questions. Only questions that every model answered are graded, so none
+ * looks better because it skipped the hard ones.
+ */
+export async function trialScores(database: Database): Promise<TrialScore[]> {
+  const { rows } = await sql<TrialScore>`
+    with whole as (
+      select model_trials.mint, model_trials.at, coin_looks.outcome from model_trials
+      join coin_looks on coin_looks.mint = model_trials.mint and coin_looks.at = model_trials.at
+        and coin_looks.reason = 'trial' and coin_looks.outcome in ('up', 'down')
+      group by model_trials.mint, model_trials.at, coin_looks.outcome
+      having count(*) > 1 and bool_and(error is null)
+    )
+    select model, count(*)::int as asked,
+      count(*) filter (where error is not null)::int as failed,
+      percentile_cont(0.5) within group (order by latency_ms) filter (where error is null)
+        as "usualMs",
+      percentile_cont(0.9) within group (order by latency_ms) filter (where error is null)
+        as "slowMs",
+      avg(cost_usd)::float8 as "costUsd",
+      count(whole.outcome)::int as graded,
+      (avg(power(p_up_first - (whole.outcome = 'up')::int, 2))
+        filter (where whole.outcome is not null))::float8 as error
+    from model_trials left join whole using (mint, at)
+    group by model order by model`.execute(database)
+  return rows
 }

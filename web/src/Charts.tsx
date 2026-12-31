@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { LOOK_REASONS, resultsOf } from '../../shared/looks.ts'
+import type { LookResult } from '../../shared/looks.ts'
 import type { StrategyId, TargetRecord, Trade } from '../../shared/types.ts'
 import { EXIT, STRATEGY, pct, share, signed } from './lib.tsx'
 
@@ -219,6 +221,100 @@ export function TargetLines({ targets, theme }: { targets: TargetRecord[]; theme
               return [`${STRATEGY[id]} ${pct(avgPct)}, reached by ${share(reachedPct)}`]
             }).join('. ')}.`}
       </Readout>
+    </figure>
+  )
+}
+
+const PARTS = [
+  { key: 'up', name: 'Rose 10% first', fill: 'bg-mint' },
+  { key: 'neither', name: 'Did neither', fill: 'bg-line' },
+  { key: 'down', name: 'Fell 10% first', fill: 'bg-pink' },
+] as const
+
+/** What became of coins, one row per reason. Longer green than the first row: too strict a rule. */
+export function LookBars({ results }: { results: LookResult[] }) {
+  const known = results.filter((result) => resultsOf(result) > 0)
+  if (!known.length) return null
+  return (
+    <figure className="my-3">
+      <figcaption className="mb-2 flex flex-wrap gap-x-5 text-[13px]">
+        {PARTS.map(({ key, name, fill }) => (
+          <span key={key} className="flex items-center gap-2">
+            <i className={`size-3 rounded-sm ${fill}`} />
+            {name}
+          </span>
+        ))}
+      </figcaption>
+      {known.map((result) => {
+        const total = resultsOf(result)
+        const parts = PARTS.map((part) => ({ ...part, pct: (result[part.key] / total) * 100 }))
+        const words = parts.map(({ name, pct: size }) => `${name}: ${share(size)}`).join(', ')
+        return (
+          <div
+            key={result.reason}
+            className="grid grid-cols-[minmax(8rem,16rem)_1fr_4rem] items-center gap-3 py-1"
+            title={`${words}, of ${total}`}
+          >
+            <span className="truncate text-[13px]">{LOOK_REASONS[result.reason].label}</span>
+            <span
+              className="flex h-4 gap-0.5 overflow-hidden rounded-sm"
+              role="img"
+              aria-label={words}
+            >
+              {parts.map(({ key, fill, pct: size }) =>
+                size > 0 ? <i key={key} className={fill} style={{ width: `${size}%` }} /> : null,
+              )}
+            </span>
+            <span className="text-right text-[13px] text-soft">{total}</span>
+          </div>
+        )
+      })}
+    </figure>
+  )
+}
+
+/** One measure for each model. Shorter is better, also for the mistakes. */
+export function ModelBars({
+  title,
+  rows,
+  mark,
+}: {
+  title: string
+  rows: { name: string; value: number | null; text: string }[]
+  /** A value to compare with, such as pure guessing. */
+  mark?: { value: number; name: string }
+}) {
+  const most = Math.max(mark?.value ?? 0, ...rows.map(({ value }) => value ?? 0)) * 1.1 || 1
+  return (
+    <figure className="min-w-64 flex-1">
+      <figcaption className="mb-1 text-[13px] text-soft">
+        {title}
+        {mark && `. The line is ${mark.name}.`}
+      </figcaption>
+      {rows.map(({ name, value, text }) => (
+        <div
+          key={name}
+          className="grid grid-cols-[8rem_1fr_7rem] items-center gap-3 py-1"
+          title={`${name}: ${text}`}
+        >
+          <span className="truncate text-[13px]">{name}</span>
+          <span className="relative h-4">
+            {value !== null && (
+              <i
+                className="absolute inset-y-0 left-0 rounded-r-sm bg-violet"
+                style={{ width: `${(value / most) * 100}%` }}
+              />
+            )}
+            {mark && (
+              <i
+                className="absolute inset-y-0 w-0.5 bg-ink"
+                style={{ left: `${(mark.value / most) * 100}%` }}
+              />
+            )}
+          </span>
+          <span className="text-[13px]">{text}</span>
+        </div>
+      ))}
     </figure>
   )
 }

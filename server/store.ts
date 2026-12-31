@@ -6,6 +6,7 @@ import type {
   Decision,
   EquityPoint,
   ModelScore,
+  TrialScore,
   BundlerCheck,
   CoinListings,
   EarlyRiseRecord,
@@ -27,7 +28,7 @@ import type { Tables } from './db/tables.ts'
 import { readHistory } from './db/history.ts'
 import { coinsNeedingCandles } from './db/candles.ts'
 import type { CandleRecord, HistoryNeed } from './db/candles.ts'
-import { modelScores } from './db/models.ts'
+import { modelScores, trialScores } from './db/models.ts'
 import { lookResults, settleLooks } from './db/looks.ts'
 import { LocalQueue } from './db/localQueue.ts'
 import type { Waiting } from './db/localQueue.ts'
@@ -93,6 +94,7 @@ const emptyMemory = (): Kept => ({
   listing: new Map(),
   look: new Map(),
   mood: new Map(),
+  trial: new Map(),
   earnings: new Map(),
   candles: new Map(),
   price: new Map(),
@@ -609,6 +611,14 @@ export class Store {
   }
   calls(since: number): UsageCall[] {
     return this.#list('call').filter((call) => call.at >= since)
+  }
+  /** Only kept in the database. */
+  saveTrial(trial: Records['trial']) {
+    this.#save('trial', trial)
+    this.#memory.trial.clear()
+  }
+  async trialScores(): Promise<TrialScore[]> {
+    return this.#database ? trialScores(this.#database) : []
   }
   async modelScores(): Promise<ModelScore[]> {
     return this.#database ? modelScores(this.#database) : []

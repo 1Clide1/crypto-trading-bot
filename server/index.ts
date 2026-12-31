@@ -29,6 +29,7 @@ import { CandleLog } from './candleLog.ts'
 import { CoinLooks } from './coinLooks.ts'
 import { EarlyRises } from './earlyRises.ts'
 import { Listings } from './listings.ts'
+import { ModelTrials } from './modelTrials.ts'
 import { MarketWatch } from './marketWatch.ts'
 import { Origins } from './origins.ts'
 import { PickRecord } from './pickRecord.ts'
@@ -146,6 +147,7 @@ const desk: Desk = new Desk({
   live,
   tryouts,
   costPct: roundTripCostPct,
+  compare: (...question) => judges.compare(...question),
   terminal,
   engine: { ...engine, fetchUniverse: market.universe, enrich },
   store,
@@ -186,6 +188,17 @@ const marketFeed: LiveMarketFeed = new LiveMarketFeed({
 })
 const candleLog = new CandleLog({ store })
 const looks = new CoinLooks({ store, settings: () => desk.settings })
+const trials = new ModelTrials({
+  store,
+  looks,
+  coins: () =>
+    marketFeed.current.coins.flatMap(({ mint, status }) => {
+      const coin = marketFeed.candidateOf(mint)
+      return coin ? [{ coin, status }] : []
+    }),
+  ask: (coin) => desk.compareModels(coin),
+  isOn: () => desk.running,
+})
 const priceLog = new PriceLog({
   store,
   settings: () => desk.settings,
@@ -314,6 +327,7 @@ setInterval(() => {
   void origins.work().catch(() => {})
   void earlyRises.work().catch(() => {})
   void looks.work().catch(() => {})
+  void trials.work().catch(() => {})
   void marketWatch.work().catch(() => {})
   void candleLog.work().catch(() => {})
   void priceLog.work().catch(() => {})
@@ -383,6 +397,7 @@ const snapshot = () => ({
   pickResults: picks.results,
   lookResults: looks.results,
   mood: marketWatch.mood,
+  trialScores: trials.scores,
   database: store.health,
   launchpads: pads.rows,
   terminal: terminal.state,

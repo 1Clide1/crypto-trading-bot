@@ -6,6 +6,8 @@ export const ENOUGH_LOOKS = 20
 
 /** What the desk thought of a coin at one moment: that a strategy wanted it, or why it was passed over. */
 export const LOOK_REASONS = {
+  /** Models were compared on it. Kept apart from what the desk itself thought. */
+  trial: { label: 'Used to compare models', isSafety: false },
   wanted: { label: 'A strategy wanted it', isSafety: false },
   'no-entry': { label: 'No strategy wanted it yet', isSafety: false },
   'min-score': { label: 'Quality too low', isSafety: false },

@@ -54,13 +54,19 @@ export class CoinLooks {
   turnedDown({ mint, check }: Pick<Rejection, 'mint' | 'check'>) {
     if (this.#hasHistory && isLookReason(check)) this.#add(mint, check)
   }
-  #add(mint: string, reason: LookReason) {
+  /** Follows a coin that models are compared on. False when that was done shortly before. */
+  startTrial({ mint, symbol, priceUsd }: Candidate, at: number): boolean {
+    if (!this.#hasHistory) return false
+    this.#known.set(mint, { symbol, priceUsd })
+    return this.#add(mint, 'trial', at)
+  }
+  #add(mint: string, reason: LookReason, at = this.#now()): boolean {
     const coin = this.#known.get(mint)
     const key = `${reason}:${mint}`
-    const at = this.#now()
-    if (!coin || at - (this.#lookedAt.get(key)?.at ?? 0) < AGAIN_MS) return
+    if (!coin || at - (this.#lookedAt.get(key)?.at ?? 0) < AGAIN_MS) return false
     this.#lookedAt.set(key, { mint, at })
     this.#deps.store.saveLook({ mint, symbol: coin.symbol, at, reason, priceUsd: coin.priceUsd })
+    return true
   }
 
   async work(): Promise<void> {

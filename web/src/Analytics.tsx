@@ -19,7 +19,7 @@ import type {
   TargetRecord,
   Trade,
 } from '../../shared/types.ts'
-import { LINE, ResultBars, TargetLines } from './Charts.tsx'
+import { LINE, LookBars, ModelBars, ResultBars, TargetLines } from './Charts.tsx'
 import { Button, EXIT, MODEL, STRATEGY, get, pct, share, signed, tone, usd, when } from './lib.tsx'
 
 interface Backtest {
@@ -227,6 +227,7 @@ const JOBS: Record<ModelJob, string> = {
   strategy: 'Chooses a strategy',
   screen: 'Works the screen',
   test: 'Connection test',
+  trial: 'Compared with others',
 }
 const ENOUGH_GRADES = 20
 const isJob = (job: string): job is ModelJob => Object.hasOwn(JOBS, job)
@@ -596,6 +597,7 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
         title="Was it right to pass on them?"
         note="Every coin that reaches the lists is followed for four hours, wanted or not. If coins with one reason rise as often as the ones a strategy wanted, that rule may be too strict. The app only shows it: no safety rule gets looser by itself. A quick rise is not always one you could have sold into."
       >
+        <LookBars results={inOrder(desk.lookResults)} />
         {desk.lookResults.length ? (
           <Table
             head={[
@@ -671,6 +673,45 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
             ],
           }))}
         />
+      </Section>
+      <Section
+        title="Which model is best at judging coins"
+        note="Every ten minutes the models get exactly the same question about the same coin, and nothing is traded on it. Four hours later the price shows who was right. The best model is the one that makes the fewest mistakes and is still quick; being cheap only decides between equals."
+      >
+        {desk.trialScores.length ? (
+          <div className="mt-2 flex flex-wrap gap-x-10 gap-y-4">
+            <ModelBars
+              title="Mistakes, less is better"
+              mark={{ value: 0.25, name: 'guessing' }}
+              rows={desk.trialScores.map(({ model, graded, error }) => ({
+                name: model,
+                value: graded < ENOUGH_GRADES ? null : error,
+                text:
+                  error === null || graded < ENOUGH_GRADES
+                    ? `${ENOUGH_GRADES - graded} more needed`
+                    : error.toFixed(3),
+              }))}
+            />
+            <ModelBars
+              title="9 in 10 answers within, less is better"
+              rows={desk.trialScores.map(({ model, slowMs }) => ({
+                name: model,
+                value: slowMs,
+                text: seconds(slowMs),
+              }))}
+            />
+            <ModelBars
+              title="List price of 100 answers"
+              rows={desk.trialScores.map(({ model, costUsd }) => ({
+                name: model,
+                value: costUsd,
+                text: costUsd === null ? 'not told' : `$${(costUsd * 100).toFixed(2)}`,
+              }))}
+            />
+          </div>
+        ) : (
+          <p className="text-soft">Appears after the first comparison.</p>
+        )}
       </Section>
       <Section
         title="What each model costs, and how well it works"

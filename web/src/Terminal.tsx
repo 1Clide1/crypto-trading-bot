@@ -10,7 +10,7 @@ import {
 } from '../../shared/coinRules.ts'
 import type { CapGroup } from '../../shared/coinRules.ts'
 import { nameOfLaunchpad } from '../../shared/launchpads.ts'
-import { givesBack } from '../../shared/market.ts'
+import { paysHolders } from '../../shared/market.ts'
 import type { CoinEarnings } from '../../shared/market.ts'
 import { LOOK_REASONS, describeLooks } from '../../shared/looks.ts'
 import { describePlan } from '../../shared/playbook.ts'
@@ -145,7 +145,7 @@ function Row({ coin, act }: { coin: FeedCoin; act: Act }) {
             {coin.mcapUsd < MIN_MCAP_USD && (
               <b className="rounded-full bg-well px-2 text-[13px] leading-tight">Under $1M</b>
             )}
-            {givesBack(coin.earnings) && (
+            {paysHolders(coin) && (
               <b
                 className="shrink-0 rounded-full bg-mint px-2 text-[13px] leading-tight text-on-fill"
                 title={`${coin.earnings!.name}: ${describeEarnings(coin.earnings)}`}

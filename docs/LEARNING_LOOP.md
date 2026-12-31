@@ -61,9 +61,13 @@ The user's message of 30 December 2026, as sent. What they changed afterwards co
 - **The cheapest model that does the job well.** Part of step 8, measured once the rest works.
   - Code sorts and filters wherever it can, without a model.
   - Three levels of work: searching, sorting and checking go to the smallest model that gets them right; buying and selling to the fastest one that stays accurate within its time limit; analysing coins and strategies may use a stronger one.
-  - Each level is chosen by a test on the same saved cases: accuracy, time to answer and share of the weekly usage. A model that is cheaper but clearly less accurate is not used.
+  - Each level is chosen by a test on the same saved cases: accuracy, time to answer and share of the weekly usage. A model that is cheaper but clearly less accurate is not used. Accurate and fast come first; price only decides between equals.
+  - While the agents run, Haiku, Sonnet and the other models that are on get the same question about the same coin every ten minutes. Nothing is traded on it. What the coin does in the next 4 hours grades them, and charts show mistakes, time and price side by side.
   - It works with any number of providers. With one, that provider's own small, medium and strong models share the work. With three, each job goes to the best measured model of all of them.
   - The stops, sizes and safety checks stay code, whichever model is asked.
+- **The state of the whole market.** The fear and greed index, altcoin season (the share of the 50 largest coins that beat Bitcoin over 30 days), Bitcoin's part of the market, and the price of BTC, ETH, SOL, Zcash, Hyperliquid and Venice are read twice an hour from free sources and saved. They are watched, never traded.
+- **Projects that give back.** For coins on Solana, what their project earned in 30 days and what went back to holders (buybacks, burns, payouts) comes from DefiLlama, found by the coin's address. With at least 10,000 holders and a market cap of $10M, it gives a coin a mark and a few points in the order of the feed, and goes to the models as background. It never skips a safety check. Like listings, it is measured and keeps its bonus only when results support it.
+- **What is saved, and for how long.** Everything that helps to test or to learn is kept forever: prices, candles, decisions, trades, looks, market mood, model calls with their cost, time and accuracy. Nothing made up is ever in the real database; a check looks for it every day. Only data that is temporary, or used less than 10% of the time, may be removed after 30 days. The system check in step 12 measures that first and lists what would go. Today no table qualifies.
 - **The worst stay out.** Strategies with the worst profitability rating are not in the active rotation. They keep running in the background and can return with better results.
 - A separate code reviewer thread writes property tests and reports problems.
 

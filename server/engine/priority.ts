@@ -6,7 +6,7 @@ import {
   capGroupOf,
   listedOn,
 } from '../../shared/coinRules.ts'
-import { givesBack } from '../../shared/market.ts'
+import { paysHolders } from '../../shared/market.ts'
 import { FOCUS_GROUPS, TRAITS } from '../../shared/playbook.ts'
 import type {
   Candidate,
@@ -64,7 +64,7 @@ export function priorityOf(scored: ScoredCandidate, plan: FeedPlan = NO_PLAN): n
   const extra =
     (launchpad !== null && launchpad === plan.launchpad ? LAUNCHPAD_POINTS : 0) +
     (group && FOCUS_GROUPS.includes(group) ? FOCUS_POINTS : 0) +
-    (givesBack(scored.candidate.earnings) ? GIVES_BACK_POINTS : 0) +
+    (paysHolders(scored.candidate) ? GIVES_BACK_POINTS : 0) +
     Math.min(MOST_LISTING_POINTS, (listedOn(scored.candidate)?.length ?? 0) * LISTING_POINTS)
   const quality = qualityFor(scored.score, plan)
   const signal = bestSignal(scored, plan)

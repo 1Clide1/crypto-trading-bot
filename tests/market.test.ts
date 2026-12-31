@@ -4,7 +4,7 @@ import { beatBtcPct, readEarnings, readMood } from '../server/engine/market.ts'
 import { priorityOf } from '../server/engine/priority.ts'
 import { MarketWatch } from '../server/marketWatch.ts'
 import { Store } from '../server/store.ts'
-import { describeFear, describeSeason } from '../shared/market.ts'
+import { describeFear, describeSeason, paysHolders } from '../shared/market.ts'
 import type { CoinEarnings, MarketMood } from '../shared/market.ts'
 import { candidate } from './engine/helpers.ts'
 import { MemoryDatabase } from './memoryDatabase.ts'
@@ -113,13 +113,19 @@ describe('using it', () => {
     const scored = (coin: ReturnType<typeof candidate>) => ({
       ...{ candidate: coin, score: { total: 60, parts: [] }, signals: [] },
     })
-    const plain = priorityOf(scored(candidate()))
-    expect(priorityOf(scored(candidate({ earnings: earnings() })))).toBe(plain + 5)
-    expect(priorityOf(scored(candidate({ earnings: earnings({ toHoldersUsd: 0 }) })))).toBe(plain)
-    const best = { total: 100, parts: [] }
+    const large = { mcapUsd: 6e7, holderCount: 20_000 }
+    const plain = priorityOf(scored(candidate(large)))
+    const pays = { ...large, earnings: earnings() }
+    expect(priorityOf(scored(candidate(pays)))).toBe(plain + 5)
     expect(
-      priorityOf({ ...scored(candidate({ earnings: earnings() })), score: best }),
-    ).toBeLessThanOrEqual(50)
+      priorityOf(scored(candidate({ ...pays, earnings: earnings({ toHoldersUsd: 0 }) }))),
+    ).toBe(plain)
+    // Few holders, an unknown number of them, or a small coin: the reward says little.
+    expect(paysHolders(candidate({ ...pays, holderCount: 9_999 }))).toBe(false)
+    expect(paysHolders(candidate({ ...pays, holderCount: null }))).toBe(false)
+    expect(paysHolders(candidate({ ...pays, mcapUsd: 9_999_999 }))).toBe(false)
+    const best = { total: 100, parts: [] }
+    expect(priorityOf({ ...scored(candidate(pays)), score: best })).toBeLessThanOrEqual(50)
   })
   it('tells the models only what is known and new', () => {
     const asked = (coin: ReturnType<typeof candidate>, state: MarketMood | null) =>

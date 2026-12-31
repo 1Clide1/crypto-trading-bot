@@ -99,6 +99,8 @@ export interface DeskDeps {
   store: Store
   usage: UsageTracker
   judges: Pick<Judges, 'judge' | 'prepare' | 'activity' | 'tune' | 'steer' | 'chooseStrategy'>
+  /** Asks several models the same, to find out which is best. */
+  compare?: Judges['compare']
   terminal: Pick<Terminal, 'state' | 'look' | 'gesture' | 'showFeed' | 'scroll' | 'showCoin'>
   coins: {
     byMint(mints: string[], signal?: AbortSignal): Promise<Candidate[]>
@@ -264,6 +266,12 @@ export class Desk {
   #nextStrategies(from: StrategyId | null) {
     const { engine, store } = this.#deps
     return nextStrategies(from, engine.strategies, this.#record(), store.strategySwitches())
+  }
+  /** The same question to several models. Nothing is traded on it. */
+  async compareModels(coin: Candidate) {
+    const mood = this.#deps.mood?.() ?? null
+    const background = { wantedBy: [], record: this.#record(), mood }
+    return (await this.#deps.compare?.(coin, this.settings, background)) ?? []
   }
   #whyNext(name: string, id: StrategyId) {
     return describeRating(
@@ -1315,6 +1323,7 @@ export class Desk {
     | 'pickResults'
     | 'lookResults'
     | 'mood'
+    | 'trialScores'
     | 'database'
     | 'launchpads'
     | 'terminal'

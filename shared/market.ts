@@ -62,5 +62,16 @@ export const describeSeason = (beatBtcPct: number): string =>
       ? 'Bitcoin season'
       : 'No clear season'
 
-export const givesBack = (earnings: CoinEarnings | null | undefined): boolean =>
-  (earnings?.toHoldersUsd ?? 0) > 0
+/** A small coin can claim anything. Rewards say something once many people hold a coin of some size. */
+export const REWARD_HOLDERS = 10_000
+export const REWARD_MCAP_USD = 10_000_000
+
+/** Gives money back to its holders, and is large and widely held enough for that to mean something. */
+export const paysHolders = (coin: {
+  earnings?: CoinEarnings | null
+  holderCount: number | null
+  mcapUsd: number
+}): boolean =>
+  (coin.earnings?.toHoldersUsd ?? 0) > 0 &&
+  (coin.holderCount ?? 0) >= REWARD_HOLDERS &&
+  coin.mcapUsd >= REWARD_MCAP_USD

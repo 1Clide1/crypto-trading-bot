@@ -830,6 +830,34 @@ export const BROKEN: Broken[] = [
     `!this.#stop.signal.aborted`,
     'tests/candleLog',
   ),
+  broken(
+    'A model is not graded better for skipping a question',
+    'server/db/models.ts',
+    ` and bool_and(error is null)`,
+    ``,
+    'tests/modelTrials',
+  ),
+  broken(
+    'Models are not compared when usage is short',
+    'server/agents/judges.ts',
+    `this.#usage.usage(provider, settings).level === 'ok'`,
+    `this.#usage.usage(provider, settings).level !== 'off'`,
+    'tests/modelTrials',
+  ),
+  broken(
+    'Income belongs to the coin with that address',
+    'server/engine/market.ts',
+    `if (!address?.startsWith(SOLANA) || project === null) continue`,
+    `if (!address || project === null) continue`,
+    'tests/market',
+  ),
+  broken(
+    'Made-up records are found',
+    'server/db/care.ts',
+    `Number(count) ?`,
+    `Number(count) > 1 ?`,
+    'tests/models',
+  ),
 ]
 
 /** Breaks the rule numbered BREAK while the file is loaded. Nothing on disk changes. */

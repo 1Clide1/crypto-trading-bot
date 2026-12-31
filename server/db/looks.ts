@@ -70,6 +70,7 @@ export async function lookResults(database: Database): Promise<LookResult[]> {
       sql<string>`count(*) filter (where outcome = 'pending')`.as('pending'),
       sql<string | null>`avg(hour_pct)`.as('hour_pct'),
     ])
+    .where('reason', '<>', 'trial')
     .groupBy('reason')
     .execute()
   return rows.flatMap(({ reason, hour_pct, ...counts }) =>

@@ -22,6 +22,7 @@ import type { CoinEarnings, MarketMood } from '../../shared/market.ts'
 import { LOOK_REASONS } from '../../shared/looks.ts'
 import type { CoinLook, LookReason } from '../../shared/looks.ts'
 import { DEFAULT_SETTINGS } from '../../shared/types.ts'
+import type { TrialAnswer } from '../agents/judges.ts'
 import type { LiveLedger } from '../live/broker.ts'
 import { writeCandles } from './candles.ts'
 import type { CandleRecord } from './candles.ts'
@@ -59,6 +60,7 @@ export interface Records {
   listing: CoinListings
   look: CoinLook
   mood: MarketMood
+  trial: TrialAnswer & { mint: string; at: number }
   earnings: CoinEarnings
   candles: CandleRecord
   price: {
@@ -369,6 +371,10 @@ export const SCHEMAS: { [Name in Kind]: z.ZodType<Records[Name]> } = {
     .refine(({ mint, benchmark }) => (mint === null) !== (benchmark === null), {
       error: 'Candles belong to a coin or to something it is compared with.',
     }),
+  trial: z.strictObject({
+    ...{ mint: text.min(1), at: time, provider, model: text.min(1), pUpFirst: chance.nullable() },
+    ...{ latencyMs: amount, costUsd: amount.nullable(), error: text.nullable() },
+  }),
   mood: z.strictObject({
     at: time,
     fearGreed: percent.int().nullable(),
@@ -481,6 +487,7 @@ export const idOf: { [Name in Kind]: (record: Records[Name]) => string } = {
   bundlerCheck: (record) => record.id,
   listing: (record) => record.mint,
   mood: (record) => String(record.at),
+  trial: ({ mint, at, model }) => [mint, at, model].join(':'),
   earnings: (record) => record.mint,
   look: (record) => [record.reason, record.mint, record.at].join(':'),
   candles: ({ mint, benchmark, minutes, bars }) =>
@@ -893,6 +900,18 @@ export const WRITERS: { [Name in Kind]: (trx: Write, record: Records[Name]) => P
   candles: async (trx, record) => {
     if (record.mint) await knowCoin(trx, record.mint)
     await writeCandles(trx, record)
+  },
+  trial: async (trx, record) => {
+    await knowCoin(trx, record.mint)
+    await trx
+      .insertInto('model_trials')
+      .values({
+        ...{ mint: record.mint, at: on(record.at), provider: record.provider },
+        ...{ model: record.model, p_up_first: record.pUpFirst, error: record.error },
+        ...{ latency_ms: Math.round(record.latencyMs), cost_usd: record.costUsd },
+      })
+      .onConflict((conflict) => conflict.doNothing())
+      .execute()
   },
   mood: async (trx, record) => {
     await trx

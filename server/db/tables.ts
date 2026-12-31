@@ -103,6 +103,16 @@ export interface Tables {
     revenue_30d_usd: MaybeExact
     to_holders_30d_usd: MaybeExact
   }
+  model_trials: {
+    mint: string
+    at: Date
+    provider: string
+    model: string
+    p_up_first: MaybeExact
+    latency_ms: number
+    cost_usd: MaybeExact
+    error: string | null
+  }
   coin_looks: {
     mint: string
     at: Date
