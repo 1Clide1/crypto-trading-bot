@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process'
 import type { ChildProcess } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { readFile } from 'node:fs/promises'
@@ -45,6 +46,7 @@ import { PickRecord } from './pickRecord.ts'
 import { PriceLog } from './priceLog.ts'
 import { Tryouts } from './tryouts.ts'
 import { Terminal } from './terminal.ts'
+import { Locals } from './local/locals.ts'
 import { LiveMarketFeed } from './marketFeed.ts'
 import { LiveBroker } from './live/broker.ts'
 import { aboutCostPct } from './engine/fills.ts'
@@ -104,7 +106,16 @@ async function refreshMet() {
   met.mints = await store.coinsWorthFollowing(Date.now() - 14 * 24 * 60 * 60_000)
 }
 const usage = new UsageTracker(store)
-const judges = new Judges(usage)
+const locals: Locals = new Locals({
+  settings: () => desk.settings,
+  scores: () => trials.scores,
+  onChange: changed,
+})
+const judges = new Judges(
+  usage,
+  { local: (request) => locals.ask(request) },
+  { seats: () => locals.seats, rivals: () => locals.rivals },
+)
 judges.onActivity = changed
 const charts = new Charts({
   read: minuteBars,
@@ -176,6 +187,7 @@ const desk: Desk = new Desk({
   onChange: changed,
 })
 const signIns = new SignIns({
+  local: () => locals.isReady(),
   usage,
   judges,
   settings: () => desk.settings,
@@ -394,8 +406,8 @@ const settingsSchema: z.ZodType<Settings> = z
     agentPilot: z.boolean(),
     pilotSeconds: num(10, 300),
     providers: z
-      .object({ claude: z.boolean(), grok: z.boolean() })
-      .refine(({ claude, grok }) => claude || grok, 'Keep at least one model switched on.'),
+      .object({ claude: z.boolean(), grok: z.boolean(), local: z.boolean().default(false) })
+      .refine((on) => on.claude || on.grok || on.local, 'Keep at least one model switched on.'),
     poolStartUsd: num(40, 1_000_000),
     riskPerTradePct: num(0.1, 3),
     maxCoinPct: num(10, 25),
@@ -415,6 +427,22 @@ const settingsSchema: z.ZodType<Settings> = z
     claudeModel: model,
     claudeJudgeModel: model,
     grokModel: model,
+    localEngine: z
+      .string()
+      .max(400)
+      .refine(
+        (file) => file === '' || (/llama-server(\.exe)?$/i.test(file) && existsSync(file)),
+        'That is not the llama-server program.',
+      ),
+    localFolders: z
+      .array(
+        z
+          .string()
+          .max(400)
+          .refine((folder) => existsSync(folder), 'That folder is not there.'),
+      )
+      .max(5),
+    localModel: z.string().max(200).nullable(),
     usageWarnPct: num(10, 95),
     usageStopPct: num(20, 98),
     grokDailyTokenBudget: num(10_000, 1e10),
@@ -446,8 +474,9 @@ const snapshot = () => ({
   terminal: terminal.state,
   live: live.state,
   signIns: signIns.state,
+  local: locals.state,
 })
-const provider = z.enum(['claude', 'grok'])
+const provider = z.enum(['claude', 'grok', 'local'])
 const limitsSchema = z.object({
   strategy: z.enum(['scalp', 'pullback', 'runner', 'rebound']),
   tradeUsd: num(1, 100),
@@ -500,15 +529,19 @@ const actions: Record<string, (body: Body) => unknown> = {
   'desk/close': (body) => desk.closeOne(String(body['id'])),
   'desk/reset': () => desk.resetPaper(),
   // The switches have their own action, so no other setting can carry them along.
-  settings: (body) =>
+  settings: async (body) => {
     desk.updateSettings(
       settingsSchema.parse({
         ...DEFAULT_SETTINGS,
         ...desk.settings,
         ...body,
         launchpads: desk.settings.launchpads,
+        // Chosen by its own action, which refuses a model that is not good enough.
+        localModel: desk.settings.localModel,
       }),
-    ),
+    )
+    if ('localFolders' in body) await locals.look(true)
+  },
   'launchpads/access': (body) => {
     const change = z.object({ id: z.string().max(60), access }).parse(body)
     if (!pads.rows.some(({ id }) => id === change.id))
@@ -524,6 +557,19 @@ const actions: Record<string, (body: Body) => unknown> = {
     if (open && !isHeld && !isShown(open)) terminal.showFeed()
     void marketFeed.refresh()
   },
+  'local/choose': (body) => {
+    const id = z.string().max(200).parse(body['id'])
+    locals.check(id)
+    desk.updateSettings({ ...desk.settings, localModel: id })
+    void signIns.refresh()
+  },
+  'local/download': (body) => {
+    const { repo, file } = z
+      .object({ repo: z.string().max(200), file: z.string().max(300) })
+      .parse(body)
+    return locals.download(repo, file)
+  },
+  'local/cancel': () => locals.downloads.cancel(),
   'models/refresh': () => signIns.refresh(),
   'models/sign-in': (body) => signIns.start(provider.parse(body['provider'])),
   'models/test': (body) => signIns.test(provider.parse(body['provider'])),
@@ -590,6 +636,12 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       return void req.on('close', () => clients.delete(res))
     }
     if (req.method === 'GET' && name === 'analytics') return json(res, 200, desk.analytics())
+    if (req.method === 'GET' && name === 'local/search')
+      return json(
+        res,
+        200,
+        await locals.search((url.searchParams.get('words') ?? '').slice(0, 100)),
+      )
     if (req.method === 'GET' && name === 'tests') return json(res, 200, await store.testResults())
     if (req.method === 'GET' && name === 'periods')
       return json(res, 200, await store.periodResults())
@@ -643,6 +695,7 @@ async function shutdown() {
   await Promise.race([live.settle(), new Promise((resolve) => setTimeout(resolve, 90_000))])
   closeClaude()
   closeGrok()
+  await locals.stop()
   signIns.stop()
   marketFeed.stop()
   candleLog.stop()

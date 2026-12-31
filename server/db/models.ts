@@ -70,29 +70,40 @@ export async function modelScores(database: Database): Promise<ModelScore[]> {
 }
 
 /**
- * How models did on the same questions. Only questions that every model answered are graded, so none
- * looks better because it skipped the hard ones.
+ * How models did on questions they were asked at the same time. Each is graded on what it answered
+ * itself, next to what the cloud model that judges scored on exactly those questions. Models that
+ * joined later are then still compared fairly.
  */
 export async function trialScores(database: Database): Promise<TrialScore[]> {
   const { rows } = await sql<TrialScore>`
-    with ${named('model_trials')}, whole as (
-      select model_trials.mint, model_trials.at, coin_looks.outcome from model_trials
-      join coin_looks on coin_looks.mint = model_trials.mint and coin_looks.at = model_trials.at
+    with ${named('model_trials')}, graded as (
+      select named.mint, named.at, full_model, provider,
+        power(p_up_first - (coin_looks.outcome = 'up')::int, 2) as error
+      from named join coin_looks on coin_looks.mint = named.mint and coin_looks.at = named.at
         and coin_looks.reason = 'trial' and coin_looks.outcome in ('up', 'down')
-      group by model_trials.mint, model_trials.at, coin_looks.outcome
-      having count(*) > 1 and bool_and(error is null)
+      where named.error is null
+    ), best_cloud as (
+      -- The cloud model with the most graded answers, and the better one of two.
+      select full_model from graded where provider <> 'local'
+      group by full_model order by count(*) desc, avg(error) limit 1
+    ), grades as (
+      select graded.full_model, count(*)::int as graded, avg(graded.error)::float8 as error,
+        avg(rival.error)::float8 as rival_error
+      from graded left join graded as rival on rival.mint = graded.mint and rival.at = graded.at
+        and rival.full_model = (select full_model from best_cloud)
+        and rival.full_model <> graded.full_model
+      group by graded.full_model
     )
-    select full_model as model, count(*)::int as asked,
-      count(*) filter (where error is not null)::int as failed,
-      percentile_cont(0.5) within group (order by latency_ms) filter (where error is null)
+    select named.full_model as model, count(*)::int as asked,
+      count(*) filter (where named.error is not null)::int as failed,
+      percentile_cont(0.5) within group (order by latency_ms) filter (where named.error is null)
         as "usualMs",
-      percentile_cont(0.9) within group (order by latency_ms) filter (where error is null)
+      percentile_cont(0.9) within group (order by latency_ms) filter (where named.error is null)
         as "slowMs",
       avg(cost_usd)::float8 as "costUsd",
-      count(whole.outcome)::int as graded,
-      (avg(power(p_up_first - (whole.outcome = 'up')::int, 2))
-        filter (where whole.outcome is not null))::float8 as error
-    from named left join whole using (mint, at)
-    group by full_model order by full_model`.execute(database)
+      coalesce(max(grades.graded), 0)::int as graded,
+      max(grades.error) as error, max(grades.rival_error) as "rivalError"
+    from named left join grades on grades.full_model = named.full_model
+    group by named.full_model order by named.full_model`.execute(database)
   return rows
 }

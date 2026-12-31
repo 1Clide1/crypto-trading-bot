@@ -6,8 +6,8 @@ import type { Judges } from './judges.ts'
 import type { UsageTracker } from './usage.ts'
 
 const GIVE_UP_MS = 15 * 60_000
-const PROVIDERS: ProviderId[] = ['claude', 'grok']
-const NAME: Record<ProviderId, string> = { claude: 'Claude', grok: 'Grok' }
+const PROVIDERS: ProviderId[] = ['claude', 'grok', 'local']
+const NAME: Record<ProviderId, string> = { claude: 'Claude', grok: 'Grok', local: 'Local AI' }
 
 export interface SignInMethod {
   isSignedIn: () => Promise<{ ok: boolean; error: string | null }>
@@ -32,7 +32,7 @@ function claudeSignIn(onUrl: (url: string) => void, signal: AbortSignal): Promis
   })
 }
 
-const METHODS: Record<ProviderId, SignInMethod> = {
+const METHODS: Record<Exclude<ProviderId, 'local'>, SignInMethod> = {
   claude: { isSignedIn: claudeSignedIn, open: claudeSignIn },
   grok: { isSignedIn: grokSignedIn, open: grokSignIn },
 }
@@ -43,7 +43,9 @@ interface SignInDeps {
   settings: () => Settings
   onChange: () => void
   announce: (provider: ProviderId, good: boolean, text: string) => void
-  methods?: Record<ProviderId, SignInMethod>
+  /** Whether a model on this computer can work now. */
+  local?: SignInMethod['isSignedIn']
+  methods?: Partial<Record<ProviderId, SignInMethod>>
 }
 
 /** Notices when a model is signed in, wherever that happened, and checks that it really answers. */
@@ -51,13 +53,18 @@ export class SignIns {
   state: Record<ProviderId, SignIn> = {
     claude: { waiting: false, url: null, error: null, check: null },
     grok: { waiting: false, url: null, error: null, check: null },
+    local: { waiting: false, url: null, error: null, check: null },
   }
   #deps: SignInDeps
   #methods: Record<ProviderId, SignInMethod>
   #timer: NodeJS.Timeout | null = null
   constructor(deps: SignInDeps) {
     this.#deps = deps
-    this.#methods = deps.methods ?? METHODS
+    const local: SignInMethod = {
+      isSignedIn: deps.local ?? (() => Promise.resolve({ ok: false, error: null })),
+      open: () => Promise.reject(new Error('A local model needs no sign-in.')),
+    }
+    this.#methods = { ...METHODS, local, ...deps.methods }
   }
 
   #update(provider: ProviderId, change: Partial<SignIn>) {
@@ -86,9 +93,19 @@ export class SignIns {
       this.#deps.onChange()
       if (!ok) {
         this.#update(provider, { check: null })
-        return announce(provider, false, `${NAME[provider]} was signed out.`)
+        return announce(
+          provider,
+          false,
+          provider === 'local'
+            ? `Local AI stopped. ${error ?? ''}`
+            : `${NAME[provider]} was signed out.`,
+        )
       }
-      announce(provider, true, `${NAME[provider]} is signed in.`)
+      announce(
+        provider,
+        true,
+        provider === 'local' ? 'Local AI is ready.' : `${NAME[provider]} is signed in.`,
+      )
     }
     // A model that is switched off is not asked anything, until it is switched on.
     const isOn = this.#deps.settings().providers[provider]

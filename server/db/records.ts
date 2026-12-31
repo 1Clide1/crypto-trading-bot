@@ -113,7 +113,7 @@ const change = z.number().min(-100)
 const text = z.string()
 const strategy = z.enum(['scalp', 'pullback', 'runner', 'rebound'])
 const access = z.enum(['off', 'test', 'full'])
-const provider = z.enum(['claude', 'grok'])
+const provider = z.enum(['claude', 'grok', 'local'])
 const pickedBy = z.enum(['rule', 'agents', 'both'])
 
 const position = z.strictObject({
@@ -192,6 +192,8 @@ export const SCHEMAS: { [Name in Kind]: z.ZodType<Records[Name]> } = {
       z.boolean(),
       z.record(text, access),
       z.record(text, z.boolean()),
+      z.array(text),
+      z.null(),
     ]),
   ) as never,
   pool: z.strictObject({

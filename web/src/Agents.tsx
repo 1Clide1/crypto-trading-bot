@@ -16,6 +16,11 @@ const JOB: Record<ProviderId, Record<string, { name: string; color: string }>> =
     Skeptic: CATCH,
     Safety: { name: 'Checks for tricks', color: 'var(--sky)' },
   },
+  local: {
+    Momentum: { name: 'Runs the screen', color: 'var(--mint)' },
+    Skeptic: CATCH,
+    Safety: { name: 'Second opinion', color: 'var(--sky)' },
+  },
 }
 const jobOf = ({ provider, seat }: AgentActivity) => JOB[provider][seat] ?? CATCH
 /** What an agent says while nobody needs it. */
@@ -24,6 +29,8 @@ const IDLE: Record<string, string> = {
   'grok Momentum': 'Watching what works, to sort the feed.',
   'grok Skeptic': 'Resting. I join when you choose more agents.',
   'grok Safety': 'Waiting for a coin to check.',
+  'local Momentum': 'Working on this computer, for free.',
+  'local Safety': 'Waiting for a coin to check.',
 }
 const FRESH_MS = 10 * 60_000
 
@@ -353,7 +360,13 @@ function useGlide() {
 /** The trading screen, with the agents of every model that is switched on around it. */
 export function AgentRing({ desk, children }: { desk: DeskSnapshot; children: ReactNode }) {
   const isOn = (provider: ProviderId) => desk.settings.providers[provider]
-  const agents = desk.agents.filter(({ provider }) => isOn(provider))
+  // As many as the chosen model can be at once. With one, that one does everything.
+  const { models } = desk.local
+  const seats = models.find(({ id }) => id === desk.settings.localModel)?.seats ?? 1
+  const localSeats = desk.agents.filter(({ provider }) => provider === 'local').slice(0, seats)
+  const agents = desk.agents.filter(
+    (agent) => isOn(agent.provider) && (agent.provider !== 'local' || localSeats.includes(agent)),
+  )
   // One of each model in turn, so every side of the feed has a mix.
   const teams = [...Map.groupBy(agents, ({ provider }) => provider).values()]
   const mixed = Array.from(

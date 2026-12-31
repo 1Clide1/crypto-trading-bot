@@ -752,6 +752,8 @@ export class Desk {
       const key = `${usage.provider}:${usage.level}:${usage.resetsAt}`
       if ((usage.level !== 'warn' && usage.level !== 'stop') || this.#warned.has(key)) continue
       this.#warned.add(key)
+      // A model on this computer has no limit to warn about.
+      if (usage.provider === 'local') continue
       const who = usage.provider === 'claude' ? 'Claude' : 'Grok'
       const used = usage.usedPct === null ? '' : `${Math.round(usage.usedPct)}%, `
       this.say(
@@ -762,7 +764,7 @@ export class Desk {
     }
     const routing = this.#deps.usage.routing(this.settings, now)
     if (this.#routeDetail && routing.detail !== this.#routeDetail && this.running)
-      this.say('desk', routing.active.length === 2 ? 'info' : 'warn', routing.detail)
+      this.say('desk', routing.active.length > 1 ? 'info' : 'warn', routing.detail)
     this.#routeDetail = routing.detail
     if (routing.active.length > 0) {
       if (this.pausedUntil !== null) {
@@ -1112,7 +1114,10 @@ export class Desk {
     this.positions.push(position)
     this.#bought.add(coin.mint)
     this.#review.bought++
-    const checkedBy = new Set(decision.answers.map(({ provider }) => provider))
+    // For real money, both cloud models have to agree. A local one is not proven enough for that.
+    const checkedBy = new Set(
+      decision.answers.flatMap(({ provider }) => (provider === 'local' ? [] : [provider])),
+    )
     // Real money is never spent on one model's word, or when linked wallets could not be checked.
     if (!isPractice && checkedBy.size > 1 && coin.bundledPct !== null)
       void this.#deps.live?.paperBought(position)
@@ -1324,6 +1329,7 @@ export class Desk {
     | 'lookResults'
     | 'mood'
     | 'trialScores'
+    | 'local'
     | 'database'
     | 'launchpads'
     | 'terminal'

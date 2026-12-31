@@ -5,6 +5,7 @@ import {
   EXIT,
   Empty,
   MODEL,
+  TINT,
   Panel,
   Problem,
   STRATEGY,
@@ -192,16 +193,12 @@ function Verdict({ decision }: { decision: Decision }) {
       </p>
       <p className="text-soft">{decision.reason}</p>
       <div className="mt-3 grid gap-4 sm:grid-cols-2">
-        {(['claude', 'grok'] as const).map((provider) => {
+        {(['claude', 'grok', 'local'] as const).map((provider) => {
           const mine = decision.answers.filter((answer) => answer.provider === provider)
           const failed = decision.failures.find((failure) => failure.provider === provider)
           return (
             <div key={provider} className="min-w-0">
-              <h3
-                className={`font-semibold ${provider === 'claude' ? 'text-claude' : 'text-grok'}`}
-              >
-                {MODEL[provider]}
-              </h3>
+              <h3 className={`font-semibold ${TINT[provider]}`}>{MODEL[provider]}</h3>
               {mine.map((answer) => (
                 <div key={answer.seat} className="mt-1">
                   <p>
@@ -317,12 +314,14 @@ const WHO: Record<FeedEvent['who'], string> = {
   desk: 'Desk',
   claude: 'Claude',
   grok: 'Grok',
+  local: 'Local AI',
   risk: 'Limits',
   broker: 'Trades',
 }
 const WHO_TONE: Partial<Record<FeedEvent['who'], string>> = {
   claude: 'text-claude',
   grok: 'text-grok',
+  local: 'text-up',
 }
 const LEVEL = { info: '', good: 'text-up', bad: 'text-down', warn: 'text-down' }
 

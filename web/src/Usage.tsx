@@ -1,11 +1,14 @@
 import type { DeskSnapshot, ProviderId, ProviderUsage } from '../../shared/types.ts'
 import { Button, MODEL, Problem, post, span, useAction, useNow, when } from './lib.tsx'
 
-const BAR = { claude: 'bg-violet', grok: 'bg-sky' }
+const BAR = { claude: 'bg-violet', grok: 'bg-sky', local: 'bg-mint' }
 
 function status(usage: ProviderUsage, now: number): { text: string; tone: string } {
   if (!usage.enabled) return { text: 'Switched off', tone: 'text-soft' }
-  if (!usage.configured) return { text: 'Not connected', tone: 'text-soft' }
+  if (!usage.configured)
+    return { text: usage.provider === 'local' ? 'Not ready' : 'Not connected', tone: 'text-soft' }
+  if (usage.provider === 'local' && usage.level === 'ok')
+    return { text: 'Free, on this computer', tone: 'text-up' }
   const reset = usage.resetsAt === null ? '' : `, back in ${span(usage.resetsAt - now)}`
   if (usage.level === 'stop') return { text: `Out of usage${reset}`, tone: 'text-down' }
   if (usage.projectedStopAt !== null)
@@ -83,7 +86,10 @@ function Meter({
         <Switch usage={usage} desk={desk} />
         <p className={`text-[13px] ${condition.tone}`}>{condition.text}</p>
       </div>
-      {usage.enabled && !usage.configured && <SignIn provider={usage.provider} desk={desk} />}
+      {usage.enabled && usage.provider === 'local' && <LocalStatus desk={desk} />}
+      {usage.enabled && !usage.configured && usage.provider !== 'local' && (
+        <SignIn provider={usage.provider} desk={desk} />
+      )}
       {usage.enabled &&
         usage.windows.map((window) => (
           <div key={window.label} className="mt-1.5">
@@ -111,14 +117,35 @@ function Meter({
             </div>
           </div>
         ))}
-      {usage.enabled && usage.configured && usage.windows.length === 0 && (
-        <div className="mt-1.5">
-          <div className="h-2.5 rounded-sm bg-well" />
-          <p className="mt-0.5 text-[13px] text-soft">No usage figure yet</p>
-        </div>
-      )}
+      {usage.enabled &&
+        usage.configured &&
+        usage.provider !== 'local' &&
+        usage.windows.length === 0 && (
+          <div className="mt-1.5">
+            <div className="h-2.5 rounded-sm bg-well" />
+            <p className="mt-0.5 text-[13px] text-soft">No usage figure yet</p>
+          </div>
+        )}
     </div>
   )
+}
+
+const GROUPS = [
+  { name: 'Cloud', hint: 'strongest, uses your limits', isLocal: false },
+  { name: 'On this computer', hint: 'free, as good as the model you choose', isLocal: true },
+]
+
+/** What the model on this computer is doing. It has no limit to show. */
+function LocalStatus({ desk }: { desk: DeskSnapshot }) {
+  const { problem, loaded, loading } = desk.local
+  const text =
+    problem ??
+    (loading
+      ? `Loading ${loading}`
+      : loaded
+        ? `${loaded} is loaded`
+        : `${desk.settings.localModel} loads with the next question`)
+  return <p className="mt-1.5 text-[13px] text-soft">{text}</p>
 }
 
 /** Always on screen: how much of each model is used, when it resets, and which one is in use. */
@@ -129,15 +156,26 @@ export function Usage({ desk }: { desk: DeskSnapshot }) {
   )
   return (
     <section aria-label="Model usage" className="glass rounded-2xl px-4 py-3">
-      <div className="flex flex-wrap gap-x-8 gap-y-3">
-        {desk.usage.map((usage) => (
-          <Meter
-            key={usage.provider}
-            usage={usage}
-            desk={desk}
-            stopPct={desk.settings.usageStopPct}
-            now={now}
-          />
+      <div className="grid gap-x-8 gap-y-4 lg:grid-cols-[2fr_1fr]">
+        {GROUPS.map(({ name, hint, isLocal }) => (
+          <div key={name} className="min-w-0">
+            <h2 className="font-semibold">
+              {name} <span className="text-[13px] font-normal text-soft">{hint}</span>
+            </h2>
+            <div className="mt-1 flex flex-wrap gap-x-8 gap-y-3">
+              {desk.usage
+                .filter(({ provider }) => (provider === 'local') === isLocal)
+                .map((usage) => (
+                  <Meter
+                    key={usage.provider}
+                    usage={usage}
+                    desk={desk}
+                    stopPct={desk.settings.usageStopPct}
+                    now={now}
+                  />
+                ))}
+            </div>
+          </div>
         ))}
       </div>
       <p

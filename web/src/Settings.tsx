@@ -1,3 +1,4 @@
+import { LocalModels } from './LocalModels.tsx'
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type {
@@ -224,11 +225,24 @@ function Models({ desk }: { desk: DeskSnapshot }) {
   const tight = desk.usage.filter((usage) => usage.sustainableSeats !== null)
   return (
     <div className="space-y-8">
-      <div className="grid gap-6 sm:grid-cols-2">
-        {desk.usage.map((usage) => (
-          <SignInCard key={usage.provider} usage={usage} signIn={desk.signIns[usage.provider]} />
-        ))}
-      </div>
+      <section>
+        <h2 className="text-xl font-semibold">Cloud models</h2>
+        <p className="mb-3 max-w-prose text-soft">
+          The strongest ones. They run at Anthropic and Cursor and use the limits of your plan.
+        </p>
+        <div className="grid gap-6 sm:grid-cols-2">
+          {desk.usage
+            .filter(({ provider }) => provider !== 'local')
+            .map((usage) => (
+              <SignInCard
+                key={usage.provider}
+                usage={usage}
+                signIn={desk.signIns[usage.provider]}
+              />
+            ))}
+        </div>
+      </section>
+      <LocalModels desk={desk} />
       <label className="flex min-h-10 cursor-pointer items-center gap-3">
         <input
           id="auto-start"

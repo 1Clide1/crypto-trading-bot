@@ -27,8 +27,8 @@ interface State {
   lastError: string | null
 }
 
-const PROVIDERS: ProviderId[] = ['claude', 'grok']
-const NAME: Record<ProviderId, string> = { claude: 'Claude', grok: 'Grok' }
+const PROVIDERS: ProviderId[] = ['claude', 'grok', 'local']
+const NAME: Record<ProviderId, string> = { claude: 'Claude', grok: 'Grok', local: 'Local AI' }
 const MIN = 60_000
 
 export const midnightAfter = (now: number) => {
@@ -59,7 +59,11 @@ export class UsageTracker {
       lastLatencyMs: null,
       lastError: null,
     })
-    this.#states = { claude: blank('Claude Code sign-in'), grok: blank('Cursor sign-in') }
+    this.#states = {
+      claude: blank('Claude Code sign-in'),
+      grok: blank('Cursor sign-in'),
+      local: blank('This computer'),
+    }
   }
   isConfigured(provider: ProviderId) {
     return this.#states[provider].configured
@@ -153,13 +157,15 @@ export class UsageTracker {
       ? 'off'
       : state.blockedUntil
         ? 'stop'
-        : top === null
-          ? 'unknown'
-          : top.usedPct >= cfg.usageStopPct
-            ? 'stop'
-            : top.usedPct >= cfg.usageWarnPct
-              ? 'warn'
-              : 'ok'
+        : provider === 'local'
+          ? 'ok'
+          : top === null
+            ? 'unknown'
+            : top.usedPct >= cfg.usageStopPct
+              ? 'stop'
+              : top.usedPct >= cfg.usageWarnPct
+                ? 'warn'
+                : 'ok'
     const room = top ? Math.max(0, cfg.usageStopPct - top.usedPct) : null
     const projected = pace && room !== null ? now + room / pace : null
     return {
@@ -214,21 +220,29 @@ const clock = (timestamp: number) =>
 export function route(usage: ProviderUsage[]): Routing {
   const on = usage.filter((usage) => usage.configured && usage.enabled)
   const active = on.filter((usage) => usage.level !== 'stop')
+  // A model on this computer never runs out, so it says nothing about who has more left.
+  const limited = active.filter(({ provider }) => provider !== 'local')
   const out = on.filter((usage) => usage.level === 'stop')
   const preferred =
-    active.toSorted((usage, nextUsage) => (usage.usedPct ?? 50) - (nextUsage.usedPct ?? 50))[0]
-      ?.provider ?? null
+    (limited.length ? limited : active).toSorted(
+      (usage, nextUsage) => (usage.usedPct ?? 50) - (nextUsage.usedPct ?? 50),
+    )[0]?.provider ?? null
   const reset = (usage: ProviderUsage) =>
     `${NAME[usage.provider]} is unavailable${usage.resetsAt ? ` until ${clock(usage.resetsAt)}` : ''} (${usage.usedPct !== null && usage.usedPct >= 75 ? `${Math.round(usage.usedPct)}% of ${usage.windowLabel} used` : usage.windowLabel})`
   const alone = active[0] && NAME[active[0].provider]
-  const both = preferred ? `Using both. ${NAME[preferred]} has more usage left.` : ''
-  const other = usage.find(({ provider }) => provider !== active[0]?.provider)
+  const clouds = active.filter(({ provider }) => provider !== 'local')
+  const names = active.map(({ provider }) => NAME[provider])
+  const most = clouds.length > 1 && preferred ? ` ${NAME[preferred]} has more usage left.` : ''
+  const both = `Using ${names.slice(0, -1).join(', ')} and ${names.at(-1)}.${most}`
+  const other = usage.find(
+    ({ provider }) => provider !== active[0]?.provider && provider !== 'local',
+  )
   const detail = !on.length
     ? 'No model is connected yet.'
     : !alone
       ? `${out.map(reset).join('. ')}. Trading stops until then.`
       : out.length
-        ? `Using ${alone} alone. ${out.map(reset).join('. ')}.`
+        ? `${active.length === 1 ? `Using ${alone} alone.` : both} ${out.map(reset).join('. ')}.`
         : active.length === 1
           ? `Using ${alone} alone.${other ? ` ${NAME[other.provider]} is ${other.enabled ? 'not connected' : 'switched off'}.` : ''}`
           : both

@@ -71,10 +71,17 @@ const sleep = (ms: number) => new Promise<null>((resolve) => setTimeout(() => re
 
 /** The model that runs the screen and decides on trades: Claude, which answers fastest. */
 export const leadOf = (active: ProviderId[]): ProviderId | undefined =>
-  active.includes('claude') ? 'claude' : active[0]
+  (['claude', 'grok', 'local'] as const).find((provider) => active.includes(provider))
 /** The model that looks after the feed and checks the other one's choices. */
 const helperOf = (active: ProviderId[]): ProviderId | undefined =>
   active.find((provider) => provider !== leadOf(active)) ?? leadOf(active)
+/** Simple work goes to the model on this computer, which uses nobody's limit. */
+const workersOf = (active: ProviderId[], otherwise: ProviderId | undefined): ProviderId[] => [
+  ...new Set([
+    ...(active.includes('local') ? (['local'] as const) : []),
+    ...(otherwise ? [otherwise] : []),
+  ]),
+]
 
 const STRATEGY_IDS: StrategyId[] = ['scalp', 'pullback', 'runner', 'rebound']
 
@@ -257,22 +264,36 @@ export interface TrialAnswer {
   error: string | null
 }
 /** Compared with the model that decides, so the choice between them rests on results. */
-const RIVALS: Record<ProviderId, string[]> = { claude: ['haiku', 'sonnet'], grok: [] }
+const RIVALS: Record<ProviderId, string[]> = { claude: ['haiku', 'sonnet'], grok: [], local: [] }
 
 /** Judging needs the stronger model; searching and sorting does not. */
 const DEMANDING: ReadonlySet<ModelJob> = new Set(['judge', 'check', 'strategy', 'trial'])
 const modelFor = (provider: ProviderId, job: ModelJob, settings: Settings): string =>
-  provider === 'grok'
-    ? settings.grokModel
-    : DEMANDING.has(job)
-      ? settings.claudeJudgeModel
-      : settings.claudeModel
+  provider === 'local'
+    ? (settings.localModel ?? 'none')
+    : provider === 'grok'
+      ? settings.grokModel
+      : DEMANDING.has(job)
+        ? settings.claudeJudgeModel
+        : settings.claudeModel
 
 export type AskFn = (request: Ask, usage: UsageTracker) => Promise<Reply>
 
+const ASK: Record<ProviderId, AskFn> = {
+  claude: askClaude,
+  grok: askGrok,
+  local: () => Promise.reject(new Error('No local model is set up.')),
+}
+interface LocalLimits {
+  /** How many agents fit on the graphics card at once. */
+  seats: () => number
+  /** Which models take part in the next comparison. */
+  rivals: () => string[]
+}
+
 export class Judges {
   /** Every agent that can join, whether or not it is needed right now. */
-  activity: AgentActivity[] = (['claude', 'grok'] as const).flatMap((provider) =>
+  activity: AgentActivity[] = (['claude', 'grok', 'local'] as const).flatMap((provider) =>
     SEATS.map((seat) => ({
       provider,
       seat: seat.name,
@@ -284,12 +305,16 @@ export class Judges {
   onActivity: () => void = () => {}
   #usage: UsageTracker
   #ask: Record<ProviderId, AskFn>
+  #local: LocalLimits
   constructor(
     usage: UsageTracker,
-    ask: Record<ProviderId, AskFn> = { claude: askClaude, grok: askGrok },
+    ask: Partial<Record<ProviderId, AskFn>> = {},
+    /** What the models on this computer can do. */
+    local: LocalLimits = { seats: () => 1, rivals: () => [] },
   ) {
     this.#usage = usage
-    this.#ask = ask
+    this.#ask = { ...ASK, ...ask }
+    this.#local = local
   }
 
   #update(
@@ -333,8 +358,12 @@ export class Judges {
         ? { ...readTuning(user, value, Object.keys(feed.launchpadsNow)), provider, at: Date.now() }
         : null
     }
-    const [helper, lead] = [helperOf(active), leadOf(active)]
-    return (await ask(helper)) ?? (helper === lead ? null : ask(lead))
+    const helper = helperOf(active)
+    const able = [...new Set([...workersOf(active, helper), ...workersOf([], leadOf(active))])]
+    return able.reduce<Promise<Tuning | null>>(
+      async (before, provider) => (await before) ?? ask(provider),
+      Promise.resolve(null),
+    )
   }
 
   /** Asks which strategy should trade the pool next. Code offers only those it allows. */
@@ -377,14 +406,16 @@ export class Judges {
     request: string,
     settings: Settings,
   ): Promise<{ provider: ProviderId; value: unknown } | null> {
-    const provider = leadOf(this.#usage.routing(settings).active)
-    if (!provider) return null
-    const value = await this.#consult(provider, 'screen', settings, {
-      system: pilotPrompt(settings),
-      prompt: request,
-      schema: PILOT_SCHEMA,
-    })
-    return value === null ? null : { provider, value }
+    const { active } = this.#usage.routing(settings)
+    const question = { system: pilotPrompt(settings), prompt: request, schema: PILOT_SCHEMA }
+    return workersOf(active, leadOf(active)).reduce<
+      Promise<{ provider: ProviderId; value: unknown } | null>
+    >(async (before, provider) => {
+      const known = await before
+      if (known) return known
+      const value = await this.#consult(provider, 'screen', settings, question)
+      return value === null ? null : { provider, value }
+    }, Promise.resolve(null))
   }
 
   /** One question that is not about judging a coin. null when it could not be answered. */
@@ -476,13 +507,24 @@ export class Judges {
     const ready = this.#usage
       .routing(settings)
       .active.filter((provider) => this.#usage.usage(provider, settings).level === 'ok')
-    const models = ready.flatMap((provider) => {
+    const clouds = ready.filter((provider) => provider !== 'local')
+    const locals = ready.includes('local') ? this.#local.rivals() : []
+    const models = clouds.flatMap((provider) => {
       const own = modelFor(provider, 'trial', settings)
       return [...new Set([own, ...RIVALS[provider]])].map((model) => ({ provider, model }))
     })
-    if (models.length < 2) return []
+    if (models.length + locals.length < 2) return []
     const prompt = judgeRequest(coin, background)
-    return Promise.all(models.map(({ provider, model }) => this.#try(provider, model, prompt)))
+    // One after another: only one fits on the graphics card.
+    const one = locals.reduce<Promise<TrialAnswer[]>>(
+      async (before, model) => [...(await before), await this.#try('local', model, prompt)],
+      Promise.resolve([]),
+    )
+    const answers = await Promise.all([
+      ...models.map(({ provider, model }) => this.#try(provider, model, prompt)),
+      one,
+    ])
+    return answers.flat()
   }
   async #try(provider: ProviderId, model: string, prompt: string): Promise<TrialAnswer> {
     const startedAt = Date.now()
@@ -525,7 +567,7 @@ export class Judges {
     const isLow = this.#usage.usage(provider, settings).level === 'warn'
     const results = await Promise.all(
       seats
-        .slice(0, isLow ? 1 : seats.length)
+        .slice(0, isLow ? 1 : provider === 'local' ? this.#local.seats() : seats.length)
         .map((seat) => this.#askOne(provider, seat, subject, settings, job)),
     )
     return {

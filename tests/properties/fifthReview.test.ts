@@ -163,7 +163,10 @@ describe('findings of the fifth review', () => {
     const signIns = new SignIns({
       usage,
       judges: { sayHello },
-      settings: () => ({ ...DEFAULT_SETTINGS, providers: { claude: true, grok: false } }),
+      settings: () => ({
+        ...DEFAULT_SETTINGS,
+        providers: { claude: true, grok: false, local: false },
+      }),
       onChange: () => undefined,
       announce: () => undefined,
       methods: { claude: method, grok: method },

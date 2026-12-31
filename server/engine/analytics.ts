@@ -17,7 +17,8 @@ import type {
 } from '../../shared/types.ts'
 
 const STRATEGIES: StrategyId[] = ['scalp', 'pullback', 'runner', 'rebound']
-const PROVIDERS: ProviderId[] = ['claude', 'grok']
+const NAME: Record<ProviderId, string> = { claude: 'Claude', grok: 'Grok', local: 'Local AI' }
+const PROVIDERS: ProviderId[] = ['claude', 'grok', 'local']
 
 const CAP_BANDS: Array<Pick<CapBand, 'label' | 'minUsd' | 'maxUsd'>> = [
   { label: 'under $250K', minUsd: 0, maxUsd: 250_000 },
@@ -333,7 +334,7 @@ function readinessFor(
       detail: judges
         .map(
           (judge) =>
-            `${judge.provider === 'claude' ? 'Claude' : 'Grok'}: ${judge.resolved} graded${judge.brier === null ? '' : `, error ${judge.brier.toFixed(2)}`}`,
+            `${NAME[judge.provider]}: ${judge.resolved} graded${judge.brier === null ? '' : `, error ${judge.brier.toFixed(2)}`}`,
         )
         .join('; '),
     },

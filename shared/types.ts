@@ -5,10 +5,12 @@
  */
 
 import type { LookReason, LookResult } from './looks.ts'
+import type { LocalState } from './localModels.ts'
 import type { CoinEarnings, MarketMood } from './market.ts'
 
 export type StrategyId = 'scalp' | 'pullback' | 'runner' | 'rebound'
-export type ProviderId = 'claude' | 'grok'
+/** local: a model on this computer. */
+export type ProviderId = 'claude' | 'grok' | 'local'
 
 export interface Window {
   priceChangePct: number | null
@@ -398,6 +400,11 @@ export interface Settings {
   /** For judging coins and choosing strategies. */
   claudeJudgeModel: string
   grokModel: string
+  /** The program that runs models on this computer. Empty: not set. */
+  localEngine: string
+  /** Where models are looked for, besides the folder of this app. */
+  localFolders: string[]
+  localModel: string | null
   usageWarnPct: number
   usageStopPct: number
   grokDailyTokenBudget: number
@@ -406,7 +413,7 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  providers: { claude: true, grok: true },
+  providers: { claude: true, grok: true, local: false },
   launchpads: {
     'pump-fun': 'full',
     bags: 'full',
@@ -438,6 +445,9 @@ export const DEFAULT_SETTINGS: Settings = {
   // Stronger, and used until the comparison proves that a smaller one is as good and as fast.
   claudeJudgeModel: 'sonnet',
   grokModel: 'grok-4.6',
+  localEngine: '',
+  localFolders: [],
+  localModel: null,
   usageWarnPct: 75,
   usageStopPct: 90,
   grokDailyTokenBudget: 2_000_000,
@@ -734,6 +744,8 @@ export interface TrialScore {
   /** Questions every model answered, about coins that then rose or fell 10%. */
   graded: number
   error: number | null
+  /** What the best cloud model scored on the same questions. null: it is that model, or none took part. */
+  rivalError: number | null
 }
 /** How well one model does one job. */
 export interface ModelScore {
@@ -912,7 +924,7 @@ export type DeskMode =
 export interface FeedEvent {
   id: number
   at: number
-  who: 'desk' | 'claude' | 'grok' | 'risk' | 'broker'
+  who: 'desk' | ProviderId | 'risk' | 'broker'
   level: 'info' | 'good' | 'bad' | 'warn'
   text: string
   mint?: string
@@ -948,6 +960,7 @@ export interface DeskSnapshot {
   /** The agents' current adjustments to the user's settings. */
   tuning: Tuning | null
   signIns: Record<ProviderId, SignIn>
+  local: LocalState
   pool: Pool
   /** Every pool so far, oldest first. More than one means the money ran out. */
   pools: PoolSummary[]

@@ -213,7 +213,7 @@ describe('switching a model off', () => {
   it('stops asking it, and tells it apart from one that is out of usage', () => {
     const usage = new UsageTracker(new Store(':memory:'))
     for (const provider of ['claude', 'grok'] as const) usage.setConfigured(provider, true)
-    const settings = { ...DEFAULT_SETTINGS, providers: { claude: true, grok: false } }
+    const settings = { ...DEFAULT_SETTINGS, providers: { claude: true, grok: false, local: false } }
     expect(usage.routing(settings).active).toEqual(['claude'])
     expect(usage.usage('grok', settings)).toMatchObject({ enabled: false, level: 'off' })
     usage.reportBlocked('grok', Date.now() + 60_000, 'usage limit reached')

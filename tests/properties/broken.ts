@@ -831,10 +831,11 @@ export const BROKEN: Broken[] = [
     'tests/candleLog',
   ),
   broken(
-    'A model is not graded better for skipping a question',
+    'A model is compared with another on the same questions only',
     'server/db/models.ts',
-    ` and bool_and(error is null)`,
-    ``,
+    `on rival.mint = graded.mint and rival.at = graded.at
+        and rival.full_model`,
+    `on rival.full_model`,
     'tests/modelTrials',
   ),
   broken(
@@ -941,6 +942,27 @@ export const BROKEN: Broken[] = [
     `if (now - to < to - from) return false`,
     `if (now <= to) return false`,
     'ninthReview',
+  ),
+  broken(
+    'A refused local model cannot be used',
+    'server/local/locals.ts',
+    `if (model.verdict === 'refused') throw new Error(\`\${model.id} may`,
+    `if (false as boolean) throw new Error(\`\${model.id} may`,
+    'tests/localModels',
+  ),
+  broken(
+    'A local model never pushes another program off the graphics card',
+    'server/local/engine.ts',
+    `if (bytes + ROOM_BYTES > card.freeBytes)`,
+    `if (false as boolean)`,
+    'tests/localModels',
+  ),
+  broken(
+    'A damaged download is not kept',
+    'server/local/hub.ts',
+    `if (hash.digest('hex') !== file.sha256)`,
+    `if (false as boolean)`,
+    'tests/localModels',
   ),
 ]
 

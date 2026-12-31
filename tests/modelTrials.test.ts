@@ -105,10 +105,14 @@ describe('grading models', () => {
     expect(
       scores.map(({ model, asked, failed, graded }) => [model, asked, failed, graded]),
     ).toEqual([
-      ['large', 4, 0, 2],
+      ['large', 4, 0, 3],
       ['small', 4, 1, 2],
     ])
-    expect(scores.map(({ error }) => error!.toFixed(2))).toEqual(['0.16', '0.01'])
+    const [large, small] = scores
+    expect(small!.error).toBeCloseTo(0.01)
+    // On the two questions both answered, not on the third, where the large one was sure and right.
+    expect(small!.rivalError).toBeCloseTo(0.16)
+    expect(large!.rivalError).toBeNull()
     // Coins used to compare models are not something the desk itself thought.
     expect(await store.settleLooks(clock.now)).toEqual([])
     expect(store.health.issues).toBe(0)

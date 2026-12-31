@@ -44,7 +44,17 @@ export function useNow() {
   return now
 }
 
-export const MODEL: Record<ProviderId, string> = { claude: 'Claude', grok: 'Grok' }
+export const MODEL: Record<ProviderId, string> = {
+  claude: 'Claude',
+  grok: 'Grok',
+  local: 'Local AI',
+}
+/** The colour of a model's name. */
+export const TINT: Record<ProviderId, string> = {
+  claude: 'text-claude',
+  grok: 'text-grok',
+  local: 'text-up',
+}
 export const STRATEGY: Record<StrategyId, string> = {
   scalp: 'Scalp',
   pullback: 'Pullback',
