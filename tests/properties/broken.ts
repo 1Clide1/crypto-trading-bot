@@ -16,7 +16,8 @@ const broken = (rule: string, file: string, from: string, to: string, test: stri
   file,
   from,
   to,
-  test: `tests/properties/${test}.test.ts`,
+  // A name with a folder in it is a test outside this one.
+  test: test.includes('/') ? `${test}.test.ts` : `tests/properties/${test}.test.ts`,
 })
 
 /** Each entry breaks one rule. A test that still passes does not protect that rule. */
@@ -122,8 +123,8 @@ export const BROKEN: Broken[] = [
   broken(
     'Agents stay inside the allowed ranges',
     'server/agents/tuning.ts',
-    'Math.min(highest, Math.max(lowest, wanted))',
-    'Math.min(highest, wanted)',
+    'Math.min(highest, Math.max(lowest, value))',
+    'Math.min(highest, value)',
     'agents',
   ),
   broken(
@@ -223,6 +224,83 @@ export const BROKEN: Broken[] = [
     "        this.#finish(tryout, 'missed')\n        continue",
     '        continue',
     'statistics',
+  ),
+  broken(
+    'A rise needs a second source',
+    'server/engine/priceGuard.ts',
+    'return !second && doubt.readings',
+    'return doubt.readings',
+    'tests/engine/priceGuard',
+  ),
+  broken(
+    'A single low reading is not a fall yet',
+    'server/engine/priceGuard.ts',
+    'if (isFall) return isSame && now - before.lastAt <= FALL_MS',
+    'if (isFall) return true',
+    'tests/engine/priceGuard',
+  ),
+  broken(
+    'Nothing is sold at an old price',
+    'server/engine/paper.ts',
+    'if (silentMs >= STALE_MS) return null',
+    '',
+    'exits',
+  ),
+  broken(
+    'A coin without a cost quote is not bought',
+    'server/desk.ts',
+    'if (this.#deps.costPct && costPct === undefined)',
+    'if (costPct === null)',
+    'findings',
+  ),
+  broken(
+    'A paused desk buys nothing',
+    'server/desk.ts',
+    'if (this.#interrupted(signal) || this.pausedUntil !== null) return',
+    'if (this.#interrupted(signal)) return',
+    'findings',
+  ),
+  broken(
+    'Nothing is bought while the database is away',
+    'server/desk.ts',
+    "if (!this.#deps.store.canBuy) return 'The database is away, so nothing new is bought.'",
+    '',
+    'tests/desk',
+  ),
+  broken(
+    'A record that fails the first check is not used',
+    'server/store.ts',
+    'if (!checked.success) {',
+    'if (checked.error && kind === "live") {',
+    'tests/database',
+  ),
+  broken(
+    'A record the database refuses is not used',
+    'server/store.ts',
+    'this.#forget(waiting)\n',
+    '\n',
+    'tests/database',
+  ),
+  broken(
+    'A late copy cannot reopen a finished trade',
+    'server/db/records.ts',
+    "conflict.column('id').doUpdateSet(row).where('trades.status', '=', 'open'),",
+    "conflict.column('id').doUpdateSet(row),",
+    'tests/database',
+  ),
+  broken(
+    'The agents cannot see blind tests',
+    'server/db/migrations/0001_records.ts',
+    'grant usage on schema public to desk_agents;',
+    'grant usage on schema public, blind to desk_agents; grant select on blind.candles to desk_agents;',
+    'tests/database',
+  ),
+  broken(
+    'A balance is its start plus its trades',
+    'server/db/care.ts',
+    '    )) > 0.0001',
+    '    )) > 1000000',
+    'tests/database',
   ),
 ]
 
