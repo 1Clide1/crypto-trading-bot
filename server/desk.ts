@@ -1,9 +1,11 @@
+import { isDeskTrade } from '../shared/types.ts'
 import { headsUps } from '../shared/headsUp.ts'
 import { fitPctOf, isCloseEnough, signalsFor } from './engine/strategies.ts'
 import type { MarketMood } from '../shared/market.ts'
 import { randomUUID } from 'node:crypto'
 import type { Engine } from '../shared/engine.ts'
 import type {
+  ProviderId,
   Candidate,
   Decision,
   DeskMode,
@@ -113,7 +115,7 @@ export interface DeskDeps {
     'note' | 'mints' | 'onPrices' | 'record' | 'origins' | 'targets' | 'clear'
   >
   /** Repeats trades with real money when the user has turned that on. */
-  live?: Pick<LiveBroker, 'paperBought' | 'paperSold'>
+  live?: Pick<LiveBroker, 'paperBought' | 'paperSold'> & Partial<Pick<LiveBroker, 'hasCopy'>>
   /** Whether a strategy passed its tests. Until then it trades at half size. */
   isProven?: (strategy: StrategyId) => boolean
   /** What a round trip in this coin costs right now, in percent. null = could not be priced. */
@@ -284,6 +286,15 @@ export class Desk {
   #infoOf(id: StrategyId) {
     return this.#deps.engine.strategies.find((strategy) => strategy.id === id)!
   }
+  #openByHandUsd(): number {
+    return this.positions
+      .filter((position) => !isDeskTrade(position))
+      .reduce((total, position) => {
+        const settings = this.#costsOf('sell', position.roundTripPct)
+        const worthUsd = this.#deps.engine.liquidationValue(position, settings)
+        return total + worthUsd + position.realizedUsd - position.costUsd
+      }, 0)
+  }
   /** What a trade usually costs, for the failure limit. Real trades use live quotes. */
   #usualCostPct() {
     const { feePct, fixedFeeUsd } = this.settings
@@ -302,6 +313,7 @@ export class Desk {
       this.#deps.store.trades(),
       this.#infoOf(this.pool.strategy),
       this.#usualCostPct(),
+      this.#openByHandUsd(),
     )
     if (why)
       this.#changing = this.#changeStrategy(why).finally(() => {
@@ -463,14 +475,17 @@ export class Desk {
     const { engine, coins, costPct } = this.#deps
     const [listed] = await coins.byMint([mint])
     if (!listed) throw new Error('There is no fresh price for this coin.')
-    const coin = await engine.enrich(listed)
-    const fact = engine.factCheck(coin, this.settings, this.#now())
+    const checked = await engine.enrich(listed)
+    const fact = engine.factCheck(checked, this.settings, this.#now())
     if (fact) throw new Error(`Not bought: ${fact.detail}`)
     const quoted = (await costPct?.(mint, usualBuyUsd(this.settings))) ?? null
-    const transferPct = transferCostPct(coin)
+    const transferPct = transferCostPct(checked)
     if (quoted !== null && transferPct !== null) this.#quoted.set(mint, quoted + transferPct)
+    // The checks took a moment, so the price is read again, as for the agents.
+    const { coin, problem } = await this.#atPriceOfNow(checked)
     // The user may have given the screen back while this was being checked.
     if (this.#isAgentsTurn()) throw new Error('The agents are in control again.')
+    if (problem) throw new Error(`Not bought: ${problem}`)
     const refused = this.#whyNotNow(coin)
     if (refused) throw new Error(refused)
     const verdict = this.#sizeFor(coin, 1, false, 0)
@@ -500,13 +515,21 @@ export class Desk {
       },
       considerBuying: async () =>
         (await terminal.gesture('buy')) ? this.#considerOpenCoin(this.#abort.signal) : TAKEN,
-      sell: async (positionId, reason) =>
-        (await terminal.gesture('sell')) ? this.#sellForAgent(positionId, reason) : TAKEN,
+      sell: async (positionId, reason, provider) =>
+        (await terminal.gesture('sell')) ? this.#sellForAgent(positionId, reason, provider) : TAKEN,
     }
   }
-  #sellForAgent(positionId: string, reason: string): string {
+  /** Not known counts as yes. Trades to learn from are never copied. */
+  #mayBeReal({ id, isPractice }: Position): boolean {
+    const { live } = this.#deps
+    return live !== undefined && !isPractice && (live.hasCopy?.(id) ?? true)
+  }
+  #sellForAgent(positionId: string, reason: string, provider: ProviderId): string {
     const position = this.positions.find((open) => open.id === positionId)
     if (!position) return 'It was already closed'
+    // For real money only the cloud models count. Stops and targets still sell it.
+    if (provider === 'local' && this.#mayBeReal(position))
+      return 'Real money is in it, so only Claude or Grok may sell it early'
     this.#sell(position, {
       sellFraction: 1,
       reason: 'agent',
@@ -967,9 +990,33 @@ export class Desk {
     return null
   }
 
+  /** The coin as it is now, and why it cannot be bought at that price, or null. */
+  async #atPriceOfNow(
+    before: Candidate,
+    signal?: AbortSignal,
+  ): Promise<{ coin: Candidate; problem: string | null; hasPrice: boolean }> {
+    const ticks = await this.#deps.engine
+      .fetchPrices([before.mint], signal)
+      .catch(() => [] as PriceTick[])
+    const tick = ticks.find((entry) => this.#now() - entry.at < FRESH_PRICE_MS)
+    if (!tick) return { coin: before, problem: 'No fresh price, so no trade.', hasPrice: false }
+    const drift = (tick.priceUsd / before.priceUsd - 1) * 100
+    return {
+      coin: {
+        ...atPrice(before, tick.priceUsd),
+        liquidityUsd: tick.liquidityUsd ?? before.liquidityUsd,
+      },
+      problem:
+        Math.abs(drift) > RULES.maxDriftPct
+          ? `Price moved ${drift.toFixed(1)}% while it was being checked.`
+          : null,
+      hasPrice: true,
+    }
+  }
+
   async #decide(scored: ScoredCandidate, signal: AbortSignal) {
     const settings = this.settings
-    const { engine, judges, store } = this.#deps
+    const { judges, store } = this.#deps
     const before = scored.candidate
     const sizeUsd = usualBuyUsd(settings)
     const fitPct = fitPctOf(scored, this.#searchSettings(), this.pool.strategy)
@@ -998,11 +1045,9 @@ export class Desk {
     for (const failure of failures)
       this.say(failure.provider, 'warn', `${before.symbol}: ${failure.error}`, before.mint)
     // Judges take seconds, so decide on the price as it is now.
-    const ticks = await engine.fetchPrices([before.mint], signal).catch(() => [] as PriceTick[])
-    const tick = ticks.find((entry) => this.#now() - entry.at < FRESH_PRICE_MS)
+    const { coin, problem, hasPrice } = await this.#atPriceOfNow(before, signal)
     if (this.#interrupted(signal) || this.pausedUntil !== null) return
     const verdict = combine(answers, failures, settings.minConfidence)
-    const drift = tick ? (tick.priceUsd / before.priceUsd - 1) * 100 : 0
     // Until a strategy is proven a lower bar is enough, at half size, so there is something to learn.
     // A coin that only nearly meets the rules proves nothing about them, and never costs real money.
     const isPractice = isNear || !(this.#deps.isProven?.(this.pool.strategy) ?? false)
@@ -1011,17 +1056,9 @@ export class Desk {
       settings.practiceBuys &&
       !!verdict.isOnlyUnsure &&
       (verdict.confidence ?? 0) >= RULES.practiceConfidence
-    const { ok, reason } = !tick
-      ? { ok: false, reason: 'No fresh price, so no trade.' }
-      : Math.abs(drift) > RULES.maxDriftPct
-        ? { ok: false, reason: `Price moved ${drift.toFixed(1)}% while it was being checked.` }
-        : { ...verdict, ok: verdict.ok || isToLearn }
-    const coin: Candidate = tick
-      ? {
-          ...atPrice(before, tick.priceUsd),
-          liquidityUsd: tick.liquidityUsd ?? before.liquidityUsd,
-        }
-      : before
+    const { ok, reason } = problem
+      ? { ok: false, reason: problem }
+      : { ...verdict, ok: verdict.ok || isToLearn }
     const decision: Decision = {
       id: randomUUID(),
       at: this.#now(),
@@ -1055,7 +1092,7 @@ export class Desk {
         benchMinutes: 20,
         at: this.#now(),
       })
-    if (answers.length && tick) {
+    if (answers.length && hasPrice) {
       store.saveDecision(decision)
       this.#review.judged++
       this.#pending.push(decision)
@@ -1070,6 +1107,7 @@ export class Desk {
     this.#deps.store.saveDecision(decision)
     const position = this.positions.find((open) => open.decisionId === decision.id)
     if (!position || manipulationRisk(answers) <= RULES.maxManipulated) return
+    if (answers.every(({ provider }) => provider === 'local') && this.#mayBeReal(position)) return
     this.#sell(position, {
       sellFraction: 1,
       reason: 'agent',

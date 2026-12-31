@@ -1,4 +1,4 @@
-import { isDeskTrade } from '../../shared/types.ts'
+import { isByTheRules, isDeskTrade } from '../../shared/types.ts'
 import { RULES, emptyBelowUsd } from '../../shared/playbook.ts'
 import type {
   Pool,
@@ -46,7 +46,7 @@ const tradesInCharge = (pool: Pool, trades: Trade[]): Trade[] =>
   trades
     .filter(
       (trade) =>
-        isDeskTrade(trade) &&
+        isByTheRules(trade) &&
         trade.strategy === pool.strategy &&
         trade.pool === pool.number &&
         trade.openedAt >= pool.strategySince,
@@ -65,9 +65,19 @@ export function whySwitch(
   trades: Trade[],
   info: StrategyInfo,
   costPct: number,
+  /** What open trades of the user have made or lost so far. */
+  openByHandUsd = 0,
 ): { trigger: SwitchTrigger; reason: string } | null {
-  const lostPct = (1 - pool.equityUsd / pool.strategyStartUsd) * 100
-  if (pool.equityUsd <= pool.strategyStartUsd * (1 - RULES.switchAfterDropPct / 100))
+  // What the user won or lost by hand since then is not the strategy's doing.
+  const byHandUsd = trades
+    .filter(
+      (trade) =>
+        !isDeskTrade(trade) && trade.pool === pool.number && trade.closedAt >= pool.strategySince,
+    )
+    .reduce((total, { pnlUsd }) => total + pnlUsd, openByHandUsd)
+  const ownUsd = pool.equityUsd - byHandUsd
+  const lostPct = (1 - ownUsd / pool.strategyStartUsd) * 100
+  if (ownUsd <= pool.strategyStartUsd * (1 - RULES.switchAfterDropPct / 100))
     return {
       trigger: 'drop',
       reason: `The pool fell ${lostPct.toFixed(1)}% since ${info.name} took over.`,

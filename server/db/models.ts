@@ -89,6 +89,8 @@ export async function trialScores(database: Database): Promise<TrialScore[]> {
       group by full_model order by count(*) desc, avg(error) limit 1
     ), grades as (
       select graded.full_model, count(*)::int as graded, avg(graded.error)::float8 as error,
+        count(rival.error)::int as shared,
+        avg(graded.error) filter (where rival.error is not null)::float8 as shared_error,
         avg(rival.error)::float8 as rival_error
       from graded left join graded as rival on rival.mint = graded.mint and rival.at = graded.at
         and rival.full_model = (select full_model from best_cloud)
@@ -103,7 +105,8 @@ export async function trialScores(database: Database): Promise<TrialScore[]> {
         as "slowMs",
       avg(cost_usd)::float8 as "costUsd",
       coalesce(max(grades.graded), 0)::int as graded,
-      max(grades.error) as error, max(grades.rival_error) as "rivalError"
+      max(grades.error) as error, coalesce(max(grades.shared), 0)::int as shared,
+      max(grades.shared_error) as "sharedError", max(grades.rival_error) as "rivalError"
     from named left join grades on grades.full_model = named.full_model
     group by named.full_model order by named.full_model`.execute(database)
   return rows

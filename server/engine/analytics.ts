@@ -1,5 +1,5 @@
 import { ENOUGH_TRADES, WIN_RATE } from '../../shared/profit.ts'
-import { isDeskTrade } from '../../shared/types.ts'
+import { isByTheRules } from '../../shared/types.ts'
 import type {
   AnalyticsReport,
   CalibrationBucket,
@@ -366,7 +366,7 @@ export function analytics(left: {
   now: number
 }): AnalyticsReport {
   const strategies = STRATEGIES.map((id) =>
-    strategyStats(id, left.trades.filter(isDeskTrade), left.settings),
+    strategyStats(id, left.trades.filter(isByTheRules), left.settings),
   )
   const judges = judgeStats(left.decisions)
 
@@ -389,6 +389,6 @@ export function analytics(left: {
     judges,
     equity: left.equity,
     readiness: readinessFor(testedStats, tested, judges, left.pools ?? []),
-    capBands: capBandsFromTrades(left.trades.filter(isDeskTrade)),
+    capBands: capBandsFromTrades(left.trades.filter(isByTheRules)),
   }
 }

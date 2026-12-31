@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { LOOK_REASONS, ENOUGH_LOOKS, resultsOf, upShareOf } from '../../shared/looks.ts'
 import type { LookResult } from '../../shared/looks.ts'
+import { isByTheRules, isDeskTrade } from '../../shared/types.ts'
 import { WIN_RATE, describeProfit } from '../../shared/profit.ts'
 import type {
   DeskReport,
@@ -302,14 +303,18 @@ const PLACE: Record<PickGroup, string> = {
 }
 
 function pickRows(trades: Trade[]) {
-  const names: Record<PickedBy, string> = {
+  const names: Record<PickedBy | 'near', string> = {
     rule: 'Rule only',
     agents: 'Agents only',
     both: 'Rule and agents',
+    near: 'Nearly met the rules',
     user: 'You',
   }
-  return (['rule', 'agents', 'both', 'user'] as const).flatMap((by) => {
-    const list = trades.filter((trade) => trade.pickedBy === by)
+  const isNear = (trade: Trade) => isDeskTrade(trade) && !isByTheRules(trade)
+  return (['rule', 'agents', 'both', 'near', 'user'] as const).flatMap((by) => {
+    const list = trades.filter((trade) =>
+      by === 'near' ? isNear(trade) : trade.pickedBy === by && !isNear(trade),
+    )
     if (!list.length) return []
     const net = list.reduce((total, trade) => total + trade.pnlUsd, 0)
     const wins = list.filter((trade) => trade.pnlUsd > 0).length

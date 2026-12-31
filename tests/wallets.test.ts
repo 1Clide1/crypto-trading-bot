@@ -292,6 +292,35 @@ describe('following them', () => {
     expect(watch.problem).toBeNull()
     expect(store.walletTrades()).toHaveLength(1)
   })
+  it('asks again about a transaction the server did not have yet, and gives up in the end', async () => {
+    const store = new Store(':memory:')
+    vi.spyOn(store, 'hasReadHistory', 'get').mockReturnValue(true)
+    const reported = vi.spyOn(store, 'reportIssue')
+    store.saveWallet(wallet(ME))
+    const clock = { now: NOW }
+    const answers: unknown[] = [null, null, transaction({ sol: -1, coins: { coin: 5 } })]
+    const signed = ['late', 'never'].map((signature) => ({
+      ...{ signature, blockTime: Math.floor(NOW / 1000), err: null },
+    }))
+    const read = async ([question]: {
+      method: string
+      params: unknown[]
+    }[]): Promise<unknown[]> =>
+      question!.method === 'getSignaturesForAddress'
+        ? [signed]
+        : [question!.params[0] === 'late' ? answers.shift() : null]
+    const watch = new WalletWatch({
+      ...{ store, read, now: () => clock.now, solUsd: () => 100 },
+      ...{ settings: () => DEFAULT_SETTINGS, launchpadsOf: async () => new Map() },
+    })
+    for (const turn of Array(12).keys()) {
+      await watch.work()
+      clock.now = NOW + (turn + 1) * 1_000
+    }
+    expect(store.walletTrades()).toHaveLength(1)
+    expect(watch.waiting).toBe(0)
+    expect(reported).toHaveBeenCalledTimes(1)
+  })
   it('gives every wallet its turn, however many transactions another one has', async () => {
     const store = new Store(':memory:')
     vi.spyOn(store, 'hasReadHistory', 'get').mockReturnValue(true)

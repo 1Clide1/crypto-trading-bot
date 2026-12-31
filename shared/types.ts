@@ -187,6 +187,9 @@ export interface CapBand {
 export type PickedBy = 'rule' | 'agents' | 'both' | 'user'
 /** What the user bought says nothing about a strategy or a model. */
 export const isDeskTrade = ({ pickedBy }: { pickedBy?: PickedBy }): boolean => pickedBy !== 'user'
+/** Bought by the desk, on a coin that met every rule. Only these show how good a strategy is. */
+export const isByTheRules = (trade: { pickedBy?: PickedBy; fitPct?: number }): boolean =>
+  isDeskTrade(trade) && (trade.fitPct ?? 100) >= 100
 
 export type ExitReason =
   | 'stop'
@@ -771,6 +774,9 @@ export interface TrialScore {
   /** Questions every model answered, about coins that then rose or fell 10%. */
   graded: number
   error: number | null
+  /** The questions the best cloud model answered as well, and what this one scored on those. */
+  shared: number
+  sharedError: number | null
   /** What the best cloud model scored on the same questions. null: it is that model, or none took part. */
   rivalError: number | null
 }

@@ -37,11 +37,14 @@ const card = () => Promise.resolve(CARD)
 const file = (id: string, bytes = 2.6 * GIB): LocalFile => ({
   ...{ id, path: `${id}.gguf`, files: [`${id}.gguf`], bytes, isGuessingAhead: false },
 })
-const score = (over: Partial<TrialScore>): TrialScore => ({
-  ...{ model: 'small', asked: LOCAL_ASKED, failed: 0, usualMs: 900, slowMs: 1_500, costUsd: 0 },
-  ...{ graded: LOCAL_GRADED, error: 0.2, rivalError: 0.21 },
-  ...over,
-})
+const score = (over: Partial<TrialScore>): TrialScore => {
+  const { graded = LOCAL_GRADED, error = 0.2 } = over
+  return {
+    ...{ model: 'small', asked: LOCAL_ASKED, failed: 0, usualMs: 900, slowMs: 1_500, costUsd: 0 },
+    ...{ graded, error, shared: graded, sharedError: error, rivalError: 0.21 },
+    ...over,
+  }
+}
 
 describe('finding models', () => {
   it('takes whole models for text, and leaves out parts, helpers and pictures', async () => {

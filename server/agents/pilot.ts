@@ -154,7 +154,7 @@ export interface PilotHands {
   openFeed: () => Promise<string>
   openCoin: (mint: string) => Promise<string>
   considerBuying: () => Promise<string>
-  sell: (positionId: string, reason: string) => Promise<string>
+  sell: (positionId: string, reason: string, provider: ProviderId) => Promise<string>
 }
 
 interface PilotDeps {
@@ -195,7 +195,8 @@ export class Pilot {
     const { reason } = (answer.value ?? {}) as { reason?: unknown }
     const why = typeof reason === 'string' ? reason.slice(0, 140) : ''
     const command = readCommand(answer.value, seen)
-    const result = typeof command === 'string' ? command : await this.#carryOut(command, why)
+    const result =
+      typeof command === 'string' ? command : await this.#carryOut(command, why, answer.provider)
     this.steps = [
       {
         at: Date.now(),
@@ -213,7 +214,7 @@ export class Pilot {
     if (openedCoin && followUps > 0) return this.turn(followUps - 1)
   }
 
-  async #carryOut(command: PilotCommand, reason: string): Promise<string> {
+  async #carryOut(command: PilotCommand, reason: string, provider: ProviderId): Promise<string> {
     const { hands } = this.#deps
     try {
       switch (command.action) {
@@ -224,7 +225,7 @@ export class Pilot {
         case 'consider_buying':
           return await hands.considerBuying()
         case 'sell':
-          return await hands.sell(command.positionId, reason)
+          return await hands.sell(command.positionId, reason, provider)
         case 'wait':
           return 'Waited'
       }

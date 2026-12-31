@@ -1,6 +1,6 @@
+import { whyNotPaths } from './local/paths.ts'
 import { spawn } from 'node:child_process'
 import type { ChildProcess } from 'node:child_process'
-import { existsSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { readFile } from 'node:fs/promises'
@@ -512,21 +512,9 @@ const settingsSchema: z.ZodType<Settings> = z
     claudeModel: model,
     claudeJudgeModel: model,
     grokModel: model,
-    localEngine: z
-      .string()
-      .max(400)
-      .refine(
-        (file) => file === '' || (/llama-server(\.exe)?$/i.test(file) && existsSync(file)),
-        'That is not the llama-server program.',
-      ),
-    localFolders: z
-      .array(
-        z
-          .string()
-          .max(400)
-          .refine((folder) => existsSync(folder), 'That folder is not there.'),
-      )
-      .max(MOST_FOLDERS),
+    // Whether they are there is checked when they change, in whyNotPaths.
+    localEngine: z.string().max(400),
+    localFolders: z.array(z.string().max(400)).max(MOST_FOLDERS),
     localModel: z.string().max(200).nullable(),
     localModelAuto: z.boolean(),
     savedCoins: z.array(savedCoin).max(MOST_SAVED),
@@ -621,18 +609,19 @@ const actions: Record<string, (body: Body) => unknown> = {
   'desk/reset': () => desk.resetPaper(),
   // The switches have their own action, so no other setting can carry them along.
   settings: async (body) => {
-    desk.updateSettings(
-      settingsSchema.parse({
-        ...DEFAULT_SETTINGS,
-        ...desk.settings,
-        ...body,
-        launchpads: desk.settings.launchpads,
-        // Chosen by its own action, which refuses a model that is not good enough.
-        localModel: desk.settings.localModel,
-        localModelAuto: desk.settings.localModelAuto,
-        savedCoins: desk.settings.savedCoins,
-      }),
-    )
+    const next = settingsSchema.parse({
+      ...DEFAULT_SETTINGS,
+      ...desk.settings,
+      ...body,
+      launchpads: desk.settings.launchpads,
+      // Chosen by its own action, which refuses a model that is not good enough.
+      localModel: desk.settings.localModel,
+      localModelAuto: desk.settings.localModelAuto,
+      savedCoins: desk.settings.savedCoins,
+    })
+    const problem = whyNotPaths(desk.settings, next)
+    if (problem) throw new Error(problem)
+    desk.updateSettings(next)
     if ('localFolders' in body) await locals.look(true)
   },
   'launchpads/access': (body) => {

@@ -85,7 +85,7 @@ const MARGIN = 0.02
  * more. It is only refused on enough answers, and never for being cheap or small.
  */
 export function judgeLocal(score: TrialScore | undefined): Pick<LocalModel, 'verdict' | 'why'> {
-  const { asked, failed, slowMs, graded, error, rivalError } = score ?? NOTHING
+  const { asked, failed, slowMs, graded, error, shared, sharedError, rivalError } = score ?? NOTHING
   if (asked < LOCAL_ASKED)
     return { verdict: 'testing', why: `${asked} of ${LOCAL_ASKED} questions asked` }
   const failedPct = Math.round((failed / asked) * 100)
@@ -96,7 +96,12 @@ export function judgeLocal(score: TrialScore | undefined): Pick<LocalModel, 'ver
   if (graded < LOCAL_GRADED || error === null)
     return { verdict: 'testing', why: `${graded} of ${LOCAL_GRADED} answers graded` }
   const isGuessing = error >= GUESSING
-  const isWorse = rivalError !== null && error > rivalError + MARGIN
+  // Only questions both answered say who is better. Others may simply have been harder.
+  const isWorse =
+    shared >= LOCAL_GRADED &&
+    sharedError !== null &&
+    rivalError !== null &&
+    sharedError > rivalError + MARGIN
   if (isGuessing && isWorse)
     return { verdict: 'refused', why: 'no better than guessing, and worse than the cloud model' }
   return {
@@ -115,13 +120,23 @@ export function bestLocal(
   scores: TrialScore[],
 ): { id: string; why: string } | null {
   const usable = models.filter(({ fitsCard, verdict }) => fitsCard && verdict !== 'refused')
-  const known = usable.flatMap(({ id }) => {
+  const scored = usable.flatMap(({ id }) => {
     const score = scores.find(({ model }) => model === id)
     return score?.error != null && score.graded >= LOCAL_ASKED ? [{ id, ...score }] : []
   })
-  const fewest = Math.min(...known.map(({ error }) => error ?? Infinity))
+  // Two models had partly different questions, so each is measured against the cloud on what both
+  // answered. Without the cloud, only the plain error is left.
+  const compared = scored.flatMap((score) =>
+    score.shared >= LOCAL_ASKED && score.sharedError !== null && score.rivalError !== null
+      ? [{ ...score, mistakes: score.sharedError - score.rivalError }]
+      : [],
+  )
+  const known = compared.length
+    ? compared
+    : scored.map((score) => ({ ...score, mistakes: score.error ?? Infinity }))
+  const fewest = Math.min(...known.map(({ mistakes }) => mistakes))
   const [best] = known
-    .filter(({ error }) => (error ?? Infinity) <= fewest + MARGIN)
+    .filter(({ mistakes }) => mistakes <= fewest + MARGIN)
     .toSorted((left, right) => (left.slowMs ?? Infinity) - (right.slowMs ?? Infinity))
   if (best)
     return {
@@ -138,7 +153,7 @@ export function bestLocal(
 }
 const NOTHING: TrialScore = {
   ...{ model: '', asked: 0, failed: 0, usualMs: null, slowMs: null, costUsd: null },
-  ...{ graded: 0, error: null, rivalError: null },
+  ...{ graded: 0, error: null, shared: 0, sharedError: null, rivalError: null },
 }
 
 /**

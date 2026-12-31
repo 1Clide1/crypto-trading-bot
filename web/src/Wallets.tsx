@@ -110,6 +110,10 @@ export function Wallets() {
           that strangers send. Somebody with several wallets counts once.
         </p>
         <p className="mt-2 max-w-prose text-soft">
+          To read the trades, the app asks a public Solana server about these addresses. The names
+          stay on this computer. Older trades are valued at today's price of SOL.
+        </p>
+        <p className="mt-2 max-w-prose text-soft">
           Whether somebody makes money is worked out here from their own trades on Solana, never
           from what a list or a channel says. Confirmed means at least 20 finished coins, half of
           them won and a profit in total. Coins that were never sold count as lost.

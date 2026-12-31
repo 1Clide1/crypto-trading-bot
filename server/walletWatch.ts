@@ -13,6 +13,7 @@ const LOOK_EVERY_MS = MINUTE
 /** A few transactions a second, one after another, is what a free server can be asked for. */
 const READ_EVERY_MS = 1_000
 const AT_ONCE = 6
+const MOST_TRIES = 5
 /** After a refusal the server is left alone for this long. */
 const REFUSED_MS = MINUTE
 const JUDGE_EVERY_MS = 5 * MINUTE
@@ -30,7 +31,13 @@ const POPULAR_MS = 6 * 60 * MINUTE
 interface WatchDeps {
   store: Pick<
     Store,
-    'wallets' | 'saveWallet' | 'walletTrades' | 'saveWalletTrade' | 'health' | 'hasReadHistory'
+    | 'reportIssue'
+    | 'wallets'
+    | 'saveWallet'
+    | 'walletTrades'
+    | 'saveWalletTrade'
+    | 'health'
+    | 'hasReadHistory'
   >
   settings: () => Pick<Settings, 'launchpads'>
   /** null: the price of SOL is not known, and then no trade has a value. */
@@ -46,6 +53,8 @@ interface Waiting {
   wallet: string
   signature: string
   at: number
+  /** How often Solana did not answer about it. */
+  tries: number
 }
 
 /**
@@ -63,6 +72,8 @@ export class WalletWatch {
   /** What each wallet really made, worked out together with who counts. */
   profits = new Map<string, WalletProfit>()
   #lookedAt = 0
+  /** When Solana last really answered about each wallet. */
+  #answeredAt = new Map<string, number>()
   #readAt = 0
   #judgedAt = 0
   #isBusy = false
@@ -145,6 +156,9 @@ export class WalletWatch {
     this.#refresh(now)
   }
   #queue(wallet: TrackedWallet, answer: unknown, now: number) {
+    // No answer is not the same as nothing signed. The next look asks again.
+    if (!Array.isArray(answer)) return
+    this.#answeredAt.set(wallet.address, now)
     const signed = readSignatures(answer)
     const oldest = signed.at(-1)
     const perDay = oldest ? (signed.length / Math.max(now - oldest.at, 1)) * DAY : 0
@@ -159,14 +173,15 @@ export class WalletWatch {
     )
     for (const [turn, { signature, at }] of fresh.entries()) {
       this.#seen.add(`${signature}:${wallet.address}`)
-      this.#waiting.push({ wallet: wallet.address, signature, at, turn })
+      this.#waiting.push({ wallet: wallet.address, signature, at, turn, tries: 0 })
     }
   }
 
   async #readNext(now: number) {
     const solUsd = this.#deps.solUsd()
     if (solUsd === null) return
-    for (const { wallet, signature, at } of this.#waiting.slice(0, AT_ONCE)) {
+    for (const entry of this.#waiting.slice(0, AT_ONCE)) {
+      const { wallet, signature, at } = entry
       const options = {
         ...{ encoding: 'jsonParsed', commitment: 'confirmed' },
         maxSupportedTransactionVersion: 1,
@@ -176,6 +191,13 @@ export class WalletWatch {
       ])
       // Taken from the list only now, so a refusal loses nothing.
       this.#waiting.shift()
+      if (answer === null) {
+        // The server does not have it yet, or had a problem with just this one.
+        const tries = entry.tries + 1
+        if (tries < MOST_TRIES) this.#waiting.push({ ...entry, tries })
+        else this.#deps.store.reportIssue('wallet trade', 'Solana never answered', { signature })
+        continue
+      }
       const trade = tradeIn(answer, wallet, solUsd)
       if (trade) this.#deps.store.saveWalletTrade({ signature, wallet, at, seenAt: now, ...trade })
     }
@@ -212,7 +234,11 @@ export class WalletWatch {
       if (wallet.status === 'dropped' && !own.length) continue
       const judged = judgeWallet(wallet, own, this.#launchpads, isOn, now)
       // Until everything it signed was read, the next start of the app has to look at it again.
-      const readTo = stillWaiting.has(wallet.address) ? wallet.readTo : this.#lookedAt - MINUTE
+      const answeredAt = this.#answeredAt.get(wallet.address)
+      const readTo =
+        answeredAt === undefined || stillWaiting.has(wallet.address)
+          ? wallet.readTo
+          : answeredAt - MINUTE
       const next = { ...wallet, ...judged, readTo: Math.max(wallet.readTo, readTo) }
       if (JSON.stringify(next) !== JSON.stringify(wallet)) store.saveWallet(next)
     }

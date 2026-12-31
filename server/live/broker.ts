@@ -106,6 +106,11 @@ export class LiveBroker {
   }
   #now = () => (this.#deps.now ?? Date.now)()
 
+  /** Whether real money is in this trade, or on its way into it. */
+  hasCopy(positionId: string): boolean {
+    const { holdings, buying } = this.#ledger
+    return [...holdings, buying].some((entry) => entry?.positionId === positionId)
+  }
   get #isOpen() {
     return this.#ledger.holdings.length > 0 || this.#ledger.buying !== null
   }
