@@ -38,6 +38,22 @@ export default defineConfig(
       '@typescript-eslint/no-confusing-void-expression': 'off',
     },
   },
+  {
+    // Every record goes through the store, so none is saved unchecked.
+    files: ['server/**/*.ts', 'web/**/*.{ts,tsx}', 'shared/**/*.ts'],
+    ignores: ['server/store.ts', 'server/db/**'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: ['pg', 'kysely', 'node:sqlite'].map((name) => ({
+            name,
+            message: 'Use server/store.ts.',
+          })),
+        },
+      ],
+    },
+  },
   { files: ['web/**/*.tsx'], extends: [hooks.configs.flat.recommended] },
   { files: ['tests/**'], rules: { '@typescript-eslint/require-await': 'off' } },
   {
