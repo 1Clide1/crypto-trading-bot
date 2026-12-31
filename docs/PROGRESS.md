@@ -5,21 +5,21 @@ What was asked for, and where it stands. The plan itself is in [LEARNING_LOOP.md
 
 ## The 13 steps
 
-| Step | What                                        | Status                                                                                          |
-| ---- | ------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| 1    | Database, records, price guard              | Done, v0.2.0                                                                                    |
-| 2    | Launchpad switches, $1M rule, the feed      | Done, v0.3.0                                                                                    |
-| 3    | Free bundler scanner for every coin         | Done, v0.6.0                                                                                    |
-| 4    | Wallet tracker                              | Built with the user's own list. Results of following them are being measured                    |
-| 5    | One pool, switching, longer trades          | Pool and switching done, v0.5.0. Candles are being collected. Swing and hold trades not started |
-| 6    | Prove the strategies: backtests, blind test | Backtests and the blind test built, v0.8.0. Waiting for enough candles                          |
-| 7    | Briefings for the agents                    | Not started                                                                                     |
-| 8    | Agents and models                           | Not started                                                                                     |
-| 9    | Projections before each trade               | A projection of the balance exists. The rest is not started                                     |
-| 10   | The live desk                               | Pool, agents around the feed and fast charts built. Rest to do                                  |
-| 11   | Analytics                                   | First charts exist. Most is not started                                                         |
-| 12   | System check, then the learning loop        | Not started                                                                                     |
-| 13   | 14-day trial, report, real money            | Not started. Only the user turns real money on                                                  |
+| Step | What                                        | Status                                                                                                                       |
+| ---- | ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| 1    | Database, records, price guard              | Done, v0.2.0                                                                                                                 |
+| 2    | Launchpad switches, $1M rule, the feed      | Done, v0.3.0                                                                                                                 |
+| 3    | Free bundler scanner for every coin         | Done, v0.6.0                                                                                                                 |
+| 4    | Wallet tracker                              | Built with the user's own list. Results of following them are being measured                                                 |
+| 5    | One pool, switching, longer trades          | Pool, switching and catching up after a pause built. Longer trades run in the lab every day, without money, until one passes |
+| 6    | Prove the strategies: backtests, blind test | Backtests and the blind test built, v0.8.0. Waiting for enough candles                                                       |
+| 7    | Briefings for the agents                    | Not started                                                                                                                  |
+| 8    | Agents and models                           | Not started                                                                                                                  |
+| 9    | Projections before each trade               | A projection of the balance exists. The rest is not started                                                                  |
+| 10   | The live desk                               | Pool, agents around the feed and fast charts built. Rest to do                                                               |
+| 11   | Analytics                                   | First charts exist. Most is not started                                                                                      |
+| 12   | System check, then the learning loop        | Not started                                                                                                                  |
+| 13   | 14-day trial, report, real money            | Not started. Only the user turns real money on                                                                               |
 
 ## Asked for along the way
 
@@ -65,6 +65,7 @@ What was asked for, and where it stands. The plan itself is in [LEARNING_LOOP.md
 | Low slippage, on paper and for real buys                                   | Built, 1% unless changed                                                                                              |
 | The cloud decides on buying and selling while it has usage left            | Built                                                                                                                 |
 | Trading ideas from two videos                                              | Built as three candidates in the lab. They need five-minute prices, which are still being collected                   |
+| Stops and targets that were passed while the app was off                   | Built: found in the candles of that time, sold at the price of then                                                   |
 | Splash screen and guided first start with a character                      | Not started. Comes last                                                                                               |
 | Hourly, daily, monthly, yearly and all-time tests: back, blind and future  | Results per period, backtests and blind test at three lengths built, v0.8.0. The future test for longer trades is not |
 | More strategies with evidence that they work                               | Not started, step 6                                                                                                   |

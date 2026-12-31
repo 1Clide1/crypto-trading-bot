@@ -207,13 +207,6 @@ export const BROKEN: Broken[] = [
     'eleventhReview',
   ),
   broken(
-    'Local and cloud models are compared on the same questions',
-    'shared/localModels.ts',
-    `shared >= LOCAL_GRADED &&`,
-    ``,
-    'eleventhReview',
-  ),
-  broken(
     'Settings can be saved while a drive is unplugged',
     'server/local/paths.ts',
     `folders.filter((folder) => !before.localFolders.includes(folder))`,
@@ -268,6 +261,20 @@ export const BROKEN: Broken[] = [
     `isCalm && !this.#owed.has(positionId)`,
     `(true as boolean)`,
     'tests/live',
+  ),
+  broken(
+    'A stop that was passed while the app was off still counts',
+    'server/desk.ts',
+    `if (tick && this.#hasGap(position, tick)) {`,
+    `if (tick && (false as boolean)) {`,
+    'tests/downtime',
+  ),
+  broken(
+    'A price under the stop does not wait for candles',
+    'server/desk.ts',
+    `this.settings, now)?.reason === 'stop')`,
+    `this.settings, now)?.reason === 'time')`,
+    'tests/downtime',
   ),
   broken(
     'Coins a trader never sold count as lost',

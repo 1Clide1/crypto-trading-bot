@@ -58,6 +58,7 @@ import { Locals, OWN_FOLDER } from './local/locals.ts'
 import { LiveMarketFeed } from './marketFeed.ts'
 import { LiveBroker } from './live/broker.ts'
 import { inPlainWords } from './engine/http.ts'
+import { rangeFor } from './engine/downtime.ts'
 import { aboutCostPct } from './engine/fills.ts'
 import { usualBuyUsd } from './engine/pool.ts'
 import { emptyBelowUsd } from '../shared/playbook.ts'
@@ -249,6 +250,14 @@ const desk: Desk = new Desk({
   judges,
   coins: { byMint: market.byMint },
   mood: () => marketWatch.mood,
+  barsSince: async ({ mint, pairAddress }, from) => {
+    const bars = await chartBars(mint, pairAddress, true, rangeFor(Date.now() - from))
+    return bars.length
+      ? bars.map(({ time, open, high, low, close }) => ({
+          ...{ t: time, o: open, h: high, l: low, c: close, v: null },
+        }))
+      : null
+  },
   onRejected: (rejection) => looks.turnedDown(rejection),
   onChange: changed,
 })

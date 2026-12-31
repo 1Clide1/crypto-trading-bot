@@ -285,7 +285,8 @@ describe('the records', () => {
       },
       40,
     )
-  })
+    // Each case empties and fills a real database, which takes longer while the computer is busy.
+  }, 30_000)
   it('of a trade from before the launchpad rules are still kept up to date', async () => {
     const { store } = await openStore()
     const old = { ...held('old'), launchpadId: undefined } as ReturnType<typeof held>

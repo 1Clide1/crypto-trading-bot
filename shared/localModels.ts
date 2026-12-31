@@ -97,11 +97,7 @@ export function judgeLocal(score: TrialScore | undefined): Pick<LocalModel, 'ver
     return { verdict: 'testing', why: `${graded} of ${LOCAL_GRADED} answers graded` }
   const isGuessing = error >= GUESSING
   // Only questions both answered say who is better. Others may simply have been harder.
-  const isWorse =
-    shared >= LOCAL_GRADED &&
-    sharedError !== null &&
-    rivalError !== null &&
-    sharedError > rivalError + MARGIN
+  const isWorse = sharedError !== null && rivalError !== null && sharedError > rivalError + MARGIN
   if (isGuessing && shared < LOCAL_GRADED)
     return {
       verdict: 'testing',

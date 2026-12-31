@@ -1,3 +1,5 @@
+import { GAP_MS, catchUp } from './engine/downtime.ts'
+import type { CandleBar } from './engine/candles.ts'
 import { isDeskTrade } from '../shared/types.ts'
 import { headsUps } from '../shared/headsUp.ts'
 import { fitPctOf, isCloseEnough, signalsFor } from './engine/strategies.ts'
@@ -90,6 +92,8 @@ const HEARTBEAT = 'So11111111111111111111111111111111111111112'
 /** One failed round counts for at most this much silence, however long ago the last one was. */
 const ROUND_MS = 10_000
 const OUTCOME_WINDOW = 60 * MIN
+/** How long an open trade waits for its candles before it goes on without them. */
+const LOOK_BACK_MS = 60_000
 const money = (amount: number) => `${amount < 0 ? '-' : '+'}$${Math.abs(amount).toFixed(2)}`
 const midnight = (now: number) => {
   const date = new Date(now)
@@ -123,6 +127,8 @@ export interface DeskDeps {
   costPct?: (mint: string, usd: number) => Promise<number | null>
   /** The state of the whole market, for the agents to know. */
   mood?: () => MarketMood | null
+  /** The candles since a moment, for prices nobody saw. null: there are none. */
+  barsSince?: (position: Position, from: number) => Promise<CandleBar[] | null>
   /** Told about every coin that is turned down. */
   onRejected?: (rejection: Rejection) => void
   now?: () => number
@@ -1261,8 +1267,10 @@ export class Desk {
       coin.mint,
     )
   }
-  #sell(position: Position, exit: ExitDecision) {
-    if (this.#now() - position.lastPriceAt >= STALE_MS && exit.reason !== 'stale-data') {
+  /** pastAt: it was sold at that moment, by the candles. Its price is old because the sale is. */
+  #sell(position: Position, exit: ExitDecision, pastAt?: number) {
+    const isStale = this.#now() - position.lastPriceAt >= STALE_MS
+    if (isStale && pastAt === undefined && exit.reason !== 'stale-data') {
       if (this.#waitingSales.has(position.id)) return
       this.#waitingSales.set(position.id, exit)
       // A real coin is sold at a real quote, so it does not wait for a price on paper.
@@ -1279,7 +1287,7 @@ export class Desk {
       position,
       exit,
       this.#costsOf('sell', position.roundTripPct),
-      this.#now(),
+      pastAt ?? this.#now(),
     )
     const trade: Trade | null = sale.trade && {
       ...sale.trade,
@@ -1360,6 +1368,55 @@ export class Desk {
     this.pool = { ...this.pool, equityUsd, peakUsd: Math.max(this.pool.peakUsd, equityUsd) }
   }
 
+  /** What is being looked up, and since when. A trade waits for it before anything else is decided. */
+  #lookingBack = new Map<string, { since: number; isDone: boolean }>()
+  /**
+   * After a time without prices, the candles come first: a coin may have passed its stop and be up
+   * again. A price that is under the stop right now does not wait for that.
+   */
+  #hasGap(position: Position, tick: PriceTick): boolean {
+    const { barsSince, engine } = this.#deps
+    if (!barsSince || tick.at - position.lastPriceAt <= GAP_MS) return false
+    if (this.#waitingSales.has(position.id)) return false
+    const now = this.#now()
+    if (engine.exit(engine.mark(position, tick), this.settings, now)?.reason === 'stop')
+      return false
+    const looking = this.#lookingBack.get(position.id)
+    return !looking || (!looking.isDone && now - looking.since < LOOK_BACK_MS)
+  }
+  async #lookBack({ id, lastPriceAt }: Position) {
+    if (this.#lookingBack.has(id)) return
+    const looking = { since: this.#now(), isDone: false }
+    this.#lookingBack.set(id, looking)
+    const position = this.positions.find((open) => open.id === id)!
+    const bars = await this.#deps.barsSince!(position, lastPriceAt).catch(() => null)
+    looking.isDone = true
+    // It may have been sold meanwhile, or the look back took too long and the desk went on.
+    const open = this.positions.find((entry) => entry.id === id)
+    if (!open || open.lastPriceAt !== lastPriceAt) return void this.#lookingBack.delete(id)
+    const found = bars && catchUp(open, this.settings, bars, this.#now())
+    if (!found?.last)
+      return this.say(
+        'desk',
+        'warn',
+        `${open.symbol} had no price for a while, and its candles could not be read. Whether it passed its stop then is not known.`,
+        open.mint,
+      )
+    for (const { exit, price, at } of found.sales) {
+      const held = this.positions.find((entry) => entry.id === id)
+      if (held) this.#sell({ ...held, lastPrice: price, lastPriceAt: at }, exit, at)
+    }
+    const { last, peakPrice } = found
+    this.positions = this.positions.map((entry) =>
+      entry.id === id
+        ? { ...entry, lastPrice: last.price, lastPriceAt: this.#now(), peakPrice }
+        : entry,
+    )
+    this.#lookingBack.delete(id)
+    this.#revalue()
+    this.#deps.onChange?.()
+  }
+
   async priceTick() {
     if (this.#pricing) return
     this.#pricing = true
@@ -1388,6 +1445,11 @@ export class Desk {
           const position = this.positions.find((position) => position.id === id)
           if (!position) continue
           const tick = at.get(position.mint)
+          if (tick && this.#hasGap(position, tick)) {
+            void this.#lookBack(position)
+            continue
+          }
+          if (tick) this.#lookingBack.delete(id)
           const marked = tick
             ? this.#deps.engine.mark(position, tick)
             : withoutPrice(position, askedForMs)
