@@ -10,9 +10,7 @@ export const RULES = {
   maxDriftPct: 5,
   /** Buying and selling again may cost at most this much of the trade. */
   maxCostPct: 3,
-  /** Trades are never smaller, and the pool is empty once that is over a quarter of it. */
   smallestTradeUsd: 5,
-  emptyPoolUsd: 20,
   /** Part of the normal size, until a strategy has passed its tests. */
   unprovenSize: 0.5,
   /** When the strategy in charge is replaced. */
@@ -27,6 +25,10 @@ export const RULES = {
   /** Below this many measured coins, a difference is mostly luck. */
   enoughCoins: 20,
 } as const
+
+/** The pool is empty when even the most it may put in one coin is under the smallest trade. */
+export const emptyBelowUsd = ({ maxCoinPct }: Pick<Settings, 'maxCoinPct'>): number =>
+  RULES.smallestTradeUsd / (maxCoinPct / 100)
 
 /** Day trading starts with the smaller coins, which move the most. Only for the order. */
 export const FOCUS_GROUPS: readonly CapGroup[] = ['1-3', '3-10']
@@ -76,7 +78,7 @@ export function playbook(settings: Settings): { title: string; rules: string[] }
       rules: [
         `There is one paper balance. It starts with ${usd(settings.poolStartUsd)}, and one strategy at a time trades it. The others are tried on the same coins without money.`,
         `The strategy is replaced when more of its last ${RULES.failureWindow} trades fail than it can afford, after at least ${RULES.switchAfterTrades} trades, or at once when the pool has fallen ${RULES.switchAfterDropPct}% since it took over. Code decides that; the agents choose the next one from the best results.`,
-        `Under ${usd(RULES.emptyPoolUsd)} the pool is empty. It then starts again with ${usd(settings.poolStartUsd)}. Every refill is counted and is never profit.`,
+        `Under ${usd(emptyBelowUsd(settings))} the pool is empty. It then starts again with ${usd(settings.poolStartUsd)}. Every refill is counted and is never profit.`,
       ],
     },
     {

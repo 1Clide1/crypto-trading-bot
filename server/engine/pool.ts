@@ -1,4 +1,4 @@
-import { RULES } from '../../shared/playbook.ts'
+import { RULES, emptyBelowUsd } from '../../shared/playbook.ts'
 import type {
   Pool,
   PoolSummary,
@@ -17,9 +17,11 @@ const dollars = (amount: number) => `$${amount.toFixed(2)}`
 export const usualBuyUsd = ({ poolStartUsd }: Pick<Settings, 'poolStartUsd'>): number =>
   poolStartUsd / 10
 
-/** Too little left for the smallest trade. */
-export const isEmpty = ({ equityUsd }: Pick<Pool, 'equityUsd'>): boolean =>
-  equityUsd < RULES.emptyPoolUsd
+/** Below this, the part of the pool that may go in one coin is under the smallest trade. */
+export const isEmpty = (
+  { equityUsd }: Pick<Pool, 'equityUsd'>,
+  settings: Pick<Settings, 'maxCoinPct'>,
+): boolean => equityUsd < emptyBelowUsd(settings)
 
 /**
  * The share of losing trades at which a strategy stops making money: its usual win against its

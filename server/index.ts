@@ -32,7 +32,7 @@ import { LiveMarketFeed } from './marketFeed.ts'
 import { LiveBroker } from './live/broker.ts'
 import { aboutCostPct } from './engine/fills.ts'
 import { usualBuyUsd } from './engine/pool.ts'
-import { RULES } from '../shared/playbook.ts'
+import { emptyBelowUsd } from '../shared/playbook.ts'
 import { roundTripCostPct } from './live/jupiter.ts'
 import { savedKey } from './live/savedKey.ts'
 import { openWallet } from './live/wallet.ts'
@@ -305,7 +305,7 @@ const settingsSchema: z.ZodType<Settings> = z
     providers: z
       .object({ claude: z.boolean(), grok: z.boolean() })
       .refine(({ claude, grok }) => claude || grok, 'Keep at least one model switched on.'),
-    poolStartUsd: num(2 * RULES.emptyPoolUsd, 1_000_000),
+    poolStartUsd: num(40, 1_000_000),
     riskPerTradePct: num(0.1, 3),
     maxCoinPct: num(10, 25),
     maxOpenCoins: z.number().int().min(1).max(5),
@@ -332,6 +332,10 @@ const settingsSchema: z.ZodType<Settings> = z
   .refine(
     (settings) => settings.usageWarnPct < settings.usageStopPct,
     'The warning level must be below the stop level.',
+  )
+  .refine(
+    (settings) => settings.poolStartUsd >= 2 * emptyBelowUsd(settings),
+    'A pool that small would be empty too soon. Start with more, or allow more in one coin.',
   )
   .refine(
     (settings) => settings.minMcapUsd < settings.maxMcapUsd,

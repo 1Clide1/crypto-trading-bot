@@ -1,4 +1,4 @@
-import { RULES } from '../../shared/playbook.ts'
+import { RULES, emptyBelowUsd } from '../../shared/playbook.ts'
 import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { clipRoundTripCostPct } from '../../server/engine/fills.ts'
@@ -162,7 +162,7 @@ describe('money', () => {
         })
         expect(sizeUsd > 0).toBe(ok)
         if (ok) expect(sizeUsd).toBeGreaterThanOrEqual(RULES.smallestTradeUsd)
-        if (ok) expect(equityUsd).toBeGreaterThanOrEqual(RULES.emptyPoolUsd)
+        if (ok) expect(equityUsd).toBeGreaterThanOrEqual(emptyBelowUsd(settings))
         expect(sizeUsd).toBeLessThanOrEqual(cashUsd)
         expect(sizeUsd).toBeLessThanOrEqual(equityUsd * (settings.maxCoinPct / 100))
       },

@@ -29,7 +29,8 @@ export function risk(input: {
 
   if (pool.strategy !== strategy)
     return veto('not-active', `${pool.strategy} is trading the pool, not ${strategy}`)
-  if (isEmpty(pool)) return veto('pool-empty', `only $${pool.equityUsd.toFixed(2)} is left`)
+  if (isEmpty(pool, settings))
+    return veto('pool-empty', `only $${pool.equityUsd.toFixed(2)} is left`)
 
   if (confidence < settings.minConfidence) {
     return veto('confidence', `confidence ${confidence.toFixed(2)} < ${settings.minConfidence}`)

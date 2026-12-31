@@ -167,8 +167,12 @@ describe('why a strategy is next', () => {
 })
 
 describe('what became of each pool', () => {
-  it('is empty under $20', () => {
-    expect([isEmpty({ equityUsd: 20 }), isEmpty({ equityUsd: 19.99 })]).toEqual([false, true])
+  it.each([
+    [25, 20],
+    [10, 50],
+  ])('with %s%% in one coin, it is empty under $%s', (maxCoinPct, usd) => {
+    const at = (equityUsd: number) => isEmpty({ equityUsd }, { maxCoinPct })
+    expect([at(usd), at(usd - 0.01)]).toEqual([false, true])
   })
   it('shows who lost the money, and gives every trade to one pool', () => {
     const trades = [
