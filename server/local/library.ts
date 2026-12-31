@@ -15,8 +15,6 @@ export interface LocalFile {
 const PART = /-(\d{5})-of-(\d{5})\.gguf$/i
 /** Helpers of another model, which cannot answer anything themselves. */
 const HELPER = /^(mmproj|mtp|dflash|dspark|imatrix)/i
-/** Models for pictures and videos, and what they need. */
-const NOT_FOR_TEXT = 'media'
 const DEPTH = 4
 
 async function filesIn(folder: string, depth = DEPTH): Promise<string[]> {
@@ -24,8 +22,7 @@ async function filesIn(folder: string, depth = DEPTH): Promise<string[]> {
   const found = await Promise.all(
     entries.map(async (entry) => {
       const full = path.join(folder, entry.name)
-      if (entry.isDirectory())
-        return depth > 0 && entry.name !== NOT_FOR_TEXT ? await filesIn(full, depth - 1) : []
+      if (entry.isDirectory()) return depth > 0 ? await filesIn(full, depth - 1) : []
       return /\.gguf$/i.test(entry.name) ? [full] : []
     }),
   )
@@ -36,18 +33,41 @@ const HEAD_BYTES = 1024 ** 2
 const GUESSING = '.nextn_predict_layers'
 /** A whole number of four bytes, as model files write it. */
 const WHOLE_NUMBER = 4
+/** How a model splits text. Models for pictures and videos have none. */
+const SPLITS_TEXT = 'tokenizer.ggml.model'
+/** They read text, but cannot answer. */
+const ONLY_READS = /^(t5|bert)/i
+interface Described {
+  canChat: boolean
+  isGuessingAhead: boolean
+}
 /** Read from the start of the file, where a model describes itself. */
-async function guessesAhead(file: string): Promise<boolean> {
+async function describe(file: string): Promise<Described> {
   const handle = await open(file)
   try {
     const { buffer, bytesRead } = await handle.read(Buffer.alloc(HEAD_BYTES), 0, HEAD_BYTES, 0)
-    const at = buffer.subarray(0, bytesRead).indexOf(GUESSING)
-    const value = at + GUESSING.length
-    if (at < 0 || value + 8 > bytesRead) return false
-    return buffer.readUInt32LE(value) === WHOLE_NUMBER && buffer.readUInt32LE(value + 4) > 0
+    const head = buffer.subarray(0, bytesRead)
+    return { canChat: canChat(head), isGuessingAhead: guessesAhead(head) }
   } finally {
     await handle.close()
   }
+}
+function canChat(head: Buffer): boolean {
+  const at = head.indexOf(SPLITS_TEXT)
+  // After the name come four bytes for the kind of value and eight for its length.
+  const value = at + SPLITS_TEXT.length + 12
+  return at >= 0 && !ONLY_READS.test(head.toString('latin1', value, value + 8))
+}
+function guessesAhead(head: Buffer): boolean {
+  const at = head.indexOf(GUESSING)
+  const value = at + GUESSING.length
+  if (at < 0 || value + 8 > head.length) return false
+  return head.readUInt32LE(value) === WHOLE_NUMBER && head.readUInt32LE(value + 4) > 0
+}
+/** Some programs call every file "model", and then only its folder has a name. */
+function nameOf(file: string): string {
+  const name = path.basename(file, '.gguf')
+  return /^model$/i.test(name) ? path.basename(path.dirname(file)) : name
 }
 
 /** Every model for text in these folders, smallest first. This only reads. */
@@ -67,13 +87,16 @@ export async function findLocalModels(folders: string[]): Promise<LocalFile[]> {
       if (parts.length < Number(PART.exec(file)?.[2] ?? 1)) return null
       const sizes = await Promise.all(parts.map((part) => stat(part).then(({ size }) => size)))
       const bytes = sizes.reduce((total, size) => total + size, 0)
-      const isGuessingAhead = await guessesAhead(file)
+      const { canChat, isGuessingAhead } = await describe(file)
+      if (!canChat) return null
       return {
-        ...{ id: path.basename(start, '.gguf'), path: file, files: parts.toSorted() },
+        ...{ id: nameOf(start), path: file, files: parts.toSorted() },
         ...{ bytes, isGuessingAhead },
       }
     }),
   )
   const known = new Map(models.flatMap((model) => (model ? [[model.id, model] as const] : [])))
-  return [...known.values()].toSorted((left, right) => left.bytes - right.bytes)
+  return [...known.values()].toSorted(
+    (left, right) => left.bytes - right.bytes || left.id.localeCompare(right.id),
+  )
 }

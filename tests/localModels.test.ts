@@ -40,23 +40,37 @@ describe('finding models', () => {
   it('takes whole models for text, and leaves out parts, helpers and pictures', async () => {
     const own = join(folder, 'library')
     mkdirSync(join(own, 'media'), { recursive: true })
+    const says = (splits: string) =>
+      Buffer.concat([
+        Buffer.from('GGUF tokenizer.ggml.model'),
+        Buffer.from([8, 0, 0, 0, splits.length, 0, 0, 0, 0, 0, 0, 0]),
+        Buffer.from(splits),
+      ])
+    const chat = says('gpt2')
     const guess = Buffer.concat([
-      Buffer.from('GGUF qwen35.nextn_predict_layers'),
+      ...[chat, Buffer.from('qwen35.nextn_predict_layers')],
       Buffer.from([4, 0, 0, 0, 1, 0, 0, 0]),
     ])
     writeFileSync(join(own, 'Quick-Q4_K_M.gguf'), guess)
-    writeFileSync(join(own, 'Plain-Q4_K_M.gguf'), 'GGUF')
-    writeFileSync(join(own, 'Whole-00001-of-00002.gguf'), 'x'.repeat(100))
+    writeFileSync(join(own, 'Plain-Q4_K_M.gguf'), chat)
+    writeFileSync(join(own, 'Whole-00001-of-00002.gguf'), chat)
+    // Another program calls every file the same, and this one only reads.
+    mkdirSync(join(own, 'Jan-4b'))
+    writeFileSync(join(own, 'Jan-4b', 'model.gguf'), chat)
+    writeFileSync(join(own, 'Reader.gguf'), says('t5'))
     writeFileSync(join(own, 'Whole-00002-of-00002.gguf'), 'x'.repeat(100))
     writeFileSync(join(own, 'Half-00001-of-00002.gguf'), 'x')
     writeFileSync(join(own, 'mmproj-F16.gguf'), 'x')
-    writeFileSync(join(own, 'media', 'picture.gguf'), 'x')
+    writeFileSync(join(own, 'media', 'picture.gguf'), 'GGUF flux')
+    writeFileSync(join(own, 'media', 'Writer.gguf'), chat)
     writeFileSync(join(own, 'Unfinished.gguf.part'), 'x')
     const found = await findLocalModels([own, join(folder, 'missing')])
     expect(found.map(({ id, bytes, isGuessingAhead }) => [id, bytes, isGuessingAhead])).toEqual([
-      ['Plain-Q4_K_M', 4, false],
+      ['Jan-4b', chat.length, false],
+      ['Plain-Q4_K_M', chat.length, false],
+      ['Writer', chat.length, false],
       ['Quick-Q4_K_M', guess.length, true],
-      ['Whole', 200, false],
+      ['Whole', chat.length + 100, false],
     ])
   })
   it('gives small models several agents, and one that only just fits a single one', () => {

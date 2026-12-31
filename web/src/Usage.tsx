@@ -21,6 +21,7 @@ function status(
     return { text: `Runs out in about ${span(usage.projectedStopAt - now)}`, tone: 'text-down' }
   if (usage.level === 'warn') return { text: 'Nearly used up, better stop', tone: 'text-down' }
   if (usage.level === 'unknown') return { text: 'Known after the first answer', tone: 'text-soft' }
+  if ((usage.usedPct ?? 0) >= 75) return { text: 'Getting used up', tone: 'text-soft' }
   return { text: 'Plenty left', tone: 'text-up' }
 }
 
