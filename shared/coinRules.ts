@@ -1,11 +1,20 @@
 import type { Candidate, LaunchpadAccess, Settings } from './types.ts'
 
-/** No coin below this may be shown, judged, followed or bought. No setting can lower it. */
+/** No coin below this may be judged, followed or bought. No setting can lower it. */
 export const MIN_MCAP_USD = 1_000_000
 /** A coin joins the feed a little above the minimum, so it does not flicker around it. */
 export const JOIN_MCAP_USD = 1.05 * MIN_MCAP_USD
 
-type Coin = Pick<Candidate, 'launchpadId' | 'mcapUsd'>
+/** Smaller coins may be shown below the others, down to this. */
+export const SMALLEST_SHOWN_USD = 100_000
+/** With less than this, hardly anyone could sell. */
+export const SMALL_LIQUIDITY_USD = 15_000
+/** Worth $1M within this time after it was made is treated as a scam: "an hour or so". */
+export const EARLY_MS = 90 * 60_000
+/** The free price history goes back this far. */
+export const OLDEST_CHECK_MS = 180 * 24 * 60 * 60_000
+
+type Coin = Pick<Candidate, 'launchpadId' | 'mcapUsd' | 'earlyRise'>
 /** The same coin at a newer price. Its market cap moves along, so the minimum still counts. */
 export const atPrice = (coin: Candidate, priceUsd: number): Candidate => ({
   ...coin,
@@ -24,20 +33,32 @@ export const accessOf = (
     ? (rules.launchpads[launchpadId] ?? 'off')
     : 'off'
 
-/**
- * The one rule about which coins the app may touch. Why a coin may not be shown, judged or
- * followed, or null when it may. Coins on "test" may be, but never with the pool or real money.
- */
-export function whyHidden(coin: Coin, rules: Rules): string | null {
-  if (!(coin.mcapUsd >= MIN_MCAP_USD)) return 'worth less than $1,000,000'
+/** Why a coin may not even be shown, or null when it may. */
+export function whyNotShown(coin: Coin, rules: Rules): string | null {
+  if (!(coin.mcapUsd >= SMALLEST_SHOWN_USD)) return 'worth less than $100,000'
+  if (coin.earlyRise === 'jumped') return 'it was worth $1,000,000 about an hour after it was made'
   if (coin.launchpadId === null) return 'its launchpad is not confirmed yet'
   return accessOf(coin, rules) === 'off' ? 'its launchpad is switched off' : null
 }
 
+/**
+ * The one rule about which coins the app may use. Why a coin may not be judged or followed, or null
+ * when it may. Coins on "test" may be, but never with the pool or real money.
+ */
+export const whyHidden = (coin: Coin, rules: Rules): string | null =>
+  coin.mcapUsd >= MIN_MCAP_USD ? whyNotShown(coin, rules) : 'worth less than $1,000,000'
+
+export const isEarlyRiseKnown = ({ earlyRise }: Pick<Coin, 'earlyRise'>): boolean =>
+  earlyRise === 'fine' || earlyRise === 'old'
+
 /** Why a coin may not be bought, or null when it may. */
 export const whyNotBuyable = (coin: Coin, rules: Rules): string | null =>
   whyHidden(coin, rules) ??
-  (accessOf(coin, rules) === 'full' ? null : 'its launchpad is only being tested')
+  (accessOf(coin, rules) !== 'full'
+    ? 'its launchpad is only being tested'
+    : isEarlyRiseKnown(coin)
+      ? null
+      : 'how fast it rose at first is not checked yet')
 
 export const CAP_GROUPS = [
   { id: '1-3', label: '$1M to $3M', from: 1e6, to: 3e6 },

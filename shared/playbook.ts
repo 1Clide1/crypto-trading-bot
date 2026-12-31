@@ -69,6 +69,8 @@ export function playbook(settings: Settings): { title: string; rules: string[] }
         'Work the one feed from the top. Ready coins first: a strategy already wants to buy those.',
         `The feed puts first whatever is working: the strategy and the launchpad with the best measured results, and the traits that matter now. It is reviewed every ${RULES.minutesPerFeedPlan} minutes, so each choice gets a fair try.`,
         'Coins worth $1M to $10M come first, because smaller coins move more in a day.',
+        'A coin that was already worth $1M about an hour after it was made is a scam. It is never shown or bought. Until that is checked, a coin is not bought either.',
+        'Coins under $1M are listed below the others, only to look at.',
         `Ignore a difference measured on fewer than ${RULES.enoughCoins} coins. That is luck.`,
       ],
     },

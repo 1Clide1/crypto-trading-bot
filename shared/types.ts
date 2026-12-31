@@ -45,6 +45,8 @@ export interface Candidate {
   launchpadId: string | null
   /** What the coin itself takes from every transfer. null: not read yet. */
   transferFeePct?: number | null
+  /** Missing: not checked yet. */
+  earlyRise?: EarlyRise
   mintAuthorityDisabled: boolean | null
   freezeAuthorityDisabled: boolean | null
   lpLockedPct: number | null
@@ -253,6 +255,20 @@ export interface Tuning extends FeedPlan {
 
 export type LaunchpadAccess = 'off' | 'test' | 'full'
 /** Where a coin was created, as confirmed on Solana. launchpadId null: it could not be confirmed. */
+/**
+ * jumped: worth $1M about an hour after it was made, which the user counts as a scam. old: made so
+ * long ago that its first hours cannot be read any more.
+ */
+export type EarlyRise = 'unchecked' | 'fine' | 'jumped' | 'old'
+export interface EarlyRiseRecord {
+  mint: string
+  symbol: string
+  bornAt: number
+  verdict: 'fine' | 'jumped'
+  /** The most it was worth at the end of any five minutes in that time. */
+  peakUsd: number
+  checkedAt: number
+}
 export interface CoinOrigin {
   mint: string
   symbol: string
@@ -489,13 +505,17 @@ export interface FeedCoin {
   launchpadId: string | null
   /** On a launchpad that is only being tested: never bought with the pool or real money. */
   isTest: boolean
+  earlyRise: EarlyRise
   /** 0 to 100. The feed is sorted by it. */
   priority: number
   status: FeedStatus
   why: string
 }
-/** ready: a strategy wants to buy it now. done: not available again, or not for a while. */
-export type FeedStatus = 'ready' | 'waiting' | 'done'
+/**
+ * ready: a strategy wants to buy it now. done: not available again, or not for a while. small: under
+ * $1M, so it is only shown.
+ */
+export type FeedStatus = 'ready' | 'waiting' | 'done' | 'small'
 export interface RankedCoin {
   coin: Candidate
   status: FeedStatus
