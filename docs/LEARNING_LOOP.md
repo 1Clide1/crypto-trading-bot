@@ -39,6 +39,12 @@ The user's message of 30 December 2026, as sent. What they changed afterwards co
   - Show the win rate, how many trades it rests on and how sure it is. "Not there yet" is an honest answer, however long it lasts.
 - **Testing hours: 8 hours a day.** The app runs with the agents for up to 8 hours a day, so it fits the weekly usage of one model. Uptime is measured against those hours, not the whole day. Coin prices may be recorded outside them, because that uses no model. Day trades are closed before the hours end; swing and hold trades stay open and catch up from candles.
 - **An algorithmic feed that a small model can read.** Code ranks the feed; no model is needed for that. Each row holds all the facts needed to choose (launchpad, market cap and its change, price changes, buying and selling, liquidity, holders, linked wallets, listings, tracked wallets, real cost, and how similar coins did). One question over the top rows picks the best coin or none, instead of one question per coin. Compare a small model with Sonnet on saved cases, use the cheapest one that chooses well, and show the usage per decision.
+- **The agents wrap around the feed.** The characters on screen follow the providers that are on.
+  - Every provider has an on/off switch. Off: its characters disappear, and the others spread evenly around the feed. On again: they come back.
+  - On but out of usage or not available: its characters stay, dimmed, with the reason and the time it is back. Dimmed means "enabled, but cannot be used now".
+  - It works with one, two or more providers and on every screen size. The feed keeps its place, and characters move to their new places smoothly, respecting the reduced-motion setting.
+  - The screen still shows when an agent chooses a coin, and that coin's chart.
+  - The chart is as fast as possible: it opens at once with what is known, new prices update only the last candle instead of redrawing everything, and candles of coins high in the feed are loaded ahead of time, within the limits of the free sources. Measure the time from choosing a coin to seeing its chart, before and after.
 - **The worst stay out.** Strategies with the worst profitability rating are not in the active rotation. They keep running in the background and can return with better results.
 - A separate code reviewer thread writes property tests and reports problems.
 
