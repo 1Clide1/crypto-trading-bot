@@ -151,7 +151,10 @@ export async function takeBlindTurn(
   })
 }
 
-/** What is known afterwards: passed or not. Why is only for the user, never for the agents. */
+/**
+ * What is known afterwards: passed or not. How much it made is only in the backtests, which the
+ * agents may not read: with that number they could work out what the hidden prices did.
+ */
 export async function finishBlindTurn(
   database: Database,
   version: LabVersion,
@@ -162,12 +165,6 @@ export async function finishBlindTurn(
   const isAsExpected = result.averagePct !== null && result.averagePct >= lowPct
   const hasPassed = result.hasPassed && isAsExpected
   await saveResult(database, version, 'blind', { ...result, hasPassed }, now)
-  if (result.averagePct !== null)
-    await database
-      .updateTable('projections')
-      .set({ actual: result.averagePct, resolved_at: new Date(now) })
-      .where('id', '=', `blind:${version.versionId}`)
-      .execute()
   return hasPassed
 }
 
@@ -184,8 +181,10 @@ export async function moveOnWhenUsedUp(database: Database, now: number): Promise
       .orderBy('from_at')
       .forUpdate()
       .executeTakeFirst()
-    if (!block || block.versions_tested < MOST_VERSIONS || now <= block.to_at.getTime())
-      return false
+    if (!block || block.versions_tested < MOST_VERSIONS) return false
+    // Too short a time holds too few trades, and would waste the only try of every version.
+    const [from, to] = [block.from_at.getTime(), block.to_at.getTime()]
+    if (now - to < to - from) return false
     await trx
       .updateTable('blind.blocks')
       .set({ opened_at: new Date(now) })

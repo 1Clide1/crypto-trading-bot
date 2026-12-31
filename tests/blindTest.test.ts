@@ -65,7 +65,7 @@ it('fails when it does worse than was written down, also when it made money', as
   if ('refused' in turn) throw new Error(turn.refused)
   expect(await finishBlindTurn(database, own, turn, result({ averagePct: 0.9 }), NOW)).toBe(false)
   expect(await postgres.count(`backtests where stage = 'blind' and not has_passed`)).toBe(1)
-  expect(await postgres.count('projections where actual = 0.9')).toBe(1)
+  expect(await postgres.count('backtests where average_pct = 0.9')).toBe(1)
   const other = await setup([true, true], 'two')
   const second = await other.take()
   if ('refused' in second) throw new Error(second.refused)
@@ -80,7 +80,7 @@ it('hides newer prices once enough versions saw the old ones', async () => {
     insert into blind.candles (series_id, at, open, high, low, close)
       select id, moment, 1, 1, 1, 1 from candle_series,
         (values ('2026-12-05'::timestamptz), ('2027-01-05')) as moments (moment)`)
-  const later = NOW + 10 * DAY
+  const later = NOW + 30 * DAY
   const names = Array.from({ length: MOST_VERSIONS }, (_, index) => `v${index}`)
   for (const name of names) {
     const { database, take } = await setup([true, true], name)
@@ -91,6 +91,8 @@ it('hides newer prices once enough versions saw the old ones', async () => {
   await expect(take()).resolves.toEqual({
     refused: `${MOST_VERSIONS} versions have used these hidden prices.`,
   })
+  // Not before the new prices cover as much time as the old ones.
+  expect(await moveOnWhenUsedUp(database, later - DAY)).toBe(false)
   expect(await moveOnWhenUsedUp(database, later)).toBe(true)
   expect(await postgres.count(`candles where at = '2026-12-05'`)).toBe(1)
   expect(await postgres.count(`blind.candles where at = '2027-01-05'`)).toBe(1)

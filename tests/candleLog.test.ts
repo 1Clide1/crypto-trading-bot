@@ -120,18 +120,6 @@ describe('reading candles', () => {
     expect(asked).toEqual(['1d', '1d', '1h', '5m'])
     await store.close()
   })
-  it('does not ask for a pool the feed knows already', async () => {
-    const { store, page } = await setup(1)
-    const askPool = vi.fn(async () => pool)
-    const log = new CandleLog({
-      ...{ store, page, pool: askPool, knownPool: () => 'FromFeed', now: () => NOW },
-      benchmark: () => Promise.reject(new Error('off')),
-    })
-    await turns(log, 3)
-    expect(askPool).not.toHaveBeenCalled()
-    expect(page.mock.calls[0]![0]).toMatchObject({ pool: 'FromFeed', mint: 'Coin' })
-    await store.close()
-  })
   it('stops when the app does', async () => {
     const { store, page, start } = await setup(1)
     const log = start()

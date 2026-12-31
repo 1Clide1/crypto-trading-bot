@@ -30,7 +30,7 @@ afterAll(() => postgres.stop())
 
 const RESULT: Judgement = {
   ...{ trades: 60, coins: 20, averagePct: 4.25, wonPct: 55, surelyAbovePct: 1, chancePct: 0 },
-  ...{ insteadPct: {}, hasPassed: true, why: '', months: [] },
+  ...{ insteadPct: {}, hasPassed: true, isKnown: true, why: '', months: [] },
 }
 const EXPECTED = { lowPct: 1, middlePct: 4, highPct: 7, trades: 60 }
 const takeTurn = async (id: string) => {
@@ -46,20 +46,17 @@ const takeTurn = async (id: string) => {
 }
 
 describe('the blind test', () => {
-  it.fails('does not tell the agents how much a version made', async () => {
+  it('does not tell the agents how much a version made', async () => {
     const { database, version, turn } = await takeTurn('one')
     await finishBlindTurn(database, version, turn, RESULT, NOW)
     // The agents may read this table. They may not read the backtests.
     expect(await postgres.count('projections where actual = 4.25')).toBe(0)
   })
-  it.fails(
-    'does not move on to an hour of hidden prices, where every try would be wasted',
-    async () => {
-      for (const index of Array(MOST_VERSIONS).keys()) await takeTurn(`v${index}`)
-      const { database } = postgres.connect()
-      expect(await moveOnWhenUsedUp(database, NOW + HOUR)).toBe(false)
-    },
-  )
+  it('does not move on to an hour of hidden prices, where every try would be wasted', async () => {
+    for (const index of Array(MOST_VERSIONS).keys()) await takeTurn(`v${index}`)
+    const { database } = postgres.connect()
+    expect(await moveOnWhenUsedUp(database, NOW + HOUR)).toBe(false)
+  })
 })
 
 describe('the version of a strategy', () => {
@@ -69,11 +66,11 @@ describe('the version of a strategy', () => {
     exit: EXIT,
     wants: (bars, index) => bars[index]!.c > price,
   })
-  it.fails('changes with a number the rule uses', () => {
+  it('changes with a number the rule uses', () => {
     expect(versionOf('above', above(1))).toBe(versionOf('above', above(1)))
     expect(versionOf('above', above(1))).not.toBe(versionOf('above', above(2)))
   })
-  it.fails('does not change with a remark, which would give a second look', () => {
+  it('does not change with a remark, which would give a second look', () => {
     const plain: LabStrategy = { ...above(1), wants: (bars, index) => bars[index]!.c > 1 }
     const remarked: LabStrategy = {
       ...above(1),
@@ -84,7 +81,7 @@ describe('the version of a strategy', () => {
 })
 
 describe('candle history', () => {
-  it.fails('comes from the pool with the money, not from the first one that was made', async () => {
+  it('comes from the pool with the money, not from the first one that was made', async () => {
     const { database } = postgres.connect()
     const store = new Store(':memory:', { database })
     await store.open()
@@ -99,7 +96,6 @@ describe('candle history', () => {
       store,
       now: () => clock.now,
       benchmark: () => Promise.reject(new Error('off')),
-      knownPool: () => 'FirstPool',
       pool: async (mint) => ({ ...none, pool: 'DeepPool', mint, baseMint: mint }),
       page: async ({ pool }, size, before) => {
         if (pool === 'FirstPool') return []

@@ -14,7 +14,7 @@ import {
 import type { LabVersion, Stage } from './db/labResults.ts'
 import { APP_DATABASE } from './db/setup.ts'
 import type { CandleBar } from './engine/candles.ts'
-import { judge, stagesOf } from './engine/lab.ts'
+import { judge, randomFrom, replay, stagesOf } from './engine/lab.ts'
 import type { Entry, Judgement, LabStrategy, Series } from './engine/lab.ts'
 import { STRATEGIES, signalsFor } from './engine/strategies.ts'
 
@@ -151,14 +151,6 @@ const whileAllowed = (
   }
 }
 
-/** Changes with every change to the rules or the exits, so no result is ever taken over. */
-export function versionOf(strategyId: string, { wants, leaves, exit }: LabStrategy): string {
-  // The rules use these, so a change in one of them is a change of the strategy.
-  const shared = [signalsFor, windowOf, changePct, averageClose, startOf].map(String)
-  const rules = JSON.stringify([String(wants), String(leaves), exit, shared])
-  return `${strategyId}@${createHash('sha256').update(rules).digest('hex').slice(0, 12)}`
-}
-
 interface Group {
   title: string
   style: LabVersion['style']
@@ -170,6 +162,62 @@ interface Group {
   /** Trades it needs in both backtests, in the blind test and in the future test. */
   needed: [number, number, number, number]
 }
+/** The parts of a group that decide what is bought and when. */
+type Terms = Pick<Group, 'minutes' | 'lowestUsd' | 'days' | 'isOnce'>
+const ANY_TERMS: Terms = { minutes: 5, lowestUsd: 0, days: 0, isOnce: false }
+const SAMPLE = { coins: 8, candles: 3_000, seed: 20_261_231 }
+
+/** The same made-up coins every time: quiet and wild, rising and collapsing, with holes in between. */
+function sampleCoins(minutes: number): Series[] {
+  const random = randomFrom(SAMPLE.seed)
+  return Array.from({ length: SAMPLE.coins }, (_, coin) => {
+    const wildness = 0.01 + 0.012 * coin
+    const state = { price: 1, drift: 0 }
+    const bars = Array.from({ length: SAMPLE.candles }, (_candle, index) => {
+      if (random() < 0.03) state.drift = (random() - 0.5) * wildness
+      // Pulled back towards where it began, so that every limit is crossed many times.
+      const pull = -Math.log(state.price) * 0.002
+      const [open, move] = [state.price, (random() - 0.5) * 2 * wildness + state.drift + pull]
+      state.price = open * Math.exp(move)
+      const [top, bottom] = [Math.max(open, state.price), Math.min(open, state.price)]
+      return {
+        ...{ t: index * minutes * MINUTE, o: open, h: top * (1 + random() * wildness) },
+        ...{ l: bottom * (1 - random() * wildness), c: state.price, v: random() * 10_000 },
+      }
+    })
+    return { mint: `Sample${coin}`, bars: bars.filter(() => random() > 0.02) }
+  })
+}
+
+/**
+ * Named after what a strategy does on made-up coins, not after how it is written. Any change in a
+ * rule, a limit or the exits changes a trade there, so no result is ever taken over. A remark or
+ * another way of writing the same changes nothing, so it does not give a second look either.
+ */
+export function versionOf(
+  strategyId: string,
+  strategy: LabStrategy,
+  { minutes, lowestUsd, days, isOnce }: Terms = ANY_TERMS,
+): string {
+  const coins = sampleCoins(minutes)
+  // Worth about the least that is allowed, so that limit is crossed as well.
+  const supply = lowestUsd || 1
+  const may = whileAllowed(new Map(coins.map(({ bars }) => [bars[0]!, supply])), lowestUsd, days)
+  const does = createHash('sha256')
+  for (const { bars } of coins)
+    for (const index of bars.keys()) {
+      const wants = strategy.wants(bars, index) && may(bars, index)
+      does.update(`${Number(wants)}${Number(strategy.leaves?.(bars, index) ?? false)}`)
+    }
+  for (const once of [isOnce, false]) {
+    const trades = replay({ ...strategy, may }, coins, { costPct: COST_PCT, isOnce: once })
+    for (const { mint, openedAt, closedAt, resultPct } of trades)
+      does.update(`${mint} ${openedAt} ${closedAt} ${resultPct.toFixed(6)};`)
+  }
+  does.update(JSON.stringify([minutes, lowestUsd, days, isOnce, strategy.exit]))
+  return `${strategyId}@${does.digest('hex').slice(0, 12)}`
+}
+
 const ESTABLISHED = { lowestUsd: ESTABLISHED_MCAP_USD, days: ESTABLISHED_DAYS, isOnce: false }
 const GROUPS: Group[] = [
   {
@@ -234,7 +282,7 @@ async function blindTest(
     strategyId,
     name,
     style: group.style,
-    versionId: versionOf(strategyId, strategy),
+    versionId: versionOf(strategyId, strategy, group),
   }
   const middlePct = second.averagePct ?? 0
   const lowPct = Math.min(middlePct, second.surelyAbovePct ?? middlePct)
@@ -244,7 +292,8 @@ async function blindTest(
   const { coins, others, may } = await marketOf(database, group, true)
   const options = { costPct: COST_PCT, isOnce: group.isOnce, period: turn }
   const found = judge({ ...strategy, may }, coins, options, group.needed[2], others)
-  return (await finishBlindTurn(database, version, turn, found, Date.now())) ? 'passed' : 'failed'
+  const hasPassed = await finishBlindTurn(database, version, turn, found, Date.now())
+  return hasPassed ? 'passed' : found.isKnown ? 'failed' : 'not known yet: too few trades'
 }
 /**
  * On prices from after its rules were fixed, and on coins the app had met by then. Nobody could have
@@ -283,7 +332,7 @@ if (import.meta.main) {
       const strategyId = idOf(strategy.name)
       const version = {
         ...{ strategyId, name: strategy.name, style: group.style },
-        versionId: versionOf(strategyId, strategy),
+        versionId: versionOf(strategyId, strategy, group),
       }
       const run = async (stage: Stage, period: typeof first, costPct: number, needed: number) => {
         const options = { costPct, isOnce: group.isOnce, period }

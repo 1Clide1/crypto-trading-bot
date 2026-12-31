@@ -935,6 +935,13 @@ export const BROKEN: Broken[] = [
     `from placed group by unit, start, source having source = 'pool'`,
     'tests/periods',
   ),
+  broken(
+    'New hidden prices cover as much time as the old ones',
+    'server/db/labResults.ts',
+    `if (now - to < to - from) return false`,
+    `if (now <= to) return false`,
+    'ninthReview',
+  ),
 ]
 
 /** Breaks the rule numbered BREAK while the file is loaded. Nothing on disk changes. */

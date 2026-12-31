@@ -203,11 +203,7 @@ const marketFeed: LiveMarketFeed = new LiveMarketFeed({
   isNeeded: () => clients.size > 0 || desk.running,
   onChange: changed,
 })
-const candleLog = new CandleLog({
-  store,
-  // The feed knows the pool of most coins, which saves a question.
-  knownPool: (mint) => marketFeed.candidateOf(mint)?.pairAddress ?? null,
-})
+const candleLog = new CandleLog({ store })
 const looks = new CoinLooks({ store, settings: () => desk.settings })
 const trials = new ModelTrials({
   store,
