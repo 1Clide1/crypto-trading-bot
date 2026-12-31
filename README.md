@@ -170,12 +170,16 @@ the code enforces the numbers, so the page, the agents and the code cannot drift
   room, because they have to go through.
 - **Learn from every coin.** Each coin a strategy wants is followed with its real stop, targets and costs, bought
   or not. Those results set the odds the agents start from and what the feed looks for.
+- **Expect a result first.** Before each buy the app writes down what similar coins really made: how many reached the
+  first target, and the usual range after costs. When they clearly did worse than usual, the coin is left alone. With
+  fewer than 20 similar coins this is "not known" and does not count. Analytics shows later whether it was right.
 - **Sell** by rule: the stop sells everything, profits are taken in slices, and every trade has a time limit.
 
 ## Take over at any time
 
 Press **Take over** and the agents stop, so you can use the trading screen yourself. Open paper trades
-keep their stops. Press **Hand back to agents** and they start a fresh loop.
+keep their stops. Press **Hand back to agents** and they start a fresh loop. **Holding now** at the top shows which
+coins are held; a click on them leads to the details.
 
 **Paper buy** and **Paper sell** on a coin's page trade by hand, under the same safety rules as the agents. What you
 buy yourself never counts as a result of a strategy. **Save this coin** keeps a coin at the top, and its chart goes
@@ -366,6 +370,7 @@ server/walletWatch.ts  follows traders' wallets and works out their profit
 server/marketWatch.ts  the state of the market, and what projects earn
 server/candleLog.ts  collects six months of candles
 server/lab.ts    tests strategies on those candles
+server/tradeProjection.ts  what similar coins made, before a buy
 server/tryouts.ts   follows every coin a strategy wants, bought or not
 server/desk.ts   the loop that ties it together
 server/store.ts  the only way to the records
