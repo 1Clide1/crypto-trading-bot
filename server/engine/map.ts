@@ -1,4 +1,5 @@
 import type { Candidate, PriceTick, Window } from '../../shared/types.ts'
+import { idForLabel } from '../../shared/launchpads.ts'
 import { asRecord, bool, num, str } from './http.ts'
 import { isExcludedToken } from './exclusions.ts'
 
@@ -90,6 +91,7 @@ export function mapJupiterToken(raw: unknown, now: number): Candidate | null {
     insiderWallets: null,
     bundledPct: null,
     launchpad: str(token.launchpad),
+    launchpadId: idForLabel(str(token.launchpad)),
     mintAuthorityDisabled: bool(audit?.mintAuthorityDisabled),
     freezeAuthorityDisabled: bool(audit?.freezeAuthorityDisabled),
     lpLockedPct: null,

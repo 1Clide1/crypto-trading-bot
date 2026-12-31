@@ -138,6 +138,7 @@ function dummyCandidate(meta: PoolMeta, price: number, at: number): Candidate {
     insiderWallets: null,
     bundledPct: null,
     launchpad: null,
+    launchpadId: 'pump-fun',
     mintAuthorityDisabled: true,
     freezeAuthorityDisabled: true,
     lpLockedPct: null,

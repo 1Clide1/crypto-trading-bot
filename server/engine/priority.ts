@@ -1,4 +1,5 @@
-import { TRAITS } from '../../shared/playbook.ts'
+import { JOIN_MCAP_USD, accessOf, capGroupOf } from '../../shared/coinRules.ts'
+import { FOCUS_GROUPS, TRAITS } from '../../shared/playbook.ts'
 import type {
   Candidate,
   FeedPlan,
@@ -14,6 +15,8 @@ import { signalsFor, strategyById } from './strategies.ts'
 const NO_PLAN: FeedPlan = { style: 'any', prefer: [], launchpad: null }
 /** Points for coming from the launchpad the agents ask for. */
 const LAUNCHPAD_POINTS = 10
+/** Points for a size that day trading looks at first. */
+const FOCUS_POINTS = 5
 /** How much more a trait counts when the agents ask for it. */
 const PREFERRED_WEIGHT = 3
 
@@ -43,8 +46,11 @@ function bestSignal({ signals }: Pick<ScoredCandidate, 'signals'>, { style }: Fe
  * While the agents look for one strategy, coins only the others want get at most 50 too.
  */
 export function priorityOf(scored: ScoredCandidate, plan: FeedPlan = NO_PLAN): number {
-  const { launchpad } = scored.candidate
-  const extra = launchpad !== null && launchpad === plan.launchpad ? LAUNCHPAD_POINTS : 0
+  const { launchpad, mcapUsd } = scored.candidate
+  const group = capGroupOf(mcapUsd)
+  const extra =
+    (launchpad !== null && launchpad === plan.launchpad ? LAUNCHPAD_POINTS : 0) +
+    (group && FOCUS_GROUPS.includes(group) ? FOCUS_POINTS : 0)
   const quality = qualityFor(scored.score, plan)
   const signal = bestSignal(scored, plan)
   if (!signal) return Math.min(50, quality * 0.5 + extra)
@@ -61,19 +67,23 @@ export interface Known {
   bought: ReadonlySet<string>
   /** Coins the desk is leaving alone for a while. */
   benched: ReadonlySet<string>
+  /** Coins on screen now. They stay until they fall under the minimum; others join a little above it. */
+  shown?: ReadonlySet<string>
 }
 
 /** The one feed, best first. Coins that break a size or safety limit are left out. */
 export function rankCoins(
   coins: Candidate[],
   settings: Settings,
-  { held, bought, benched }: Known,
+  { held, bought, benched, shown }: Known,
   now: number,
   plan: FeedPlan = NO_PLAN,
 ): RankedCoin[] {
   return coins
     .flatMap((coin): RankedCoin[] => {
       if (preEnrichFacts(coin, settings, now)) return []
+      if (shown && !shown.has(coin.mint) && coin.mcapUsd < JOIN_MCAP_USD) return []
+      const isTest = accessOf(coin, settings) === 'test'
       const { survivors, rejections } = funnel([coin], settings, new Set(), now)
       const check = rejections[0]?.check
       if (!survivors.length && check !== 'no-entry' && check !== 'min-score') return []
@@ -88,7 +98,7 @@ export function rankCoins(
         ? scored.signals.filter(({ enter }) => enter).map(({ strategy }) => strategy)
         : []
       const last = (why: string): RankedCoin[] => [
-        { coin, status: 'done', wantedBy, priority: quality * 0.1, why },
+        { coin, status: 'done', wantedBy, isTest, priority: quality * 0.1, why },
       ]
       if (held.has(coin.mint)) return last('In an open paper trade')
       if (bought.has(coin.mint)) return last('Already traded once')
@@ -100,6 +110,7 @@ export function rankCoins(
                 coin,
                 status: 'ready',
                 wantedBy,
+                isTest,
                 priority: priorityOf(scored, plan),
                 why: `${strategyById(signal.strategy).name}: ${signal.reason}`,
               },
@@ -109,6 +120,7 @@ export function rankCoins(
           coin,
           status: 'waiting',
           wantedBy,
+          isTest,
           priority: priorityOf({ ...scored, signals: [] }, plan),
           why:
             check === 'min-score'

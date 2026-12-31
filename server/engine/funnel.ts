@@ -5,6 +5,9 @@ import type {
   ScoredCandidate,
   Settings,
 } from '../../shared/types.ts'
+import { whyHidden } from '../../shared/coinRules.ts'
+import { RULES } from '../../shared/playbook.ts'
+import { transferCostPct } from './fills.ts'
 import { isExcludedToken } from './exclusions.ts'
 import { scoreCandidate } from './score.ts'
 import { signalsFor } from './strategies.ts'
@@ -20,7 +23,19 @@ function rejection(
   return { mint: coin.mint, symbol: coin.symbol, stage, check, detail, benchMinutes, at: now }
 }
 
+function transferFeeProblem(coin: Candidate, now: number): Rejection | null {
+  const costPct = transferCostPct(coin)
+  if (costPct <= RULES.maxCostPct) return null
+  const detail = `the coin itself takes ${costPct.toFixed(1)}% to buy and sell`
+  return rejection(coin, 'facts', 'transfer-fee', detail, 120, now)
+}
+
 export function preEnrichFacts(coin: Candidate, settings: Settings, now: number): Rejection | null {
+  const hidden = whyHidden(coin, settings)
+  // Not benched: a switch the user turns on counts at once.
+  if (hidden) return rejection(coin, 'free', 'launchpad', hidden, 0, now)
+  const feeProblem = transferFeeProblem(coin, now)
+  if (feeProblem) return feeProblem
   if (coin.mintAuthorityDisabled === false) {
     return rejection(coin, 'facts', 'mint-authority', 'mint authority is still enabled', 120, now)
   }
@@ -48,6 +63,10 @@ export function preEnrichFacts(coin: Candidate, settings: Settings, now: number)
 }
 
 export function factCheck(coin: Candidate, settings: Settings, now: number): Rejection | null {
+  const hidden = whyHidden(coin, settings)
+  if (hidden) return rejection(coin, 'free', 'launchpad', hidden, 0, now)
+  const feeProblem = transferFeeProblem(coin, now)
+  if (feeProblem) return feeProblem
   if (coin.mintAuthorityDisabled !== true) {
     return rejection(
       coin,
@@ -156,6 +175,11 @@ export function funnel(
           now,
         ),
       )
+      continue
+    }
+    const hidden = whyHidden(coin, settings)
+    if (hidden) {
+      rejections.push(rejection(coin, 'free', 'launchpad', hidden, 0, now))
       continue
     }
     if (coin.liquidityUsd < settings.minLiquidityUsd) {
