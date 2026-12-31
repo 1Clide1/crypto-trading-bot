@@ -7,6 +7,8 @@ const MINUTE = 60_000
 const MOOD_EVERY_MS = 30 * MINUTE
 /** These figures change once a day, and the answers are large. */
 const EARNINGS_EVERY_MS = 24 * 60 * MINUTE
+/** Older figures say nothing about now: the project may have stopped. */
+const EARNINGS_KEPT_MS = 3 * EARNINGS_EVERY_MS
 const RETRY_MS = 10 * MINUTE
 
 interface WatchDeps {
@@ -35,7 +37,9 @@ export class MarketWatch {
     const known = this.#deps.store.earnings()
     return coins.map((coin) => {
       const earnings = known.get(coin.mint)
-      return earnings ? { ...coin, earnings } : coin
+      return earnings && this.#now() - earnings.checkedAt < EARNINGS_KEPT_MS
+        ? { ...coin, earnings }
+        : coin
     })
   }
 

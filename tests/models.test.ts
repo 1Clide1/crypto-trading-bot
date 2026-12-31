@@ -2,7 +2,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { Judges } from '../server/agents/judges.ts'
 import type { Reply } from '../server/agents/judges.ts'
 import { UsageTracker } from '../server/agents/usage.ts'
-import { findMadeUp, purgeWrong } from '../server/db/care.ts'
+import { findMadeUp, lookAfterDatabase, purgeWrong } from '../server/db/care.ts'
+import type { DatabaseConfig } from '../server/db/connect.ts'
 import { Store } from '../server/store.ts'
 import { DEFAULT_SETTINGS } from '../shared/types.ts'
 import type { Decision, JudgeAnswer } from '../shared/types.ts'
@@ -129,6 +130,24 @@ describe('made-up records', () => {
     expect(await postgres.count('candle_series')).toBe(2)
     expect(await postgres.count(`data_issues where id = 'new'`)).toBe(1)
     expect(await purgeWrong(database)).toEqual([])
+    await database.destroy()
+  })
+  it('are removed only when the backup of that day was restored with records in it', async () => {
+    const { database } = await open()
+    await postgres.run(`
+      insert into coins (mint) values ('${COIN}');
+      insert into prices (mint, at, source, price_usd) values ('${COIN}', now(), 'test', 1)`)
+    const care = (backUp: () => Promise<string>, rows: number) =>
+      lookAfterDatabase(database, {} as DatabaseConfig, 'desk', 'folder', {
+        ...{ backUp, testRestore: async () => ({ 'public.prices': rows }) },
+      })
+    const works = async () => 'today.dump'
+    const failed = await care(() => Promise.reject(new Error('the disk is full')), 1)
+    expect(failed).toMatchObject({ purged: [], problem: 'the disk is full' })
+    expect(await care(works, 0)).toMatchObject({ purged: [], backup: 'today.dump' })
+    expect(await postgres.count('prices')).toBe(1)
+    expect((await care(works, 1)).purged).toEqual(['1 prices from an unknown source'])
+    expect(await postgres.count('prices')).toBe(0)
     await database.destroy()
   })
 })

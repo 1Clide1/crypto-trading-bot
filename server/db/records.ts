@@ -26,6 +26,7 @@ import type { TrialAnswer } from '../agents/judges.ts'
 import type { LiveLedger } from '../live/broker.ts'
 import { writeCandles } from './candles.ts'
 import type { CandleRecord } from './candles.ts'
+import { CANDLE_SOURCES, PRICE_SOURCE } from './tables.ts'
 import type { Tables } from './tables.ts'
 
 export interface UsageCall {
@@ -349,7 +350,7 @@ export const SCHEMAS: { [Name in Kind]: z.ZodType<Records[Name]> } = {
       mint: text.min(1).nullable(),
       benchmark: z.enum(['BTC', 'SOL']).nullable(),
       minutes: z.number().int().positive(),
-      source: text.min(1),
+      source: z.enum(CANDLE_SOURCES),
       bars: z.array(
         z
           .strictObject({
@@ -1005,7 +1006,7 @@ export const WRITERS: { [Name in Kind]: (trx: Write, record: Records[Name]) => P
       .values({
         mint: record.mint,
         at: on(record.at),
-        source: 'jupiter',
+        source: PRICE_SOURCE,
         price_usd: record.priceUsd,
         mcap_usd: record.mcapUsd,
         liquidity_usd: record.liquidityUsd,

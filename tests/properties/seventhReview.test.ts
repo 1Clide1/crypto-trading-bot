@@ -73,7 +73,7 @@ describe('what became of coins', () => {
     const [result] = await store.settleLooks(NOON + 5 * HOUR)
     expect(upShareOf(result)).toBe(10)
   })
-  it.fails('does not count only the fast coins when the app closes early', async () => {
+  it('does not count only the fast coins when the app closes early', async () => {
     const store = await open()
     await follow('Riser', 20, 112, 60)
     await follow('Still', 180, 100, 60)
@@ -83,7 +83,7 @@ describe('what became of coins', () => {
 })
 
 describe('comparing models', () => {
-  it.fails('never takes the model that trades away', async () => {
+  it('never takes the model that trades away', async () => {
     const store = new Store(':memory:')
     const { usage, judges } = onlyClaude(store, () => Promise.reject(new Error('no answer')))
     await judges.steer('What now?', DEFAULT_SETTINGS)
@@ -91,7 +91,7 @@ describe('comparing models', () => {
     await judges.compare(candidate(), DEFAULT_SETTINGS)
     expect(usage.routing(DEFAULT_SETTINGS).active).toEqual(['claude'])
   })
-  it.fails('counts a failure for the model that failed', async () => {
+  it('counts a failure for the model that failed', async () => {
     const store = await open()
     const asked = { count: 0 }
     const { judges } = onlyClaude(store, async () => {
@@ -110,7 +110,7 @@ describe('comparing models', () => {
 })
 
 describe('projects that give back', () => {
-  it.fails('lose their mark when the source no longer reports it', async () => {
+  it('lose their mark when the source no longer reports it', async () => {
     const store = new Store(':memory:')
     const clock = { now: NOON }
     const coin = candidate({ mint: 'Pays', mcapUsd: 1e7, holderCount: 10_000 })
@@ -139,36 +139,32 @@ describe('projects that give back', () => {
 })
 
 describe('candle history', () => {
-  it.fails(
-    'still reaches the next coin when 50 others can never be read',
-    async () => {
-      const store = await open()
-      await postgres.run(`
+  it('still reaches the next coin when 50 others can never be read', async () => {
+    const store = await open()
+    await postgres.run(`
       insert into launchpads (id, name, access) values ('pad', 'Pad', 'full') on conflict do nothing;
       insert into coins (mint, launchpad_id, first_seen_at)
         select 'Coin' || number, 'pad', now() + make_interval(mins => number)
         from generate_series(1, 51) number;
       insert into prices (mint, at, source, price_usd, mcap_usd)
         select mint, now(), 'jupiter', 1, 2000000 from coins`)
-      const clock = { now: Date.now() }
-      const asked = new Set<string>()
-      const { sizes } = await benchmarkHistory('BTC', { sizes: [], now: clock.now })
-      const log = new CandleLog({
-        store,
-        now: () => clock.now,
-        benchmark: async () => ({ sizes, problems: [] }),
-        coin: async (mint) => {
-          asked.add(mint)
-          return { sizes, problems: [{ where: 'token pools', detail: 'HTTP 404' }] }
-        },
-      })
-      const start = clock.now
-      for (const minute of Array.from({ length: 1_440 }, (_, index) => index + 1)) {
-        await log.work()
-        clock.now = start + minute * MIN
-      }
-      expect(asked.size).toBe(51)
-    },
-    60_000,
-  )
+    const clock = { now: Date.now() }
+    const asked = new Set<string>()
+    const { sizes } = await benchmarkHistory('BTC', { sizes: [], now: clock.now })
+    const log = new CandleLog({
+      store,
+      now: () => clock.now,
+      benchmark: async () => ({ sizes, problems: [] }),
+      pool: async (mint) => {
+        asked.add(mint)
+        throw new Error('HTTP 500')
+      },
+    })
+    const start = clock.now
+    for (const minute of Array.from({ length: 1_440 }, (_, index) => index + 1)) {
+      await log.work().catch(() => {})
+      clock.now = start + minute * MIN
+    }
+    expect(asked.size).toBe(51)
+  }, 60_000)
 })

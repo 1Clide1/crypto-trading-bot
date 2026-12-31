@@ -5,7 +5,10 @@ import type { Database } from './connect.ts'
 
 /** Prices that are still on their way are waited for. */
 const SPARE_MINUTES = 15
-/** In a longer silence the coin may have gone either way first. */
+/**
+ * After a longer silence nothing is known, also when the coin had moved before it. Otherwise fast
+ * coins would still count and slow ones would not.
+ */
 const LONGEST_GAP_MINUTES = 30
 
 /**
@@ -41,13 +44,12 @@ export async function settleLooks(database: Database, now: number): Promise<void
       from readings group by mint, reason, look_at
     ), results as (
       select due.mint, due.reason, due.at, paths.hour_pct, case
-        when least(up_at, down_at) < coalesce(gap_at, 'infinity')
-          then case when up_at is not null and up_at < coalesce(down_at, 'infinity')
-            then 'up' else 'down' end
-        when up_at is null and down_at is null and gap_at is null
-          and last_at >= due.at + make_interval(mins => ${LOOK_HOURS * 60 - LONGEST_GAP_MINUTES})
-          then 'neither'
-        else 'unknown'
+        when gap_at is not null or last_at is null
+          or last_at < due.at + make_interval(mins => ${LOOK_HOURS * 60 - LONGEST_GAP_MINUTES})
+          then 'unknown'
+        when up_at is null and down_at is null then 'neither'
+        when up_at < coalesce(down_at, 'infinity') then 'up'
+        else 'down'
       end as outcome
       from due left join paths
         on paths.mint = due.mint and paths.reason = due.reason and paths.look_at = due.at

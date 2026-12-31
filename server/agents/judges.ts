@@ -284,8 +284,6 @@ export class Judges {
   onActivity: () => void = () => {}
   #usage: UsageTracker
   #ask: Record<ProviderId, AskFn>
-  /** The full name behind a short one such as "haiku", which can come to mean a newer model. */
-  #fullName = new Map<string, string>()
   constructor(
     usage: UsageTracker,
     ask: Record<ProviderId, AskFn> = { claude: askClaude, grok: askGrok },
@@ -499,14 +497,12 @@ export class Judges {
       const { pUpFirst } = parseAnswer(reply.value)
       this.#usage.record(provider, { ...reply, job, latencyMs })
       const costUsd = reply.costUsd ?? null
-      this.#fullName.set(model, reply.model)
       return { provider, model: reply.model, pUpFirst, latencyMs, costUsd, error: null }
     } catch (failure) {
       const latencyMs = Date.now() - startedAt
       const error = (failure as Error).message.slice(0, 240)
       this.#usage.record(provider, { model, job, tokens: 0, latencyMs, error })
-      const name = this.#fullName.get(model) ?? model
-      return { provider, model: name, pUpFirst: null, latencyMs, costUsd: null, error }
+      return { provider, model, pUpFirst: null, latencyMs, costUsd: null, error }
     }
   }
 

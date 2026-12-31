@@ -140,7 +140,7 @@ describe('candles in the database', () => {
   const candle = (at: number, high = 2) => ({
     ...{ at, open: 1, high, low: 0.5, close: 1.5, volumeUsd: 10 },
   })
-  const series = { mint: 'CoinA', benchmark: null, minutes: 5, source: 'test' }
+  const series = { mint: 'CoinA', benchmark: null, minutes: 5, source: 'geckoterminal' } as const
 
   it('hides the newest fifth, and goes on hiding everything after it', async () => {
     const { store } = await open()

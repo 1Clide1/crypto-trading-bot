@@ -5,6 +5,7 @@ import { sql } from 'kysely'
 import pg from 'pg'
 import { openDatabase } from './connect.ts'
 import type { Database, DatabaseConfig } from './connect.ts'
+import { CANDLE_SOURCES, PRICE_SOURCE } from './tables.ts'
 
 const KEEP_BACKUPS = 14
 const PROGRAMS = 'C:/Program Files/PostgreSQL'
@@ -44,9 +45,7 @@ export async function recheckBalances(database: Database): Promise<Mismatch[]> {
   }))
 }
 
-/** Only these write to the real database. Anything else came from a test. */
-const PRICE_SOURCES = ['jupiter']
-const CANDLE_SOURCES = ['geckoterminal', 'coinbase']
+const PRICE_SOURCES = [PRICE_SOURCE]
 
 /** In words, without the kinds that were not there. */
 const counted = (kinds: [string | bigint, string][]): string[] =>
@@ -55,7 +54,7 @@ const counted = (kinds: [string | bigint, string][]): string[] =>
 /** Records that cannot be real. An empty list means none were found. */
 export async function findMadeUp(database: Database): Promise<string[]> {
   const total = (query: string) => sql<string>`(${sql.raw(query)})`
-  const listed = (sources: string[]) => sources.map((source) => `'${source}'`).join(', ')
+  const listed = (sources: readonly string[]) => sources.map((source) => `'${source}'`).join(', ')
   const { rows } = await sql<{ coins: string; prices: string; candles: string }>`select
     ${total("select count(*) from coins where mint !~ '^[1-9A-HJ-NP-Za-km-z]{32,44}$'")} as coins,
     ${total(`select count(*) from prices where source not in (${listed(PRICE_SOURCES)})`)} as prices,
@@ -228,6 +227,7 @@ export async function lookAfterDatabase(
   config: DatabaseConfig,
   name: string,
   folder = 'data/backups',
+  tools = { backUp, testRestore },
 ): Promise<DailyReport> {
   const mismatches = await recheckBalances(database)
   const madeUp = await findMadeUp(database)
@@ -235,8 +235,8 @@ export async function lookAfterDatabase(
   yesterday.setHours(0, 0, 0, 0)
   const failedYesterday = await failedShare(database, yesterday)
   try {
-    const backup = await backUp(config, name, folder)
-    const restored = await testRestore(config, backup)
+    const backup = await tools.backUp(config, name, folder)
+    const restored = await tools.testRestore(config, backup)
     const isEmpty = !Object.values(restored).some((rows) => rows > 0)
     return {
       mismatches,

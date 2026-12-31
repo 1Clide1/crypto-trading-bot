@@ -15,6 +15,10 @@ interface Candle {
   volume_usd: MaybeExact
 }
 
+/** Only these write to the real database. Anything else came from a test, and is removed. */
+export const PRICE_SOURCE = 'jupiter'
+export const CANDLE_SOURCES = ['geckoterminal', 'coinbase'] as const
+
 export interface Tables {
   candle_series: {
     id: Generated<number>

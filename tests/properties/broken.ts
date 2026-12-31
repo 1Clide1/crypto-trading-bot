@@ -796,10 +796,10 @@ export const BROKEN: Broken[] = [
     'tests/looks',
   ),
   broken(
-    'After a long silence nobody knows which way a coin went first',
+    'After a silence nothing is known, also not for coins that moved before it',
     'server/db/looks.ts',
-    `< coalesce(gap_at, 'infinity')`,
-    `< 'infinity'`,
+    `when gap_at is not null or last_at is null`,
+    `when last_at is null`,
     'tests/looks',
   ),
   broken(
@@ -871,6 +871,27 @@ export const BROKEN: Broken[] = [
     `looksAhead(strategy, series)`,
     `(false as boolean)`,
     'engine/lab',
+  ),
+  broken(
+    'A failed comparison never stops the model that trades',
+    'server/agents/usage.ts',
+    `if (call.job !== 'trial') state`,
+    `state`,
+    'seventhReview',
+  ),
+  broken(
+    'What a project gives back expires when it is no longer reported',
+    'server/marketWatch.ts',
+    `this.#now() - earnings.checkedAt < EARNINGS_KEPT_MS`,
+    `(true as boolean)`,
+    'seventhReview',
+  ),
+  broken(
+    'Nothing is removed without a backup that works',
+    'server/db/care.ts',
+    `purged: isEmpty ? [] : await purgeWrong(database)`,
+    `purged: await purgeWrong(database)`,
+    'tests/models',
   ),
 ]
 

@@ -518,8 +518,8 @@ export class Store {
     this.#save('candles', candles)
     this.#memory.candles.clear()
   }
-  async historiesNeeded(readBefore: number): Promise<HistoryNeed[]> {
-    return this.#database ? historiesNeeded(this.#database, readBefore) : []
+  async historiesNeeded(readBefore: number, waiting: string[] = []): Promise<HistoryNeed[]> {
+    return this.#database ? historiesNeeded(this.#database, readBefore, waiting) : []
   }
   async benchmarkReadAt(benchmark: 'BTC' | 'SOL'): Promise<number | null> {
     return this.#database ? benchmarkReadAt(this.#database, benchmark) : null

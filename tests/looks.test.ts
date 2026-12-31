@@ -63,23 +63,24 @@ function expected(readings: Reading[]): [string, number | null] {
   const inTime = readings.filter(({ minute }) => minute <= 240)
   const hour = inTime.find(({ minute }) => minute >= 60 && minute < 75)
   const hourPct = hour ? hour.priceUsd - 100 : null
-  const walk = (index: number, before: number): string => {
-    const reading = inTime[index]
-    if (!reading) return before >= 210 ? 'neither' : 'unknown'
-    if (reading.minute - before > 30) return 'unknown'
-    const next = inTime[index + 1]
-    if (next && reading.priceUsd >= 110 && next.priceUsd >= 110) return 'up'
-    if (next && reading.priceUsd <= 90 && next.priceUsd <= 90) return 'down'
-    return walk(index + 1, reading.minute)
+  const times = [0, ...inTime.map(({ minute }) => minute)]
+  const isSilent = times.some((minute, index) => minute - (times[index - 1] ?? 0) > 30)
+  if (isSilent || times.at(-1)! < 210) return ['unknown', hourPct]
+  const walk = (index: number): string => {
+    const [reading, next] = [inTime[index], inTime[index + 1]]
+    if (!reading || !next) return 'neither'
+    if (reading.priceUsd >= 110 && next.priceUsd >= 110) return 'up'
+    if (reading.priceUsd <= 90 && next.priceUsd <= 90) return 'down'
+    return walk(index + 1)
   }
-  return [walk(0, 0), hourPct]
+  return [walk(0), hourPct]
 }
 const path = fc
   .array(
     fc.record({
       step: fc.oneof(
-        { weight: 12, arbitrary: fc.integer({ min: 5, max: 30 }) },
-        { weight: 1, arbitrary: fc.integer({ min: 30, max: 90 }) },
+        { weight: 60, arbitrary: fc.integer({ min: 5, max: 30 }) },
+        { weight: 1, arbitrary: fc.constantFrom(30, 31, 90) },
       ),
       priceUsd: fc.oneof(
         { weight: 6, arbitrary: fc.constantFrom(91, 100, 109) },
@@ -111,14 +112,16 @@ describe('what became of a coin', () => {
   }, 60_000)
   it('is not decided before the time is over, or fast coins would count too much', async () => {
     const { database } = postgres.connect()
-    await addCoin(database, 'Fast', [
-      { minute: 1, priceUsd: 150 },
-      { minute: 2, priceUsd: 150 },
-    ])
+    const minutes = Array.from({ length: 24 }, (_, index) => 10 * (index + 1))
+    await addCoin(
+      database,
+      'Fast',
+      minutes.map((minute) => ({ minute, priceUsd: 150 })),
+    )
     await settleLooks(database, NOON + 4 * HOUR)
     expect(await outcomes(database)).toEqual([['pending', null]])
     await settleLooks(database, NOON + 5 * HOUR)
-    expect(await outcomes(database)).toEqual([['up', null]])
+    expect(await outcomes(database)).toEqual([['up', 50]])
   })
 })
 

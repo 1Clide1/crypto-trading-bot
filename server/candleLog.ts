@@ -44,6 +44,8 @@ export class CandleLog {
   #stop = new AbortController()
   #isBusy = false
   #notBefore = new Map<string, number>()
+  /** How often in a row a coin gave trouble. */
+  #troubles = new Map<string, number>()
   #pools = new Map<string, PoolRef>()
   /** Newer candles of a history that was read before. Saved once they reach what is known. */
   #newer = new Map<string, CandleBar[]>()
@@ -62,12 +64,15 @@ export class CandleLog {
       const asset = BENCHMARKS.find((name) => this.#isDue(name))
       if (asset) return await this.#readBenchmark(asset)
       if (!this.#isDue('coins')) return
-      const needed = await this.#deps.store.historiesNeeded(this.#now() - COIN_AGAIN_MS)
-      const next = needed.find(({ mint }) => this.#isDue(mint))
+      const waiting = [...this.#notBefore.keys()].filter((name) => !this.#isDue(name))
+      const [next] = await this.#deps.store.historiesNeeded(this.#now() - COIN_AGAIN_MS, waiting)
       if (!next) this.#wait('coins', NOTHING_TO_DO_MS)
       else
         await this.#readPage(next).catch((error: unknown) => {
-          this.#wait(next.mint, RETRY_MS)
+          const troubles = this.#troubles.get(next.mint) ?? 0
+          this.#troubles.set(next.mint, troubles + 1)
+          // Longer each time, so a few coins that never work do not take every turn.
+          this.#wait(next.mint, Math.min(DAY, RETRY_MS * 2 ** troubles))
           throw error
         })
       // The next page starts where this one ends, so it has to be in the database first.
@@ -95,7 +100,7 @@ export class CandleLog {
       const { bars, stoppedBecause } = sizes[size]
       // Coinbase counts coins, not dollars.
       const inCoins = bars.map((bar) => ({ ...bar, v: null }))
-      const series = { mint: null, benchmark: asset, source: 'coinbase' }
+      const series = { mint: null, benchmark: asset, source: 'coinbase' } as const
       this.#save(series, size, inCoins, isWhole ? stoppedBecause : null)
     }
     if (isWhole) this.#wait(asset, BENCHMARK_AGAIN_MS)
@@ -103,7 +108,7 @@ export class CandleLog {
 
   async #readPage({ mint, minutes, readAt, oldest, newest }: HistoryNeed) {
     const size = KEPT_SIZES.find((kept) => BAR_MS[kept] === minutes * 60_000)!
-    const series = { mint, benchmark: null, source: 'geckoterminal' }
+    const series = { mint, benchmark: null, source: 'geckoterminal' } as const
     const pool = this.#pools.get(mint) ?? (await (this.#deps.pool ?? poolOf)(mint))
     if (!pool) return this.#save(series, size, [], 'no pool')
     const isNew = !this.#pools.has(mint)
@@ -115,6 +120,7 @@ export class CandleLog {
     const isUpdate = readAt !== null && newest !== null
     const before = (isUpdate ? gathered[0]?.t : oldest) ?? this.#now()
     const rows = await (this.#deps.page ?? candlePage)(pool, size, before)
+    this.#troubles.delete(mint)
     const wantedFrom = isUpdate ? newest : this.#now() - LOOKBACK_MS
     const { bars } = checkSeries(rows, size, this.#now())
     const own = bars.filter(({ t: at }) => at >= wantedFrom && at < before)

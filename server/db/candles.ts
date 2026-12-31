@@ -2,14 +2,14 @@ import type { Transaction } from 'kysely'
 import { sql } from 'kysely'
 import type { Series } from '../engine/lab.ts'
 import type { Database } from './connect.ts'
-import type { Tables } from './tables.ts'
+import type { CANDLE_SOURCES, Tables } from './tables.ts'
 
 export interface CandleRecord {
   /** Exactly one of the two: a coin, or what it is compared with. */
   mint: string | null
   benchmark: 'BTC' | 'SOL' | null
   minutes: number
-  source: string
+  source: (typeof CANDLE_SOURCES)[number]
   bars: {
     at: number
     open: number
@@ -92,7 +92,9 @@ export interface HistoryNeed {
 export async function historiesNeeded(
   database: Database,
   readBefore: number,
-  most = 100,
+  /** Coins that had trouble. They must not take the place of others. */
+  waiting: string[],
+  most = 20,
 ): Promise<HistoryNeed[]> {
   const { rows } = await sql<{
     mint: string
@@ -113,6 +115,7 @@ export async function historiesNeeded(
       on series.mint = coins.mint and series.minutes = sizes.minutes
     -- Smaller coins were only met on the way, and are never traded.
     where exists (select from prices where prices.mint = coins.mint and prices.mcap_usd >= 1000000)
+      and coins.mint <> all(${waiting}::text[])
       and (series.read_at is null or series.read_at < ${new Date(readBefore)})
     order by series.read_at is not null, sizes.minutes desc, coins.first_seen_at, coins.mint
     limit ${most}`.execute(database)

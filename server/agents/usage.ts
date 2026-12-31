@@ -91,7 +91,8 @@ export class UsageTracker {
     const state = this.#states[provider]
     state.lastLatencyMs = call.latencyMs
     state.lastError = call.error ?? null
-    state.failuresInRow = call.error ? state.failuresInRow + 1 : 0
+    // Nothing is traded on a comparison, so it must not stop the model that trades either.
+    if (call.job !== 'trial') state.failuresInRow = call.error ? state.failuresInRow + 1 : 0
     this.#store.addCall({
       at: now,
       provider: provider,
@@ -104,7 +105,11 @@ export class UsageTracker {
       tokensOut: call.tokensOut ?? null,
       costUsd: call.costUsd ?? null,
     })
-    if (state.failuresInRow >= 3 && !(state.blockedUntil && state.blockedUntil > now)) {
+    if (
+      call.job !== 'trial' &&
+      state.failuresInRow >= 3 &&
+      !(state.blockedUntil && state.blockedUntil > now)
+    ) {
       this.reportBlocked(provider, now + 10 * MIN, `failed 3 times in a row: ${call.error}`)
       state.failuresInRow = 0
     }
