@@ -1,13 +1,15 @@
 import { randomUUID } from 'node:crypto'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { sql } from 'kysely'
+import pg from 'pg'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { databaseConfig, migrate, openDatabase } from '../server/db/connect.ts'
 import type { Database } from '../server/db/connect.ts'
 import { readHistory } from '../server/db/history.ts'
+import { backUp, failedShare, recheckBalances, testRestore } from '../server/db/care.ts'
 import { importOld, voidImpossible } from '../server/db/importOld.ts'
 import { TEST_DATABASE } from '../server/db/setup.ts'
 import { engine } from '../server/engine/index.ts'
@@ -132,15 +134,25 @@ describe.skipIf(!config)('the database', () => {
   }
   const connect = (port = config!.port) => openDatabase({ ...config!, port }, 'test', TEST_DATABASE)
 
+  /** Several test runs can be going at once, and they share this database. They take turns. */
+  const turn = new pg.Client({
+    ...config?.test,
+    host: config?.host,
+    port: config?.port,
+    database: TEST_DATABASE,
+  })
+  const TURN = 20_261_230
   beforeAll(async () => {
+    await turn.connect()
+    await turn.query('select pg_advisory_lock($1)', [TURN])
     world.db = connect()
     await sql`drop schema public cascade`.execute(world.db)
     await sql`create schema public`.execute(world.db)
     await sql`drop schema if exists blind cascade`.execute(world.db)
     expect(await migrate(world.db)).toEqual(['0001_records'])
-  })
+  }, 170_000)
   beforeEach(async () => {
-    await sql`truncate coins, strategies, pools, usage_calls, data_issues, settings, live_ledgers cascade`.execute(
+    await sql`truncate coins, strategies, pools, usage_calls, uptime, data_issues, settings, live_ledgers cascade`.execute(
       world.db,
     )
   })
@@ -149,6 +161,7 @@ describe.skipIf(!config)('the database', () => {
   })
   afterAll(async () => {
     await world.db.destroy()
+    await turn.end()
     rmSync(folder, { recursive: true, force: true })
   })
   const issues = async () => await world.db.selectFrom('data_issues').selectAll().execute()
@@ -189,6 +202,7 @@ describe.skipIf(!config)('the database', () => {
     await store.settle()
     const rows = await world.db.selectFrom('trades').selectAll().execute()
     expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ last_price: '0.0036', tokens_left: '0' })
     expect(rows[0]).toMatchObject({ status: 'closed', worst_price: '0.0033', pnl_usd: '0.6' })
   })
 
@@ -337,6 +351,71 @@ describe.skipIf(!config)('the database', () => {
     expect(await world.db.selectFrom('trades').selectAll().execute()).toHaveLength(1)
     expect(await world.db.selectFrom('pools').selectAll().execute()).toHaveLength(2)
   })
+
+  it('adds every balance up again from its trades', async () => {
+    const store = await newStore()
+    // 100 to start, 0.6 earned, 10 put in the open trade and 5.4 of it already back.
+    store.saveAccount(account({ cashUsd: 96 }))
+    store.addTrade(trade({ id: 'closed', mint: 'CoinB', symbol: 'B' }))
+    store.savePosition(position())
+    await store.settle()
+    expect(await recheckBalances(world.db)).toEqual([])
+    store.saveAccount(account({ cashUsd: 22_988.94 }))
+    await store.settle()
+    expect(await recheckBalances(world.db)).toMatchObject([
+      { name: 'scalp', cashUsd: 22_988.94, expectedUsd: 96 },
+    ])
+  })
+
+  it('knows what share of a day failed, and says unknown for an empty day', async () => {
+    const store = await newStore()
+    const day = new Date(Date.UTC(2026, 11, 30))
+    expect(await failedShare(world.db, day)).toBeNull()
+    for (const index of Array(98).keys()) store.savePick({ ...pick, at: NOON + index })
+    await store.settle()
+    expect(await failedShare(world.db, day)).toBe(0)
+    await sql`insert into data_issues (id, at, source, reason)
+      select n::text, ${new Date(NOON)}, 'prices', 'test' from generate_series(1, 2) n`.execute(
+      world.db,
+    )
+    expect(await failedShare(world.db, day)).toBeCloseTo(0.02)
+  })
+
+  it('records when the app was running', async () => {
+    const store = await newStore()
+    store.saveUptime(NOON, NOON)
+    store.saveUptime(NOON, NOON + 5 * MIN, 'closed')
+    await store.settle()
+    const rows = await world.db.selectFrom('uptime').selectAll().execute()
+    expect(rows).toMatchObject([{ last_seen_at: new Date(NOON + 5 * MIN), end_reason: 'closed' }])
+  })
+
+  it('saves a backup that really restores, and keeps the last two weeks', async () => {
+    const store = await newStore()
+    store.saveAccount(account())
+    store.addTrade(trade())
+    store.savePick(pick)
+    await store.settle()
+    // The backup runs as the owner of the database, which here is the test login.
+    const own = { ...config!, app: config!.test }
+    const days = Array.from({ length: 16 }, (_, index) => new Date(NOON - index * 24 * 60 * MIN))
+    const backups = join(folder, 'backups')
+    const [newest] = await Promise.all(
+      days.slice(0, 1).map((day) => backUp(own, TEST_DATABASE, backups, day)),
+    )
+    for (const day of days.slice(1))
+      writeFileSync(join(backups, `desk-${day.toISOString().slice(0, 10)}.dump`), '')
+    await backUp(own, TEST_DATABASE, backups, days[0])
+    expect(readdirSync(backups)).toHaveLength(14)
+    expect(await testRestore(config!, newest!)).toMatchObject({
+      'public.trades': 1,
+      'public.feed_picks': 1,
+      'public.pools': 1,
+      'blind.candles': 0,
+    })
+    writeFileSync(join(backups, 'broken.dump'), 'not a backup')
+    await expect(testRestore(config!, join(backups, 'broken.dump'))).rejects.toThrow(/pg_restore/)
+  }, 60_000)
 
   it('lets the agents read results, but not write, and not see blind tests or the wallet', async () => {
     const agents = openDatabase(config!, 'agents', TEST_DATABASE)
