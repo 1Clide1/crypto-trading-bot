@@ -62,10 +62,11 @@ What was asked for, and where it stands. The plan itself is in [LEARNING_LOOP.md
 | Paper trades say what is held, by which strategy and what sells it         | Built                                                                                                                 |
 | The best local model works by default, named after the model               | Built                                                                                                                 |
 | Confirm which traders really make money, and find more of them             | Built: worked out from their own trades. A public Telegram channel adds more                                          |
-| Low slippage, on paper and for real buys                                   | Built, 1% unless changed                                                                                              |
+| Low slippage, on paper and for real buys                                   | Built, 1% unless changed. The rise since the decision counts too                                                      |
 | The cloud decides on buying and selling while it has usage left            | Built                                                                                                                 |
 | Trading ideas from two videos                                              | Built as three candidates in the lab. They need five-minute prices, which are still being collected                   |
 | Stops and targets that were passed while the app was off                   | Built: found in the candles of that time, sold at the price of then                                                   |
+| Cloud models in a tidy list: providers left, details right                 | Built                                                                                                                 |
 | Splash screen and guided first start with a character                      | Not started. Comes last                                                                                               |
 | Hourly, daily, monthly, yearly and all-time tests: back, blind and future  | Results per period, backtests and blind test at three lengths built, v0.8.0. The future test for longer trades is not |
 | More strategies with evidence that they work                               | Not started, step 6                                                                                                   |
