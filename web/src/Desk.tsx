@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { Decision, DeskSnapshot, FeedEvent } from '../../shared/types.ts'
+import { modelName } from '../../shared/localModels.ts'
 import { OpenTrades } from './OpenTrades.tsx'
 import {
   Button,
@@ -198,7 +199,9 @@ function Verdict({ decision }: { decision: Decision }) {
           const failed = decision.failures.find((failure) => failure.provider === provider)
           return (
             <div key={provider} className="min-w-0">
-              <h3 className={`font-semibold ${TINT[provider]}`}>{MODEL[provider]}</h3>
+              <h3 className={`font-semibold ${TINT[provider]}`}>
+                {provider === 'local' ? modelName(mine[0]?.model ?? null) : MODEL[provider]}
+              </h3>
               {mine.map((answer) => (
                 <div key={answer.seat} className="mt-1">
                   <p>

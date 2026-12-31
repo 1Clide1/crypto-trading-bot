@@ -39,6 +39,8 @@ interface WatchDeps {
   now?: () => number
 }
 interface Waiting {
+  /** 0 for the newest of its wallet, 1 for the one before. */
+  turn: number
   wallet: string
   signature: string
   at: number
@@ -133,7 +135,8 @@ export class WalletWatch {
       group.forEach((wallet, index) => this.#queue(wallet, answers[index], now))
     }
     this.#waiting = this.#waiting
-      .toSorted((left, right) => right.at - left.at)
+      // Every wallet gets its turn. Otherwise the few that strangers flood with coins come first.
+      .toSorted((left, right) => left.turn - right.turn || right.at - left.at)
       .slice(0, MOST_WAITING)
     this.#refresh(now)
   }
@@ -146,11 +149,13 @@ export class WalletWatch {
         ...{ ...wallet, status: 'dropped' },
         note: 'Gets thousands of transactions a day, too many to read for free',
       })
-    for (const { signature, at } of signed) {
-      const key = `${signature}:${wallet.address}`
-      if (at <= wallet.readTo || this.#seen.has(key)) continue
-      this.#seen.add(key)
-      this.#waiting.push({ wallet: wallet.address, signature, at })
+    const fresh = signed.filter(
+      ({ signature, at }) =>
+        at > wallet.readTo && !this.#seen.has(`${signature}:${wallet.address}`),
+    )
+    for (const [turn, { signature, at }] of fresh.entries()) {
+      this.#seen.add(`${signature}:${wallet.address}`)
+      this.#waiting.push({ wallet: wallet.address, signature, at, turn })
     }
   }
 

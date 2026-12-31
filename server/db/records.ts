@@ -198,6 +198,7 @@ export const SCHEMAS: { [Name in Kind]: z.ZodType<Records[Name]> } = {
       z.record(text, access),
       z.record(text, z.boolean()),
       z.array(text),
+      z.array(z.strictObject({ mint: text.min(1), symbol: text, name: text })),
       z.null(),
     ]),
   ) as never,

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { UsageTracker } from '../server/agents/usage.ts'
 import { Desk } from '../server/desk.ts'
 import { engine as real } from '../server/engine/index.ts'
@@ -10,6 +10,7 @@ import { Terminal } from '../server/terminal.ts'
 import { DEFAULT_SETTINGS } from '../shared/types.ts'
 import type { Bar, Candidate, Rejection, SavedCoin } from '../shared/types.ts'
 import { candidate } from './engine/helpers.ts'
+import { MemoryDatabase } from './memoryDatabase.ts'
 
 const NOON = Date.UTC(2026, 11, 31, 12)
 const open: Desk[] = []
@@ -148,6 +149,31 @@ describe('saved coins', () => {
     const { saved } = setup()
     for (const index of Array(MOST_SAVED).keys()) saved.set(coin(`coin ${index}`), true)
     expect(() => saved.set(coin('one more'), true)).toThrow('Remove one first')
+  })
+})
+
+describe('settings', () => {
+  const postgres = new MemoryDatabase()
+  beforeAll(async () => {
+    await postgres.start()
+  }, 60_000)
+  afterAll(() => postgres.stop())
+  it('are all there again after a restart, with the saved coins', async () => {
+    const settings = {
+      ...DEFAULT_SETTINGS,
+      savedCoins: [{ mint: 'M', symbol: 'COIN', name: 'A coin' }],
+      ...{ localFolders: ['D:\\Models'], localModel: 'small', localModelAuto: false },
+    }
+    const store = new Store(':memory:', { database: postgres.connect().database })
+    await store.open()
+    store.saveSettings(settings)
+    await store.settle()
+    expect(store.health.issues).toBe(0)
+    await store.close()
+    const again = new Store(':memory:', { database: postgres.connect().database })
+    await again.open()
+    expect(again.settings()).toEqual(settings)
+    await again.close()
   })
 })
 

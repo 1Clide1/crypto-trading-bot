@@ -290,6 +290,32 @@ describe('following them', () => {
     expect(watch.problem).toBeNull()
     expect(store.walletTrades()).toHaveLength(1)
   })
+  it('gives every wallet its turn, however many transactions another one has', async () => {
+    const store = new Store(':memory:')
+    vi.spyOn(store, 'hasReadHistory', 'get').mockReturnValue(true)
+    for (const address of [ME, OTHER]) store.saveWallet(wallet(address))
+    const clock = { now: NOW }
+    const signed = (name: string, count: number, ago: number) =>
+      Array.from({ length: count }, (_, index) => ({
+        ...{ signature: `${name} ${index}`, err: null },
+        blockTime: Math.floor(NOW / 1000) - ago - index * 60,
+      }))
+    const asked: unknown[] = []
+    const read = async (questions: { method: string; params: unknown[] }[]) => {
+      if (questions[0]!.method === 'getSignaturesForAddress')
+        return [signed('busy', 300, 0), signed('quiet', 3, 90_000)]
+      asked.push(questions[0]!.params[0])
+      return [null]
+    }
+    const watch = new WalletWatch({
+      ...{ store, read, now: () => clock.now, solUsd: () => 100 },
+      ...{ settings: () => DEFAULT_SETTINGS, launchpadsOf: async () => new Map() },
+    })
+    await watch.work()
+    clock.now += 1_000
+    await watch.work()
+    expect(asked).toEqual(['busy 0', 'quiet 0', 'busy 1', 'quiet 1', 'busy 2', 'quiet 2'])
+  })
   it('gives up on a wallet that strangers flood with coins', async () => {
     const store = new Store(':memory:')
     vi.spyOn(store, 'hasReadHistory', 'get').mockReturnValue(true)
