@@ -113,6 +113,10 @@ it('shows the latest test of the newest version, and knows when prices became ne
     // Too few trades is neither passed nor failed.
     ['future', null, 4],
   ])
+  // The change was undone, so the older version is in use again.
+  await saveResult(database, version('old'), 'backtest-1', result({ averagePct: 7 }), NOW + 2)
+  const undone = await testResults(database)
+  expect(undone.find(({ stage }) => stage === 'backtest-1')!.averagePct).toBe(7)
   expect(await fixedSince(database, 'trend@old')).toBe(Date.UTC(2026, 0, 1))
   expect(await fixedSince(database, 'trend@new')).toBeGreaterThan(Date.UTC(2026, 0, 1))
   expect(await fixedSince(database, 'trend@none')).toBeNull()

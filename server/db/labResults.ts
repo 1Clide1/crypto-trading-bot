@@ -58,6 +58,17 @@ export interface BlindTurn {
   lowPct: number
 }
 
+/** When the strategies were last tested. null: never. */
+export async function testedAt(database: Database): Promise<number | null> {
+  const row = await database
+    .selectFrom('backtests')
+    .select(({ fn }) => fn.max('at').as('at'))
+    .executeTakeFirst()
+  // Without any test the highest of nothing is null, whatever its type says.
+  const at = row?.at ?? null
+  return at?.getTime() ?? null
+}
+
 /** From when on prices are new to a version: the moment its rules were first saved. */
 export async function fixedSince(database: Database, versionId: string): Promise<number | null> {
   const row = await database
@@ -68,7 +79,7 @@ export async function fixedSince(database: Database, versionId: string): Promise
   return row?.created_at.getTime() ?? null
 }
 
-/** The latest of each test, for the newest version of every strategy in the lab. */
+/** The latest of each test, for the version of every strategy that is in use. */
 export async function testResults(database: Database): Promise<TestResult[]> {
   const { rows } = await sql<{
     name: string
@@ -82,8 +93,10 @@ export async function testResults(database: Database): Promise<TestResult[]> {
     why: string
   }>`
     with newest as (
-      select distinct on (strategy_id) id, strategy_id from strategy_versions
-      where created_by = 'the lab' order by strategy_id, version desc
+      -- The one that was tested last: after a change is undone, that is an older version again.
+      select distinct on (strategy_id) strategy_versions.id, strategy_id
+      from strategy_versions join backtests on backtests.strategy_version_id = strategy_versions.id
+      where created_by = 'the lab' order by strategy_id, backtests.at desc, version desc
     )
     select distinct on (strategies.style, strategies.name, stage) strategies.name, strategies.style,
       stage, at, has_passed, trades, average_pct::float8,

@@ -168,7 +168,7 @@ const ANY_TERMS: Terms = { minutes: 5, lowestUsd: 0, days: 0, isOnce: false }
 const SAMPLE = { coins: 8, candles: 3_000, seed: 20_261_231 }
 
 /** The same made-up coins every time: quiet and wild, rising and collapsing, with holes in between. */
-function sampleCoins(minutes: number): Series[] {
+export function sampleCoins(minutes: number): Series[] {
   const random = randomFrom(SAMPLE.seed)
   return Array.from({ length: SAMPLE.coins }, (_, coin) => {
     const wildness = 0.01 + 0.012 * coin
@@ -177,7 +177,10 @@ function sampleCoins(minutes: number): Series[] {
       if (random() < 0.03) state.drift = (random() - 0.5) * wildness
       // Pulled back towards where it began, so that every limit is crossed many times.
       const pull = -Math.log(state.price) * 0.002
-      const [open, move] = [state.price, (random() - 0.5) * 2 * wildness + state.drift + pull]
+      // Now and then a crash or a leap, because some rules are only about those.
+      const shock = random() < 0.01 ? (random() - 0.6) * 1.2 : 0
+      const usual = (random() - 0.5) * 2 * wildness + state.drift + pull
+      const [open, move] = [state.price, usual + shock]
       state.price = open * Math.exp(move)
       const [top, bottom] = [Math.max(open, state.price), Math.min(open, state.price)]
       return {
@@ -304,10 +307,10 @@ async function futureTest(
   group: Group,
   strategy: LabStrategy,
   version: LabVersion,
+  { coins, others, mayOnceMet }: Awaited<ReturnType<typeof marketOf>>,
 ) {
   const from = await fixedSince(database, version.versionId)
   if (from === null) return
-  const { coins, others, mayOnceMet } = await marketOf(database, group, true)
   const options = { costPct: COST_PCT, isOnce: group.isOnce, period: { from, to: Infinity } }
   const needed = group.needed[3]
   const found = judge({ ...strategy, may: mayOnceMet }, coins, options, needed, others)
@@ -328,6 +331,8 @@ if (import.meta.main) {
     const { coins, others, may } = await marketOf(reading, group)
     const candles = coins.reduce((total, { bars }) => total + bars.length, 0)
     console.info(`\n${group.title}. ${coins.length} coins, ${candles} candles.`)
+    // With the newest prices, which only the test of the future may use.
+    const whole = await marketOf(writing, group, true)
     for (const strategy of group.strategies) {
       const strategyId = idOf(strategy.name)
       const version = {
@@ -343,7 +348,7 @@ if (import.meta.main) {
       }
       const one = await run('backtest-1', first, COST_PCT, group.needed[0])
       const two = await run('backtest-2', second, 1.5 * COST_PCT, group.needed[1])
-      await futureTest(writing, group, strategy, version)
+      await futureTest(writing, group, strategy, version, whole)
       if (one.hasPassed && two.hasPassed)
         console.info(`${strategy.name}, blind: ${await blindTest(writing, group, strategy, two)}`)
     }

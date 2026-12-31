@@ -283,11 +283,16 @@ function onStoreChange() {
  * Every strategy is tested again once a day. In a process of its own, because it calculates for a
  * while and a stop-loss must never wait for that.
  */
-const lab = { at: 0, run: null as ChildProcess | null }
-function testStrategies() {
-  const isDue = Date.now() - lab.at >= 24 * 60 * 60_000 && Date.now() - startedAt >= 10 * 60_000
-  if (!isDue || lab.run || !database || !store.health.isUp) return
-  lab.at = Date.now()
+const lab = { lookedAt: 0, run: null as ChildProcess | null }
+async function testStrategies() {
+  const now = Date.now()
+  const isTime = now - lab.lookedAt >= 10 * 60_000 && now - startedAt >= 10 * 60_000
+  if (!isTime || lab.run || !database || !store.health.isUp) return
+  lab.lookedAt = now
+  // Saved with the results, so starting the app again does not start the tests again.
+  const testedAt = await store.strategiesTestedAt()
+  if (testedAt !== null && now - testedAt < 24 * 60 * 60_000) return
+  // It is left to finish when the app closes: a blind test has only one try.
   lab.run = spawn(process.execPath, ['server/lab.ts'], { stdio: 'ignore', windowsHide: true })
   lab.run.on('error', () => (lab.run = null))
   lab.run.on('close', (code) => {
@@ -378,7 +383,7 @@ setInterval(() => {
   void listings.work().catch(() => {})
   void origins.work().catch(() => {})
   void earlyRises.work().catch(() => {})
-  testStrategies()
+  void testStrategies().catch(() => {})
   void refreshMet().catch(() => {})
   void looks.work().catch(() => {})
   void trials.work().catch(() => {})
@@ -699,7 +704,6 @@ async function shutdown() {
   signIns.stop()
   marketFeed.stop()
   candleLog.stop()
-  lab.run?.kill()
   await vite?.close()
   store.saveUptime(startedAt, Date.now(), 'closed')
   await store.close()

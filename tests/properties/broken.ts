@@ -964,6 +964,13 @@ export const BROKEN: Broken[] = [
     `if (false as boolean)`,
     'tests/localModels',
   ),
+  broken(
+    'The version of a strategy knows collapses',
+    'server/lab.ts',
+    `random() < 0.01 ? (random() - 0.6) * 1.2 : 0`,
+    `0`,
+    'tenthReview',
+  ),
 ]
 
 /** Breaks the rule numbered BREAK while the file is loaded. Nothing on disk changes. */

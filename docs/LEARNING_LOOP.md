@@ -82,6 +82,8 @@ The user's message of 30 December 2026, as sent. What they changed afterwards co
   - An agent in a test sees what it would have seen at that moment and nothing later: no name, no address, no date, and no memory of earlier questions. A model may have learned about some of those months, and a name would give the answer away.
   - What candles do not hold, such as holders or linked wallets, is given as unknown, never made up. Results with agents on old prices are therefore only a hint. The future test, on live prices, counts most.
   - In the blind test the agent that answers is never the one that improves strategies. The improving agent only hears pass or fail.
+  - Whoever changes strategies, agent or model, hears only pass or fail, also from the future test: its prices are the next hidden ones. The numbers are for the user.
+  - The future test is looked at every day, so a lucky day comes sooner or later. It counts only at moments fixed beforehand: when the needed number of trades is first reached, and then each time it has grown by half.
   - The loop: agents propose a change, code tests it with and without agents, only a change that beats the current version goes on to the blind test and then to paper trading. What was learned is saved and given to the agents before the next decision. Agents never change code, limits or the rules of a test.
   - Rules alone go first, because they cost nothing. Agents are only asked about a sample of the strategies that are left, within the usage limits, and live trading goes first.
 - **AI models on this computer.** Next to the cloud, and shown apart from it: "Cloud" uses the limits of a plan, "On this computer" is free.
