@@ -334,10 +334,10 @@ export function ModelBars({
       {rows.map(({ name, value, text }) => (
         <div
           key={name}
-          className="grid grid-cols-[8rem_1fr_7rem] items-center gap-3 py-1"
+          className="grid grid-cols-[9rem_1fr_7rem] items-center gap-3 py-1"
           title={`${name}: ${text}`}
         >
-          <span className="truncate text-[13px]">{name}</span>
+          <span className="text-[13px] leading-tight break-words">{name}</span>
           <span className="relative h-4">
             {value !== null && (
               <i

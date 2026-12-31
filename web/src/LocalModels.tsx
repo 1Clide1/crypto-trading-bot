@@ -44,11 +44,13 @@ function Row({
   model,
   isChosen,
   isLoaded,
+  isBest,
   onChoose,
 }: {
   model: LocalModel
   isChosen: boolean
   isLoaded: boolean
+  isBest: boolean
   onChoose: () => void
 }) {
   const { id, bytes, fitsCard, seats, verdict, why } = model
@@ -66,7 +68,10 @@ function Row({
           onChange={onChoose}
         />
         <span className={canChoose ? '' : 'text-soft'}>
-          <b>{id}</b> {isLoaded && <span className="text-up">loaded</span>}
+          <b>{id}</b> {isLoaded && <span className="text-up">loaded</span>}{' '}
+          {isBest && (
+            <b className="rounded-full bg-mint px-2 text-[13px] text-on-fill">Recommended</b>
+          )}
           <span className="block text-[13px] text-soft">
             {gb(bytes)},{' '}
             {fitsCard
@@ -201,6 +206,11 @@ export function LocalModels({ desk }: { desk: DeskSnapshot }) {
           out not to be good enough can no longer be chosen.
         </p>
       </div>
+      {local.best && (
+        <p>
+          Recommended: <b>{local.best.id}</b>, {local.best.why}.
+        </p>
+      )}
       <ul>
         {local.models.map((model) => (
           <Row
@@ -208,6 +218,7 @@ export function LocalModels({ desk }: { desk: DeskSnapshot }) {
             model={model}
             isChosen={settings.localModel === model.id}
             isLoaded={local.loaded === model.id}
+            isBest={local.best?.id === model.id}
             onChoose={() => void run(() => post('local/choose', { id: model.id }))}
           />
         ))}

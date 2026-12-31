@@ -425,6 +425,8 @@ function headline(report: DeskReport): string {
 }
 
 export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }) {
+  const placed = (model: string) =>
+    desk.local.models.some(({ id }) => id === model) ? `${model} (this computer)` : model
   const [report, setReport] = useState<DeskReport | null>(null)
   const [test, setTest] = useState<Backtest | null>(null)
   const [models, setModels] = useState<ModelScore[]>([])
@@ -741,7 +743,7 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
       </Section>
       <Section
         title="Which model is best at judging coins"
-        note="Every ten minutes the models get exactly the same question about the same coin, and nothing is traded on it. Four hours later the price shows who was right. The best model is the one that makes the fewest mistakes and is still quick; being cheap only decides between equals."
+        note="Every ten minutes all models, in the cloud and on this computer, get exactly the same question about the same coin, and nothing is traded on it. Four hours later the price shows who was right. Models on this computer also answer older questions they missed, without being told how it ended. The best model is the one that makes the fewest mistakes and is still quick; being cheap only decides between equals."
       >
         {desk.trialScores.length ? (
           <div className="mt-2 flex flex-wrap gap-x-10 gap-y-4">
@@ -749,7 +751,7 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
               title="Mistakes, less is better"
               mark={{ value: 0.25, name: 'guessing' }}
               rows={desk.trialScores.map(({ model, graded, error }) => ({
-                name: model,
+                name: placed(model),
                 value: graded < ENOUGH_GRADES ? null : error,
                 text:
                   error === null || graded < ENOUGH_GRADES
@@ -760,7 +762,7 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
             <ModelBars
               title="9 in 10 answers within, less is better"
               rows={desk.trialScores.map(({ model, slowMs }) => ({
-                name: model,
+                name: placed(model),
                 value: slowMs,
                 text: seconds(slowMs),
               }))}
@@ -768,7 +770,7 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
             <ModelBars
               title="List price of 100 answers"
               rows={desk.trialScores.map(({ model, costUsd }) => ({
-                name: model,
+                name: placed(model),
                 value: costUsd,
                 text: costUsd === null ? 'not told' : `$${(costUsd * 100).toFixed(2)}`,
               }))}

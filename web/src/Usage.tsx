@@ -1,3 +1,4 @@
+import type { LocalCost } from '../../shared/localModels.ts'
 import type { DeskSnapshot, ProviderId, ProviderUsage } from '../../shared/types.ts'
 import { Button, MODEL, Problem, post, span, useAction, useNow, when } from './lib.tsx'
 
@@ -134,6 +135,64 @@ const GROUPS = [
   { name: 'On this computer', hint: 'as good as the model you choose', isLocal: true },
 ]
 
+const inGb = (bytes: number) => (bytes / 1024 ** 3).toFixed(1)
+function Part({ name, share, text }: { name: string; share: number; text: string }) {
+  return (
+    <div>
+      <div className="flex justify-between gap-2">
+        <span>{name}</span>
+        <span>{text}</span>
+      </div>
+      <div className="h-1.5 overflow-hidden rounded-sm bg-well">
+        <div className="h-full bg-mint" style={{ width: `${Math.min(100, share)}%` }} />
+      </div>
+    </div>
+  )
+}
+/** What the model takes from this computer, which is what it costs. */
+function Cost({ cost }: { cost: LocalCost }) {
+  const { contextTokens, lastTokens, mostTokens, compressed, questions, resets } = cost
+  const { cardBytes, cardTotalBytes, ramBytes, ramTotalBytes, cpuPct, tokensPerSecond } = cost
+  return (
+    <div className="mt-1.5 grid grid-cols-2 gap-x-4 gap-y-1.5">
+      <Part
+        name="Context"
+        share={((lastTokens ?? 0) / contextTokens) * 100}
+        text={
+          lastTokens === null
+            ? 'no question yet'
+            : `${lastTokens.toLocaleString()} of ${contextTokens.toLocaleString()}`
+        }
+      />
+      <Part
+        name="Graphics memory"
+        share={((cardBytes ?? 0) / cardTotalBytes) * 100}
+        text={cardBytes === null ? 'unknown' : `${inGb(cardBytes)} of ${inGb(cardTotalBytes)} GB`}
+      />
+      <Part
+        name="RAM"
+        share={((ramBytes ?? 0) / ramTotalBytes) * 100}
+        text={ramBytes === null ? 'measuring' : `${inGb(ramBytes)} of ${inGb(ramTotalBytes)} GB`}
+      />
+      <Part
+        name="Processor"
+        share={cpuPct ?? 0}
+        text={cpuPct === null ? 'measuring' : `${cpuPct.toFixed(0)}%`}
+      />
+      <p className="col-span-2">
+        {tokensPerSecond !== null && `${tokensPerSecond.toFixed(0)} tokens a second. `}
+        {questions.toLocaleString()} questions
+        {mostTokens !== null && `, the longest ${mostTokens.toLocaleString()} tokens`}. The context
+        starts empty with every question.{' '}
+        {compressed
+          ? `${compressed} did not fit and were compressed.`
+          : 'All fitted, none was compressed.'}
+        {resets > 0 && ` ${resets} times the model wrote down what matters and began again.`}
+      </p>
+    </div>
+  )
+}
+
 /** What the model on this computer is doing. It has no limit to show. */
 function LocalStatus({ desk }: { desk: DeskSnapshot }) {
   const { problem, loaded, loading } = desk.local
@@ -144,7 +203,12 @@ function LocalStatus({ desk }: { desk: DeskSnapshot }) {
       : loaded
         ? `${loaded} is loaded`
         : `${desk.settings.localModel} loads with the next question`)
-  return <p className="mt-1.5 text-[13px] text-soft">{text}</p>
+  return (
+    <div className="mt-1.5 text-[13px] text-soft">
+      <p>{text}</p>
+      {desk.local.cost && <Cost cost={desk.local.cost} />}
+    </div>
+  )
 }
 
 /** Always on screen: how much of each model is used, when it resets, and which one is in use. */
