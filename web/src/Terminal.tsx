@@ -26,6 +26,7 @@ import type {
   EarlyRise,
   TerminalCoin,
   CoinListings,
+  PickSummary,
 } from '../../shared/types.ts'
 import {
   Button,
@@ -237,10 +238,32 @@ function Row({ coin, act }: { coin: FeedCoin; act: Act }) {
   )
 }
 
+/** How coins did that the models picked out of the feed by themselves. */
+function Picks({ measured, following, avgPct, wonPct, bar }: PickSummary) {
+  return (
+    <div
+      title={`The most promising coin of the feed, chosen by a model every few minutes and followed without money. ${bar ? `Only coins from priority ${bar} on, because those won more.` : 'Every priority, until the results show that higher ones win more.'}`}
+    >
+      <dt className="text-[13px] text-soft">Picked by the models</dt>
+      <dd className="leading-tight">
+        <b className={`text-lg ${tone(avgPct ?? 0)}`}>
+          {avgPct === null ? 'not yet' : pct(avgPct)}
+        </b>{' '}
+        <span className="text-[13px] text-soft">
+          {avgPct === null
+            ? `${following} being followed`
+            : `per coin, ${Math.round(wonPct ?? 0)}% of ${measured} won, ${following} open`}
+        </span>
+      </dd>
+    </div>
+  )
+}
+
 /** What each strategy makes on every coin it wants, bought or not. This decides which one is next. */
 function Tried({ desk }: { desk: DeskSnapshot }) {
   return (
     <dl className="flex flex-wrap gap-x-7 gap-y-1 px-5 pt-3">
+      <Picks {...desk.agentPicks} />
       {desk.strategyRecord.map(({ strategy, measured, avgPct, following }) => {
         const isInCharge = strategy === desk.pool.strategy
         return (

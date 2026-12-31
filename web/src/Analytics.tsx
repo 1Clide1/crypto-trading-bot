@@ -237,6 +237,7 @@ const JOBS: Record<ModelJob, string> = {
   feed: 'Runs the feed',
   strategy: 'Chooses a strategy',
   screen: 'Works the screen',
+  pick: 'Picks the best of the feed',
   test: 'Connection test',
   trial: 'Compared with others',
 }

@@ -452,6 +452,7 @@ export async function readHistory(db: Database, callsSince: number): Promise<His
         ...measured('newestListingDays', maybe(row.newest_listing_days)),
         ...measured('peakPct', maybe(row.peak_pct)),
         ...measured('endPct', maybe(row.end_pct)),
+        ...known('pick', row.pick as Tryout['pick'] | null),
       }
     }),
     calls: calls.map((row) => ({

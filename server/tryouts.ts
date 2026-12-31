@@ -1,3 +1,5 @@
+import { pickBar } from '../shared/pickBar.ts'
+import type { PickInfo, PickSummary } from '../shared/types.ts'
 import { chanceOdds, questionOf } from '../shared/tradeQuestion.ts'
 import { randomUUID } from 'node:crypto'
 import type { Engine } from '../shared/engine.ts'
@@ -108,7 +110,6 @@ export class Tryouts {
 
   /** Starts following coins that a strategy wants now. Once per coin and strategy in six hours. */
   note(ranked: RankedCoin[]) {
-    const { engine, store } = this.#deps
     const settings = this.#deps.settings()
     const allowed = ranked.filter(
       ({ coin }) =>
@@ -119,7 +120,7 @@ export class Tryouts {
     const now = this.#now()
     const recent = new Set(
       this.#all
-        .filter((tryout) => now - tryout.at < AGAIN_MS)
+        .filter((tryout) => !tryout.pick && now - tryout.at < AGAIN_MS)
         .map((tryout) => `${tryout.strategy}:${tryout.mint}`),
     )
     const room = MOST_COINS - this.mints.length
@@ -127,40 +128,56 @@ export class Tryouts {
       .flatMap(({ coin, wantedBy }) => wantedBy.map((strategy) => ({ coin, strategy })))
       .filter(({ coin, strategy }) => !recent.has(`${strategy}:${coin.mint}`))
       .slice(0, Math.max(0, room))
-    for (const { coin, strategy } of found) {
-      const id = randomUUID()
-      const feePct = settings.feePct + (transferCostPct(coin) ?? 0) / 2
-      const { position } = engine.buy({
-        strategy,
-        candidate: coin,
-        sizeUsd: usualBuyUsd(settings),
-        confidence: null,
-        decisionId: null,
-        settings: { ...settings, feePct },
-        now,
-        id,
-      })
-      const tryout: Tryout = {
-        id,
-        strategy,
-        mint: coin.mint,
-        at: now,
-        priceUsd: coin.priceUsd,
-        status: 'open',
-        position: { ...position, roundTripPct: 2 * feePct },
-        resultPct: null,
-        upFirst: 'pending',
-        launchpad: coin.launchpadId,
-        bundledPct: null,
-        listings: listedOn(coin)?.length ?? null,
-        newestListingDays: newestListingDays(coin, now),
-        peakPct: 0,
-        endPct: null,
-      }
-      this.#all.push(tryout)
-      store.saveTryout(tryout)
-      void this.#addBundledPct(tryout, coin)
+    for (const { coin, strategy } of found) this.#follow(coin, strategy)
+  }
+  /** Follows a coin that a model picked. False when there is no room or it was picked before. */
+  followPick(coin: Candidate, strategy: StrategyId, pick: PickInfo): boolean {
+    if (this.wasPicked(coin.mint) || transferCostPct(coin) === null) return false
+    if (this.mints.length >= MOST_COINS) return false
+    this.#follow(coin, strategy, pick)
+    return true
+  }
+  wasPicked(mint: string): boolean {
+    const since = this.#now() - AGAIN_MS
+    return this.#all.some((tryout) => tryout.pick && tryout.mint === mint && tryout.at >= since)
+  }
+  #follow(coin: Candidate, strategy: StrategyId, pick?: PickInfo) {
+    const { engine, store } = this.#deps
+    const settings = this.#deps.settings()
+    const now = this.#now()
+    const id = randomUUID()
+    const feePct = settings.feePct + (transferCostPct(coin) ?? 0) / 2
+    const { position } = engine.buy({
+      strategy,
+      candidate: coin,
+      sizeUsd: usualBuyUsd(settings),
+      confidence: null,
+      decisionId: null,
+      settings: { ...settings, feePct },
+      now,
+      id,
+    })
+    const tryout: Tryout = {
+      id,
+      strategy,
+      mint: coin.mint,
+      at: now,
+      priceUsd: coin.priceUsd,
+      status: 'open',
+      position: { ...position, roundTripPct: 2 * feePct },
+      resultPct: null,
+      upFirst: 'pending',
+      launchpad: coin.launchpadId,
+      bundledPct: null,
+      listings: listedOn(coin)?.length ?? null,
+      newestListingDays: newestListingDays(coin, now),
+      peakPct: 0,
+      endPct: null,
+      ...(pick ? { pick } : {}),
     }
+    this.#all.push(tryout)
+    store.saveTryout(tryout)
+    void this.#addBundledPct(tryout, coin)
   }
 
   async #addBundledPct(tryout: Tryout, coin: Candidate) {
@@ -215,7 +232,7 @@ export class Tryouts {
     const { feePct, fixedFeeUsd } = settings
     const costPct = 2 * (feePct + (fixedFeeUsd / usualBuyUsd(settings)) * 100)
     return this.#deps.engine.strategies.map(({ id }) => {
-      const paths = this.#all.flatMap(({ strategy, peakPct = 0, endPct }) =>
+      const paths = this.all.flatMap(({ strategy, peakPct = 0, endPct }) =>
         strategy === id && typeof endPct === 'number' ? [{ peakPct, endPct }] : [],
       )
       return {
@@ -233,9 +250,17 @@ export class Tryouts {
     })
   }
 
-  /** Every coin that was followed, for a projection. */
+  /** Coins the rules wanted. What a model picked by itself says nothing about a rule. */
   get all(): Tryout[] {
-    return this.#all
+    return this.#all.filter(({ pick }) => !pick)
+  }
+  /** Coins that models picked by themselves. */
+  get picks(): PickSummary {
+    const own = this.#all.filter(({ pick }) => pick)
+    const results = own.flatMap(({ pick, resultPct }) =>
+      pick && resultPct !== null ? [{ priority: pick.priority, resultPct }] : [],
+    )
+    return { ...summaryOf('picks', own), bar: pickBar(results) }
   }
   clear() {
     this.#all = []
@@ -243,14 +268,14 @@ export class Tryouts {
 
   /** Whether it matters where a coin comes from and how much linked wallets hold. */
   get origins(): OriginRecord {
-    const launchpads = Map.groupBy(this.#all, ({ launchpad }) =>
+    const launchpads = Map.groupBy(this.all, ({ launchpad }) =>
       launchpad ? nameOfLaunchpad(launchpad) : 'unknown',
     )
     const groupsOf = <Label extends string>(
       labels: readonly Label[],
       labelOf: (tryout: Tryout) => Label,
     ) => {
-      const groups = Map.groupBy(this.#all, labelOf)
+      const groups = Map.groupBy(this.all, labelOf)
       return labels.flatMap((label) => {
         const own = groups.get(label)
         return own ? [summaryOf(label, own)] : []
@@ -278,7 +303,7 @@ export class Tryouts {
   #recordOf(strategy: StrategyId): StrategyRecord {
     const { exit } = this.#deps.engine.strategies.find(({ id }) => id === strategy)!
     const question = questionOf(exit, this.#deps.settings().hardStopPct)
-    const own = this.#all.filter((tryout) => tryout.strategy === strategy)
+    const own = this.all.filter((tryout) => tryout.strategy === strategy)
     const results = own.flatMap(({ resultPct }) => (resultPct === null ? [] : [resultPct]))
     const ups = own.filter(({ upFirst }) => upFirst === 'yes').length
     const graded = ups + own.filter(({ upFirst }) => upFirst === 'no').length

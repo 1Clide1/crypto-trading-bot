@@ -34,6 +34,8 @@ interface FeedDeps {
   /** False while neither the user nor an agent is looking. */
   isNeeded: () => boolean
   onChange: () => void
+  /** How many coins the model that compares them can take. The feed offers at least as many. */
+  places?: () => number
 }
 
 /** The one feed on the trading screen: ranked coins at live prices. */
@@ -72,7 +74,10 @@ export class LiveMarketFeed {
     try {
       const all = this.#deps.rank(await this.#deps.coins())
       const listed = [
-        ...fairShare(all.filter(({ status }) => status !== 'small')),
+        ...fairShare(
+          all.filter(({ status }) => status !== 'small'),
+          Math.max(SHOWN, this.#deps.places?.() ?? 0),
+        ),
         ...all.filter(({ status }) => status === 'small').slice(0, SMALL_SHOWN),
       ]
       // Coins that may no longer be shown leave at once, with or without new prices.

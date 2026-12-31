@@ -67,6 +67,22 @@ describe('Tryouts', () => {
     costly.tick('A', 0.94)
     expect(costly.record('scalp').avgPct).toBeLessThan(-7.8)
   })
+  it('a pick of a model is followed the same way, and never counts for the rule', () => {
+    const { tryouts, tick, record, clock } = following()
+    const { coin } = wanted('A', [])
+    const pick = { provider: 'claude' as const, model: 'haiku', priority: 45, among: 30 }
+    expect(tryouts.followPick(coin, 'scalp', pick)).toBe(true)
+    expect(tryouts.followPick(coin, 'scalp', pick)).toBe(false)
+    expect(tryouts.wasPicked('A')).toBe(true)
+    // The rule may still want the same coin, and is measured by itself.
+    tryouts.note([wanted('A', ['scalp'])])
+    tick('A', 0.94)
+    expect(tryouts.picks).toMatchObject({ measured: 1, wonPct: 0, bar: 0 })
+    expect(record('scalp')).toMatchObject({ measured: 1 })
+    expect(tryouts.all).toHaveLength(1)
+    clock.now += 7 * 60 * MIN
+    expect(tryouts.wasPicked('A')).toBe(false)
+  })
   it('takes profit in the strategy’s own slices', () => {
     const { tryouts, tick, record } = following()
     tryouts.note([wanted('A', ['scalp'])])
@@ -277,12 +293,14 @@ function trader(
     paperSold: vi.fn(() => Promise.resolve()),
   }
   const funnel = vi.fn<typeof real.funnel>(() => ({ survivors: [survivor], rejections: [] }))
+  const extraJudges: Partial<Pick<Judges, 'pick' | 'picker'>> = {}
+  const extraTryouts: Partial<Pick<Tryouts, 'followPick'>> = {}
   const desk: Desk = new Desk({
     store,
     usage,
     live,
     costPct: async () => costPct,
-    tryouts: {
+    tryouts: Object.assign(extraTryouts, {
       note: vi.fn(),
       onPrices: vi.fn(),
       clear: vi.fn(),
@@ -292,7 +310,7 @@ function trader(
       origins: { launchpads: [], bundles: [], listings: [], newListings: [] },
       record: [
         {
-          strategy: 'scalp',
+          strategy: 'scalp' as const,
           measured: RULES.enoughCoins,
           following: 0,
           missed: 0,
@@ -307,7 +325,7 @@ function trader(
           targetOdds: 0.5,
         },
       ],
-    },
+    }),
     now: () => market.now,
     engine: {
       ...real,
@@ -320,14 +338,14 @@ function trader(
           ...{ mint, priceUsd: market.price, liquidityUsd: null, at: market.now },
         })),
     },
-    judges: {
+    judges: Object.assign(extraJudges, {
       judge,
       steer,
       tune,
       chooseStrategy: async () => null,
       prepare: vi.fn(),
       activity: [],
-    },
+    }),
     isProven: () => isProven,
     coins: { byMint: async () => [coin] },
     terminal: new Terminal({
@@ -340,8 +358,13 @@ function trader(
     }),
   })
   open.push(desk)
+  const join = (more: typeof extraJudges, followed: typeof extraTryouts) => {
+    Object.assign(extraJudges, more)
+    Object.assign(extraTryouts, followed)
+  }
   return {
     desk,
+    join,
     store,
     live,
     market,
@@ -428,6 +451,84 @@ describe('a strategy that is not proven yet', () => {
       Array.from({ length: 19 }, () => past(-50)),
     )
     expect((await scan(few))[0]).not.toHaveProperty('projection')
+  })
+  it('a model picks the best of the feed: always followed, and bought only after the judges agree', async () => {
+    const picking = async (odds: number, more: Partial<typeof DEFAULT_SETTINGS> = {}) => {
+      const world = trader(odds, { bestStrategy: 'scalp' }, more, 1, 0, false)
+      // Too quiet for the rule of any strategy, so only the agents can want it.
+      Object.assign(world.coin, { m5: { ...world.coin.m5, priceChangePct: 0.5 } })
+      const other = candidate({ mint: 'N', symbol: 'OTHER', ...deep })
+      const ranked = [world.coin, other].map((coin, index): RankedCoin => ({
+        ...{ coin, status: 'waiting', wantedBy: [], isTest: false, fitPct: 60, why: '' },
+        priority: 40 - index,
+      }))
+      const followPick = vi.fn(() => true)
+      const pick = vi.fn(async (coins: Candidate[]) => ({
+        ...{
+          provider: 'claude' as const,
+          model: 'haiku',
+          among: coins.length,
+          why: 'Broad buying.',
+        },
+        coin: coins[0]!,
+      }))
+      world.join({ pick, picker: () => 'claude' as const }, { followPick })
+      world.funnel.mockReturnValue({
+        survivors: [],
+        rejections: [
+          {
+            ...{
+              mint: 'M',
+              symbol: 'COIN',
+              stage: 'signal' as const,
+              check: 'no-entry',
+              detail: '',
+            },
+            ...{ benchMinutes: 0, at: NOON },
+          },
+        ],
+      })
+      world.desk.start()
+      await world.desk.scan()
+      world.desk.onFeed(ranked)
+      await world.desk.pickTurn()
+      return { ...world, pick, followPick }
+    }
+    const good = await picking(0.7)
+    expect(good.pick.mock.calls[0]![0].map(({ mint }) => mint)).toEqual(['M', 'N'])
+    expect(good.followPick).toHaveBeenCalledWith(good.coin, 'scalp', {
+      ...{ provider: 'claude', model: 'haiku', among: 2, priority: 40 },
+    })
+    expect(good.desk.positions).toMatchObject([{ mint: 'M', pickedBy: 'agents', isPractice: true }])
+    expect(good.live.paperBought).not.toHaveBeenCalled()
+    // Not again right away.
+    await good.desk.pickTurn()
+    expect(good.pick).toHaveBeenCalledTimes(1)
+    const doubted = await picking(0.1)
+    expect(doubted.followPick).toHaveBeenCalledTimes(1)
+    expect(doubted.desk.positions).toEqual([])
+    const full = await picking(0.7, { maxOpenCoins: 0 })
+    expect(full.followPick).toHaveBeenCalledTimes(1)
+    expect(full.judge).not.toHaveBeenCalled()
+  })
+  it('a coin that no rule wants now stays open for the agents, one that broke a rule does not', async () => {
+    const benched = async (check: string) => {
+      const world = trader(0.7)
+      world.funnel.mockReturnValue({
+        survivors: [],
+        rejections: [
+          {
+            ...{ mint: 'M', symbol: 'COIN', stage: 'free' as const, check, detail: '' },
+            ...{ benchMinutes: 5, at: NOON },
+          },
+        ],
+      })
+      world.desk.start()
+      await world.desk.scan()
+      return world.store.benched(NOON + 1).has('M')
+    }
+    expect([await benched('no-entry'), await benched('min-score')]).toEqual([false, false])
+    expect([await benched('min-liquidity'), await benched('bundled')]).toEqual([true, true])
   })
   it('leaves a coin alone that is too expensive to trade', async () => {
     const world = trader(0.7, {}, {}, 5)

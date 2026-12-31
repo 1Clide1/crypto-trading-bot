@@ -740,6 +740,19 @@ export interface Tryout {
   checkedAt?: number
   peakPct?: number
   endPct?: number | null
+  /** A model picked it out of the feed by itself. Missing: the rule of the strategy wanted it. */
+  pick?: PickInfo
+}
+export interface PickInfo {
+  provider: ProviderId
+  model: string
+  /** Its priority in the feed at that moment, and how many coins it was compared with. */
+  priority: number
+  among: number
+}
+/** What coins made that models picked by themselves, and how high a coin has to stand for that. */
+export interface PickSummary extends GroupRecord {
+  bar: number
 }
 /** What selling everything at one target would have made on average, after costs. */
 export interface TargetRecord {
@@ -812,7 +825,8 @@ export interface FeedPick {
 }
 /** How one part of the feed did after an hour, with the expected cost of trading taken off. */
 /** What a model is asked to do. */
-export type ModelJob = 'judge' | 'check' | 'feed' | 'strategy' | 'screen' | 'test' | 'trial'
+export type ModelJob =
+  'judge' | 'check' | 'feed' | 'strategy' | 'screen' | 'pick' | 'test' | 'trial'
 /** How models did on exactly the same questions. */
 export interface TrialScore {
   model: string
@@ -1063,6 +1077,7 @@ export interface DeskSnapshot {
   terminal: TerminalState
   live: LiveState
   strategyRecord: StrategyRecord[]
+  agentPicks: PickSummary
   originRecord: OriginRecord
   targetRecord: TargetRecord[]
   /** The agents' current adjustments to the user's settings. */

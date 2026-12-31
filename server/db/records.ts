@@ -356,6 +356,12 @@ export const SCHEMAS: { [Name in Kind]: z.ZodType<Records[Name]> } = {
     checkedAt: time.optional(),
     peakPct: amount.optional(),
     endPct: change.nullable().optional(),
+    pick: z
+      .strictObject({
+        ...{ provider, model: text.min(1), priority: percent },
+        among: z.number().int().positive(),
+      })
+      .optional(),
   }),
   live: z.looseObject({
     address: text.nullable(),
@@ -958,6 +964,7 @@ export const WRITERS: { [Name in Kind]: (trx: Write, record: Records[Name]) => P
         mint: record.mint,
         at: on(record.at),
         price_usd: record.priceUsd,
+        pick: record.pick ? json(record.pick) : null,
         ...row,
       })
       .onConflict((conflict) => conflict.column('id').doUpdateSet(row))

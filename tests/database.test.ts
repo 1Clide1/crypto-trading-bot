@@ -173,6 +173,7 @@ describe.skipIf(!config)('the database', () => {
       '0018_near_fits',
       '0019_by_hand_and_gaps',
       '0020_own_question',
+      '0021_picks',
     ])
   }, 170_000)
   beforeEach(async () => {
@@ -202,6 +203,8 @@ describe.skipIf(!config)('the database', () => {
     store.savePick(pick)
     store.saveTryout(tryout())
     store.saveTryout(tryout({ id: 't2', bundledPct: null, launchpad: null, peakPct: 0 }))
+    const chosen = { provider: 'local' as const, model: 'Qwen', priority: 41.5, among: 25 }
+    store.saveTryout(tryout({ id: 't3', pick: chosen }))
     store.addEquity({ at: NOON, pool: 1, equityUsd: 99.123456789 })
     await store.settle()
     expect(store.health).toMatchObject({ isUp: true, waiting: 0, issues: 0 })

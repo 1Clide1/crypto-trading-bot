@@ -337,6 +337,7 @@ export interface Tables {
     newest_listing_days: MaybeExact
     position: Json
     unknown_fields: Generated<string[]>
+    pick: Json
   }
   feed_picks: {
     id: string

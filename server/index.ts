@@ -8,6 +8,7 @@ import { extname, join, normalize, sep } from 'node:path'
 import { json as readJson } from 'node:stream/consumers'
 import { z } from 'zod'
 import { MIN_MCAP_USD, whyNotBuyable, whyNotShown } from '../shared/coinRules.ts'
+import { CAPACITY } from '../shared/capacity.ts'
 import { nameOfLaunchpad } from '../shared/launchpads.ts'
 import { LOOK_REASONS, describeLooks } from '../shared/looks.ts'
 import type { LookReason } from '../shared/looks.ts'
@@ -323,6 +324,10 @@ const marketFeed: LiveMarketFeed = new LiveMarketFeed({
   },
   isNeeded: () => clients.size > 0 || desk.running,
   onChange: changed,
+  places: () => {
+    const provider = judges.picker(desk.settings)
+    return provider ? CAPACITY[provider].coins : 0
+  },
 })
 const candleLog = new CandleLog({ store })
 const looks = new CoinLooks({ store, settings: () => desk.settings })
@@ -495,6 +500,7 @@ void signIns.watch()
 setInterval(() => {
   desk.startIfReady()
   void desk.pilotTurn()
+  void desk.pickTurn()
   // The moving chart is for someone who looks. It shares its source with the price history.
   if (clients.size) void terminal.refreshCoin()
   live.reconcile()

@@ -77,6 +77,10 @@ What was asked for, and where it stands. The plan itself is in [LEARNING_LOOP.md
 | Trend, swing and mean reversion strategies from the user's list                | Built as three candidates in the lab. They need more price history                                                    |
 | Longer trades need 60% wins, ideally 70%, and 70% certainty that it is no luck | Built                                                                                                                 |
 | Menus in the style of the app, that fit every window                           | Built for all four menus. The feed is readable on a narrow screen again                                               |
+| How many coins each model compares at once, how fast and for how much          | Haiku and Sonnet measured, 80 at once. Local models follow when the PC is free                                        |
+| Is a dearer model worth it, on the same real coins                             | Built in the analytics. Needs 50 shared results                                                                       |
+| Models pick coins from the whole feed, and get stricter when that is proven    | Built. Followed without money, bought on paper after the judges                                                       |
+| The feed offers as many coins as the model can compare                         | Built                                                                                                                 |
 | Splash screen and guided first start with a character                          | Not started. Comes last                                                                                               |
 | Hourly, daily, monthly, yearly and all-time tests: back, blind and future      | Results per period, backtests and blind test at three lengths built, v0.8.0. The future test for longer trades is not |
 | More strategies with evidence that they work                                   | Not started, step 6                                                                                                   |

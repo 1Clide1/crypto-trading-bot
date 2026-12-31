@@ -319,6 +319,27 @@ export const BROKEN: Broken[] = [
     'fifteenthReview',
   ),
   broken(
+    'The bar for picks rises only when that is proven',
+    'shared/pickBar.ts',
+    `> CLEARLY * luck &&`,
+    `> -1 &&`,
+    'tests/comparing',
+  ),
+  broken(
+    'A pick is bought only after the judges agree',
+    'server/desk.ts',
+    `const hasRoom = this.positions.length < this.settings.maxOpenCoins`,
+    `const hasRoom = true as boolean`,
+    'tests/learning',
+  ),
+  broken(
+    'A pick of a model is no result of a rule',
+    'server/tryouts.ts',
+    `return this.#all.filter(({ pick }) => !pick)`,
+    `return this.#all`,
+    'tests/learning',
+  ),
+  broken(
     'Longer trades need more wins than day trades',
     'shared/profit.ts',
     `style === 'day' ? WIN_RATE : LONG_WIN_RATE`,

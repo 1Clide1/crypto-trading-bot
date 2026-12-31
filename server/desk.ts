@@ -63,6 +63,7 @@ import {
   neededOdds,
   questionOf,
 } from '../shared/tradeQuestion.ts'
+import { CAPACITY } from '../shared/capacity.ts'
 import { projectBalance } from './projection.ts'
 import { projectTrade, projectedTooLow } from './tradeProjection.ts'
 import type { Background, Judges } from './agents/judges.ts'
@@ -117,7 +118,8 @@ export interface DeskDeps {
   briefing?: (coin: Candidate, failure: DeskSnapshot['failure']) => Background['briefing']
   /** False once enough answers show that it does not help. */
   isBriefingUsed?: () => boolean
-  judges: Pick<Judges, 'judge' | 'prepare' | 'activity' | 'tune' | 'steer' | 'chooseStrategy'>
+  judges: Pick<Judges, 'judge' | 'prepare' | 'activity' | 'tune' | 'steer' | 'chooseStrategy'> &
+    Partial<Pick<Judges, 'pick' | 'picker'>>
   /** Asks several models the same, to find out which is best. */
   compare?: Judges['compare']
   terminal: Pick<Terminal, 'state' | 'look' | 'gesture' | 'showFeed' | 'reveal' | 'showCoin'>
@@ -129,7 +131,7 @@ export interface DeskDeps {
     Tryouts,
     'note' | 'mints' | 'onPrices' | 'record' | 'origins' | 'targets' | 'clear'
   > &
-    Partial<Pick<Tryouts, 'all'>>
+    Partial<Pick<Tryouts, 'all' | 'picks' | 'followPick' | 'wasPicked'>>
   /** Repeats trades with real money when the user has turned that on. */
   live?: Pick<LiveBroker, 'paperBought' | 'paperSold'> & Partial<Pick<LiveBroker, 'hasCopy'>>
   /** Whether a strategy passed its tests. Until then it trades at half size. */
@@ -178,6 +180,8 @@ export class Desk {
   #review: SearchReview = emptyReview()
   #reviewedAt = 0
   #piloting: Promise<void> | null = null
+  #picking = false
+  #pickedAt = 0
   #pilotedAt = 0
   #pilot: Pilot
   /** While it is the user, the agents do nothing except run stops. */
@@ -594,12 +598,91 @@ export class Desk {
     })
     return 'Sold on paper'
   }
+  /** Coins a model may pick: the highest of the feed that could be bought at all. */
+  #pickable(limit: number): RankedCoin[] {
+    const { tryouts, store } = this.#deps
+    const benched = store.benched(this.#now())
+    const bar = tryouts?.picks?.bar ?? 0
+    return this.#ranked
+      .filter(
+        ({ coin, status, isTest, priority }) =>
+          !isTest &&
+          (status === 'ready' || status === 'close' || status === 'waiting') &&
+          priority >= bar &&
+          whyNotBuyable(coin, this.settings) === null &&
+          !this.#bought.has(coin.mint) &&
+          !benched.has(coin.mint) &&
+          !tryouts?.wasPicked?.(coin.mint),
+      )
+      .slice(0, limit)
+  }
+  /**
+   * A model compares the best of the feed and picks the most promising coin. It is always followed
+   * without money, which shows whether models pick well. The pool buys it only after the judges and
+   * every limit agreed, as with any other coin.
+   */
+  async pickTurn(): Promise<void> {
+    const { judges, tryouts } = this.#deps
+    if (!judges.pick || !tryouts?.followPick || this.#picking || !this.#mayPick()) return
+    const provider = judges.picker?.(this.settings)
+    if (!provider || this.#now() - this.#pickedAt < CAPACITY[provider].everyMs) return
+    const offered = this.#pickable(CAPACITY[provider].coins)
+    // One coin alone cannot be compared with anything.
+    if (offered.length < 2) return
+    this.#picking = true
+    this.#pickedAt = this.#now()
+    const { signal } = this.#abort
+    try {
+      const { strategy } = this.pool
+      const question = questionOf(this.#infoOf(strategy).exit, this.settings.hardStopPct)
+      const picked = await judges.pick(
+        offered.map(({ coin }) => coin),
+        question,
+        this.settings,
+      )
+      if (!picked || this.#interrupted(signal)) return
+      const { coin, among, model, why } = picked
+      if (!coin)
+        return this.say(picked.provider, 'info', `Compared ${among} coins and would buy none.`)
+      const { priority } = offered.find((entry) => entry.coin.mint === coin.mint)!
+      tryouts.followPick(coin, strategy, {
+        ...{ provider: picked.provider, model, among },
+        priority: Math.min(100, Math.max(0, priority)),
+      })
+      this.say(
+        picked.provider,
+        'info',
+        `Picked ${coin.symbol} out of ${among} coins. ${why}`,
+        coin.mint,
+      )
+      const hasRoom = this.positions.length < this.settings.maxOpenCoins
+      if (hasRoom && this.checkUsage()) {
+        const outcome = await this.#consider(coin, signal)
+        this.say('desk', 'info', `${coin.symbol}, the pick of the feed: ${outcome}.`, coin.mint)
+      }
+    } catch (error) {
+      if (!this.#interrupted(signal))
+        this.say('desk', 'warn', `Comparing the feed failed: ${(error as Error).message}`)
+    } finally {
+      this.#picking = false
+    }
+  }
+  #mayPick = () =>
+    this.running &&
+    !this.study &&
+    this.control === 'agents' &&
+    this.pausedUntil === null &&
+    this.#scanning !== this.#abort &&
+    this.#deps.store.canBuy
   /** Puts the coin on screen through the same filters, judges and limits as any other. */
   async #considerOpenCoin(signal: AbortSignal): Promise<string> {
-    const { coins, engine, store, terminal } = this.#deps
-    const mint = terminal.state.coin?.details.mint
-    const coin = (await coins.byMint(mint ? [mint] : [], signal))[0]
-    if (!coin) return 'No market data for this coin yet'
+    const mint = this.#deps.terminal.state.coin?.details.mint
+    const coin = (await this.#deps.coins.byMint(mint ? [mint] : [], signal))[0]
+    return coin ? this.#consider(coin, signal) : 'No market data for this coin yet'
+  }
+  /** Its price is read again before anything is bought, so these figures may be some seconds old. */
+  async #consider(coin: Candidate, signal: AbortSignal): Promise<string> {
+    const { engine, store } = this.#deps
     const refused = whyNotBuyable(coin, this.settings)
     if (refused) return `Not allowed: ${refused}`
     if (this.#bought.has(coin.mint)) return 'Already bought once'
@@ -1272,7 +1355,10 @@ export class Desk {
   }
 
   #reject(rejection: Rejection) {
-    this.#deps.store.bench(rejection.mint, rejection.at + rejection.benchMinutes * MIN)
+    // That no rule wants a coin now is no reason to keep the agents from it, or to miss it when one
+    // does a moment later. Everything else is.
+    if (rejection.check !== 'no-entry' && rejection.check !== 'min-score')
+      this.#deps.store.bench(rejection.mint, rejection.at + rejection.benchMinutes * MIN)
     this.#deps.onRejected?.(rejection)
     this.#rejections.unshift(rejection)
     this.#review.turnedDownBy[rejection.check] =
@@ -1654,6 +1740,9 @@ export class Desk {
       agents: this.#deps.judges.activity,
       tuning: this.#tuning,
       strategyRecord: this.#record(),
+      agentPicks: this.#deps.tryouts?.picks ?? {
+        ...{ label: 'picks', measured: 0, following: 0, avgPct: null, wonPct: null, bar: 0 },
+      },
       originRecord: this.#origins(),
       targetRecord: this.#deps.tryouts?.targets ?? [],
       pilotSteps: this.#pilot.steps,

@@ -22,7 +22,9 @@ import type { UsageTracker } from './usage.ts'
 import { TUNING_PROMPT, TUNING_SCHEMA, readTuning, tuningRequest } from './tuning.ts'
 import type { FeedReview, SearchReview } from './tuning.ts'
 import { PILOT_SCHEMA, pilotPrompt, describeRecord } from './pilot.ts'
+import { CAPACITY } from '../../shared/capacity.ts'
 import { BusyComputer } from '../local/cost.ts'
+import { COMPARE_PROMPT, COMPARE_SCHEMA, pickBest, whyOf } from './comparing.ts'
 import { askClaude, prepareClaude } from './claude.ts'
 import { askGrok } from './grok.ts'
 
@@ -339,6 +341,16 @@ const modelFor = (provider: ProviderId, job: ModelJob, settings: Settings): stri
         ? settings.claudeJudgeModel
         : settings.claudeModel
 
+/** The coin a model picked out of the feed. */
+export interface ModelPick {
+  provider: ProviderId
+  model: string
+  among: number
+  /** null: it would buy none of them. */
+  coin: Candidate | null
+  why: string
+}
+
 export type AskFn = (request: Ask, usage: UsageTracker) => Promise<Reply>
 
 const ASK: Record<ProviderId, AskFn> = {
@@ -482,6 +494,55 @@ export class Judges {
       const value = await this.#consult(provider, 'screen', settings, question)
       return value === null ? null : { provider, value }
     }, Promise.resolve(null))
+  }
+
+  /**
+   * Which coin of the feed is the most promising. Any model may propose one, because a pick buys
+   * nothing: the coin is followed without money, and judged like any other before the pool buys it.
+   */
+  async pick(
+    coins: Candidate[],
+    question: TradeQuestion,
+    settings: Settings,
+  ): Promise<ModelPick | null> {
+    const provider = this.picker(settings)
+    if (!provider) return null
+    const model = modelFor(provider, 'pick', settings)
+    const { most, coins: limit } = CAPACITY[provider]
+    const compared = coins.slice(0, limit)
+    const ask = async (prompt: string): Promise<Reply> => {
+      const startedAt = Date.now()
+      try {
+        const reply = await this.#ask[provider](
+          {
+            ...{ prompt, model, system: COMPARE_PROMPT, schema: COMPARE_SCHEMA },
+            timeoutMs: 45_000,
+          },
+          this.#usage,
+        )
+        const latencyMs = answeredIn(startedAt, reply)
+        this.#usage.record(provider, { ...reply, job: 'pick', latencyMs })
+        return reply
+      } catch (failure) {
+        const latencyMs = Date.now() - startedAt
+        const error = (failure as Error).message.slice(0, 240)
+        if (!(failure instanceof BusyComputer))
+          this.#usage.record(provider, { model, job: 'pick', tokens: 0, latencyMs, error })
+        throw failure
+      }
+    }
+    const found = await pickBest(ask, compared, question, most).catch(() => null)
+    if (!found) return null
+    const last = found.replies.at(-1)
+    return {
+      ...{ provider, model: last?.model ?? model, among: compared.length },
+      coin: found.best === null ? null : compared[found.best]!,
+      why: whyOf(last?.value),
+    }
+  }
+  /** Who compares the coins now. null: nobody is available. */
+  picker(settings: Settings): ProviderId | null {
+    return leadOf(this.#usage.routing(settings).active) ?? null
   }
 
   /** One question that is not about judging a coin. null when it could not be answered. */
