@@ -519,6 +519,29 @@ describe('a strategy that is not proven yet', () => {
     expect(full.followPick).toHaveBeenCalledTimes(1)
     expect(full.judge).not.toHaveBeenCalled()
   })
+
+  it('marks only coins being compared and clears both after a failed pick', async () => {
+    const world = trader(0.7)
+    const seen: string[][] = []
+    world.join(
+      {
+        picker: () => 'claude',
+        pick: async () => {
+          seen.push(world.desk.snapshot().comparing.map((row) => row.mint))
+          throw new Error('No answer')
+        },
+      },
+      { followPick: () => true },
+    )
+    world.funnel.mockReturnValue({ survivors: [], rejections: [] })
+    world.desk.start()
+    await world.desk.scan()
+    world.desk.onFeed([wanted('M', []), wanted('N', [])])
+    await world.desk.pickTurn()
+    expect(seen).toEqual([['M', 'N']])
+    expect(world.desk.snapshot().comparing).toEqual([])
+    expect(world.judge).not.toHaveBeenCalled()
+  })
   it('waits longer after every comparison that failed, and asks nobody without a place', async () => {
     const world = trader(0.7, {}, {}, 1, 0, false)
     const coins = ['M', 'N'].map((mint) => candidate({ mint, symbol: mint, ...deep }))

@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import type { AgentActivity, DeskSnapshot, ProviderId, ProviderUsage } from '../../shared/types.ts'
-import { nameOf, when } from './lib.tsx'
+import { isNews } from './activity.ts'
+import { nameOf, when, STRATEGY, useNow } from './lib.tsx'
 
 /** Each kind of work has its own colour, whichever model does it. */
 const CATCH = { name: 'Looks for the catch', color: 'var(--pink)' }
@@ -274,6 +275,12 @@ function Speech({ words }: { words: Words }) {
 function Agent({ agent, desk }: { agent: AgentActivity; desk: DeskSnapshot }) {
   const usage = desk.usage.find((entry) => entry.provider === agent.provider)
   const mood = moodOf(agent, usage)
+  const now = useNow()
+  const [latest] = desk.switches
+  const change =
+    latest?.from && isNews(latest, now) && mood === 'resting' && usage?.level === 'ok'
+      ? `${STRATEGY[latest.from]} to ${STRATEGY[latest.to]}. ${latest.reason}`
+      : null
   const said = mood === 'keen' || mood === 'doubtful' ? agent.said : null
   const { name, color } = jobOf(agent)
   return (
@@ -282,7 +289,7 @@ function Agent({ agent, desk }: { agent: AgentActivity; desk: DeskSnapshot }) {
     >
       <Speech
         words={{
-          text: speech(agent, mood, desk),
+          text: change ?? speech(agent, mood, desk),
           symbol: said?.symbol ?? null,
           odds: said?.pUpFirst ?? null,
           isThinking: mood === 'thinking',

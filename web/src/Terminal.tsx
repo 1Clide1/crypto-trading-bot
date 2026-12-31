@@ -116,7 +116,7 @@ function Pointer({ desk }: { desk: DeskSnapshot }) {
   )
 }
 
-function Row({ coin, act }: { coin: FeedCoin; act: Act }) {
+function Row({ coin, act, stage }: { coin: FeedCoin; act: Act; stage: string | undefined }) {
   const trades = coin.buys + coin.sells
   const moved = coin.tickPct ? (coin.tickPct > 0 ? 'tick-up' : 'tick-down') : ''
   return (
@@ -124,6 +124,11 @@ function Row({ coin, act }: { coin: FeedCoin; act: Act }) {
       <button
         type="button"
         data-target={`coin:${coin.mint}`}
+        style={
+          stage
+            ? { backgroundColor: 'var(--c-well)', boxShadow: 'inset 3px 0 var(--violet)' }
+            : undefined
+        }
         onClick={() => act('open', coin.mint)}
         className="grid min-h-18 w-full grid-cols-[1.6rem_minmax(0,1fr)_4.6rem_3.4rem] items-center gap-x-2 border-t border-line px-3 py-1.5 text-left hover:bg-well md:grid-cols-[3rem_minmax(0,2.6fr)_repeat(4,minmax(0,0.8fr))_minmax(0,1.1fr)] md:gap-x-4 md:px-5"
       >
@@ -136,6 +141,7 @@ function Row({ coin, act }: { coin: FeedCoin; act: Act }) {
           <CoinIcon icon={coin.icon} symbol={coin.symbol} className="size-6 md:size-9" />
           <span className="min-w-0 flex-1">
             <span className="flex flex-wrap items-center gap-x-2">
+              {stage && <b className="text-[13px] text-violet">{stage}</b>}
               {coin.launchpadId && (
                 <span className="flex max-md:hidden">
                   <LaunchpadIcon id={coin.launchpadId} isTest={coin.isTest} />
@@ -370,6 +376,11 @@ function Feed({ desk, act }: { desk: DeskSnapshot; act: Act }) {
   )
   const launchpads = [...new Set(coins.flatMap(({ launchpadId }) => launchpadId ?? []))]
   if (launchpad && !launchpads.includes(launchpad)) launchpads.push(launchpad)
+  const active = new Map<string, string>()
+  if (desk.running && desk.control === 'agents') {
+    for (const coin of desk.comparing) active.set(coin.mint, 'Comparing')
+    for (const coin of desk.checking) active.set(coin.mint, 'Checking')
+  }
   const isFiltered = group !== null || launchpad !== '' || section !== 'all'
   useEffect(() => {
     // A filter is only for the user's own view, so the agents' place in the list does not fit it.
@@ -437,7 +448,7 @@ function Feed({ desk, act }: { desk: DeskSnapshot; act: Act }) {
       </div>
       <ul ref={list} className="h-[60vh] overflow-y-auto">
         {shown.map((coin) => (
-          <Row key={coin.mint} coin={coin} act={act} />
+          <Row key={coin.mint} coin={coin} act={act} stage={active.get(coin.mint)} />
         ))}
         {coins.length > 0 && !shown.length && (
           <li className="p-10 text-center text-soft">No coin fits this filter right now.</li>

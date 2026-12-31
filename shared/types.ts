@@ -1125,6 +1125,9 @@ export interface DeskSnapshot {
   switches: StrategySwitch[]
   /** How often the strategy in charge fails now, and above which share it is replaced. */
   failure: { pct: number | null; trades: number; limitPct: number }
+  recentTrades: Pick<Trade, 'id' | 'symbol' | 'pnlUsd' | 'closedAt'>[]
+  comparing: Pick<Candidate, 'symbol' | 'mint'>[]
+  checking: Pick<Candidate, 'symbol' | 'mint'>[]
   positions: Position[]
   candidates: ScoredCandidate[]
   rejections: Rejection[]

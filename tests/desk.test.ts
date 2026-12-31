@@ -194,6 +194,34 @@ function setup(
   open.push(desk)
   return { market, store, usage, desk, judge, engine, tune, steer, terminal, chooseStrategy }
 }
+
+it('stops showing a cancelled lookup even if the source is slow to answer', async () => {
+  const { desk, engine } = setup()
+  const wait = Promise.withResolvers<Candidate>()
+  engine.enrich = () => wait.promise
+  desk.start()
+  const scan = desk.scan()
+  await vi.waitFor(() => expect(desk.snapshot().checking).toHaveLength(1))
+  desk.takeOver()
+  const visible = desk.snapshot().checking
+  wait.resolve(coin)
+  await scan
+  expect(visible).toEqual([])
+})
+
+it('clears an inspection that failed before the judges were asked', async () => {
+  const { desk, engine, judge } = setup()
+  const seen: string[][] = []
+  engine.enrich = async () => {
+    seen.push(desk.snapshot().checking.map((row) => row.mint))
+    throw new Error('No facts')
+  }
+  desk.start()
+  await desk.scan()
+  expect(seen).toEqual([[coin.mint]])
+  expect(desk.snapshot().checking).toEqual([])
+  expect(judge).not.toHaveBeenCalled()
+})
 async function bought(options: Parameters<typeof setup>[0] = {}) {
   const bench = setup(options)
   bench.desk.start()

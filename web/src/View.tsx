@@ -1,12 +1,14 @@
 import type { DeskSnapshot } from '../../shared/types.ts'
+import { currentStep, STEPS } from './activity.ts'
 import { Terminal } from './Terminal.tsx'
-import { Button, TINT, Problem, nameOf, post, useAction } from './lib.tsx'
+import { Button, TINT, Problem, nameOf, post, useAction, useNow } from './lib.tsx'
 
 /** The trading screen, who is working it, and the last thing an agent did. */
 export function View({ desk, theme }: { desk: DeskSnapshot; theme: string }) {
   const { error, busy, run } = useAction()
   const mine = desk.control === 'user'
   const step = desk.pilotSteps[0]
+  const current = currentStep(desk, useNow())
   return (
     <section
       aria-label="Trading screen"
@@ -16,13 +18,35 @@ export function View({ desk, theme }: { desk: DeskSnapshot; theme: string }) {
         role="status"
         className={`flex flex-wrap items-center gap-2 px-4 py-2 ${mine ? 'bg-pink text-on-fill' : ''}`}
       >
-        <p className="min-w-0 flex-1 basis-60 font-medium">
-          {mine
-            ? 'You are in control. The agents have stopped.'
-            : desk.running
-              ? 'The agents are working this screen.'
-              : 'Live market. Start the agents to watch them work.'}
-        </p>
+        <div className="min-w-0 flex-1 basis-64">
+          <ol
+            className="flex flex-wrap items-center gap-x-1 gap-y-1 text-[13px] font-medium"
+            aria-label="Current step"
+          >
+            {STEPS.map((label, index) => (
+              <li key={label} className="flex items-center gap-1">
+                {index > 0 && (
+                  <span aria-hidden="true" className="opacity-50">
+                    ›
+                  </span>
+                )}
+                <span
+                  aria-current={current.step === label ? 'step' : undefined}
+                  className={
+                    current.step === label
+                      ? 'rounded-md bg-violet px-2 py-1 text-on-fill'
+                      : mine
+                        ? ''
+                        : 'text-soft'
+                  }
+                >
+                  {label}
+                </span>
+              </li>
+            ))}
+          </ol>
+          <p className="mt-1 text-sm font-medium">{current.detail}</p>
+        </div>
         <Button
           look={mine ? 'solid' : 'main'}
           disabled={busy || !desk.running}

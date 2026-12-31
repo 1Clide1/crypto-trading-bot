@@ -1,6 +1,6 @@
 import { GAP_MS, catchUp } from './engine/downtime.ts'
 import type { CandleBar } from './engine/candles.ts'
-import { isDeskTrade } from '../shared/types.ts'
+import { isDeskTrade, isByTheRules } from '../shared/types.ts'
 import { headsUps } from '../shared/headsUp.ts'
 import { fitPctOf, isCloseEnough, signalsFor } from './engine/strategies.ts'
 import type { MarketMood } from '../shared/market.ts'
@@ -71,6 +71,20 @@ import type { Background, Judges } from './agents/judges.ts'
 import type { Terminal } from './terminal.ts'
 import type { LiveBroker } from './live/broker.ts'
 import type { Tryouts } from './tryouts.ts'
+
+export function windowTrades(pool: Pool, trades: Trade[]): DeskSnapshot['recentTrades'] {
+  return trades
+    .filter(
+      (trade) =>
+        isByTheRules(trade) &&
+        trade.pool === pool.number &&
+        trade.strategy === pool.strategy &&
+        trade.openedAt >= pool.strategySince,
+    )
+    .sort((left, right) => left.closedAt - right.closedAt)
+    .slice(-RULES.failureWindow)
+    .map(({ id, symbol, pnlUsd, closedAt }) => ({ id, symbol, pnlUsd, closedAt }))
+}
 
 const SETTINGS_UNKNOWN =
   'Your settings are still being read from the database. Try again in a moment.'
@@ -649,12 +663,24 @@ export class Desk {
       .finally(() => (this.#picking = null))
     await this.#picking
   }
+  #comparing: { coins: DeskSnapshot['comparing']; signal: AbortSignal } | null = null
+  #checking = new Map<Pick<Candidate, 'mint' | 'symbol'>, AbortSignal>()
   async #pickOne(offered: RankedCoin[], signal: AbortSignal): Promise<void> {
     const { judges, tryouts } = this.#deps
     const { strategy } = this.pool
     const question = questionOf(this.#infoOf(strategy).exit, this.settings.hardStopPct)
     const coins = offered.map(({ coin }) => coin)
-    const picked = await judges.pick!(coins, question, this.settings)
+    const compare = async () => {
+      this.#comparing = { coins: coins.map(({ mint, symbol }) => ({ mint, symbol })), signal }
+      try {
+        this.#deps.onChange?.()
+        return await judges.pick!(coins, question, this.settings)
+      } finally {
+        this.#comparing = null
+        this.#deps.onChange?.()
+      }
+    }
+    const picked = await compare()
     if (this.#interrupted(signal)) return
     this.#failedPicks = picked?.coin ? 0 : this.#failedPicks + 1
     if (!picked) return
@@ -1128,7 +1154,19 @@ export class Desk {
   /** Adds contract facts. null = a hard fact ruled it out. */
   async #inspect(scored: ScoredCandidate, signal: AbortSignal): Promise<ScoredCandidate | null> {
     const { engine } = this.#deps
-    const coin = await engine.enrich(scored.candidate, signal)
+    const inspect = async () => {
+      const { mint, symbol } = scored.candidate
+      const entry = { mint, symbol }
+      this.#checking.set(entry, signal)
+      try {
+        this.#deps.onChange?.()
+        return await engine.enrich(scored.candidate, signal)
+      } finally {
+        this.#checking.delete(entry)
+        this.#deps.onChange?.()
+      }
+    }
+    const coin = await inspect()
     const updated = {
       ...scored,
       candidate: coin,
@@ -1766,6 +1804,9 @@ export class Desk {
       pools: this.#summaries(),
       switches: store.strategySwitches().toReversed(),
       failure: this.#failure(),
+      recentTrades: windowTrades(this.pool, store.trades()),
+      comparing: this.#comparing && !this.#comparing.signal.aborted ? this.#comparing.coins : [],
+      checking: [...this.#checking].flatMap(([coin, signal]) => (signal.aborted ? [] : [coin])),
       positions: this.positions,
       candidates: this.#candidates,
       rejections: this.#rejections,

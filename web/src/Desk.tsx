@@ -1,3 +1,4 @@
+import { outcome } from './activity.ts'
 import { useState } from 'react'
 import type { Decision, DeskSnapshot, FeedEvent } from '../../shared/types.ts'
 import { modelName } from '../../shared/localModels.ts'
@@ -288,7 +289,7 @@ export function Trades({ desk }: { desk: DeskSnapshot }) {
                 </span>
               </span>
               <span className={tone(trade.pnlUsd)}>
-                {signed(trade.pnlUsd)} ({pct(trade.pnlPct)})
+                {outcome(trade.pnlUsd)} · {signed(trade.pnlUsd)} ({pct(trade.pnlPct)})
               </span>
             </li>
           ))}

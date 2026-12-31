@@ -1,3 +1,5 @@
+import { RULES } from '../../shared/playbook.ts'
+import { changeDuring, outcome, isNews as hasSwitched } from './activity.ts'
 import { useState } from 'react'
 import type { DeskSnapshot, StrategyId } from '../../shared/types.ts'
 import {
@@ -13,9 +15,6 @@ import {
   useNow,
   when,
 } from './lib.tsx'
-
-/** How long a change of strategy stays in view on its own. */
-const NEWS_MS = 30_000
 
 /** The name rolls over to the next one, so a change is seen but does not startle. */
 function StrategyName({ strategy }: { strategy: StrategyId }) {
@@ -41,31 +40,66 @@ function StrategyName({ strategy }: { strategy: StrategyId }) {
 
 /** The one paper balance, who trades it, and what every pool together came to. */
 export function PoolBar({ desk }: { desk: DeskSnapshot }) {
-  const { pool, pools, failure } = desk
+  const { pool, pools, failure, recentTrades } = desk
   const change = pool.equityUsd - pool.startUsd
   const total = pools.reduce((sum, { valueUsd, startUsd }) => sum + valueUsd - startUsd, 0)
   const refills = pools.length - 1
   return (
     <>
-      <Stat
-        label={`Paper pool${refills > 0 ? ` ${pool.number}` : ''}, started with ${usd(pool.startUsd, 0)}`}
-      >
+      <Stat label={`Paper pool${refills > 0 ? ` ${pool.number}` : ''}, peak ${usd(pool.peakUsd)}`}>
         <b className="text-4xl leading-none font-semibold">{usd(pool.equityUsd)}</b>
         <b className={tone(change)}>{signed(change)}</b>
       </Stat>
-      <Stat label="Strategy in charge">
+      <Stat label={`Strategy in charge · since ${when(pool.strategySince)}`}>
         <span className="text-2xl leading-none font-semibold">
           <StrategyName strategy={pool.strategy} />
         </span>
       </Stat>
-      <Stat
-        label="Failed trades"
-        title={`It is replaced above ${failure.limitPct.toFixed(0)}%, after 10 trades.`}
-      >
-        {failure.pct === null
-          ? 'none finished yet'
-          : `${failure.pct.toFixed(0)}% of ${failure.trades}, limit ${failure.limitPct.toFixed(0)}%`}
-      </Stat>
+      <div className="min-w-52">
+        <div className="flex items-baseline justify-between gap-3 text-[13px]">
+          <span>
+            Failed <b>{failure.pct === null ? '—' : failure.pct.toFixed(1) + '%'}</b> of{' '}
+            {failure.trades}
+          </span>
+          <span className="text-soft">Limit {failure.limitPct.toFixed(1)}%</span>
+        </div>
+        <div
+          className="relative my-1 h-1.5 rounded-sm bg-well"
+          title={`Switches above the limit after at least ${RULES.switchAfterTrades} trades.`}
+        >
+          {failure.pct !== null && (
+            <div
+              className={`h-full rounded-sm ${failure.pct > failure.limitPct ? 'bg-pink' : 'bg-mint'}`}
+              style={{ width: `${failure.pct}%` }}
+            />
+          )}
+          <div
+            className="absolute -inset-y-0.5 w-0.5 bg-ink"
+            style={{ left: `${failure.limitPct}%` }}
+          />
+        </div>
+        {recentTrades.length ? (
+          <ol
+            className="flex gap-0.5 pt-1"
+            aria-label={`Last ${RULES.failureWindow} qualifying trades, oldest first`}
+          >
+            {recentTrades.map((trade) => {
+              const label = `${trade.symbol} · ${outcome(trade.pnlUsd)} · ${signed(trade.pnlUsd)} · ${when(trade.closedAt)}`
+              return (
+                <li
+                  key={trade.id}
+                  title={label}
+                  className={`size-2 rounded-full ${trade.pnlUsd > 0 ? 'bg-mint' : trade.pnlUsd < 0 ? 'bg-pink' : 'bg-soft'}`}
+                >
+                  <span className="sr-only">{label}</span>
+                </li>
+              )
+            })}
+          </ol>
+        ) : (
+          <p className="text-[13px] text-soft">No qualifying trades yet</p>
+        )}
+      </div>
       <Stat label="Money ran out">
         {refills === 0 ? 'never' : `${refills} ${refills === 1 ? 'time' : 'times'}`}
       </Stat>
@@ -82,7 +116,7 @@ export function PoolBar({ desk }: { desk: DeskSnapshot }) {
 export function StrategyNews({ desk }: { desk: DeskSnapshot }) {
   const now = useNow()
   const [latest] = desk.switches
-  const isNews = latest !== undefined && latest.from !== null && now - latest.at < NEWS_MS
+  const isNews = hasSwitched(latest, now)
   return (
     <div className={`fold ${isNews ? 'fold-open' : ''}`} role="status">
       <div className="min-h-0 overflow-hidden">
@@ -110,23 +144,36 @@ export function PoolHistory({ desk }: { desk: DeskSnapshot }) {
     >
       {switches.length ? (
         <ol className="min-h-0 overflow-y-auto px-4 pb-4">
-          {switches.map((change) => (
-            <li key={change.id} className="border-t border-line py-2">
-              <p className="flex items-baseline justify-between gap-3">
-                <b>
-                  {change.from ? `${STRATEGY[change.from]} to ` : ''}
-                  {STRATEGY[change.to]}
-                </b>
-                <span className="shrink-0 text-[13px] text-soft">
-                  {usd(change.poolUsd)}, {when(change.at)}
-                </span>
-              </p>
-              <p className="text-[13px] text-soft">
-                {change.reason}
-                {change.chosenBy !== 'code' && ` Chosen by ${MODEL[change.chosenBy]}.`}
-              </p>
-            </li>
-          ))}
+          {switches.map((change, index) => {
+            const delta = changeDuring(
+              change,
+              switches[index - 1],
+              pools.find((pool) => pool.number === change.pool)?.valueUsd,
+            )
+            return (
+              <li key={change.id} className="border-t border-line py-2">
+                <p className="flex items-baseline justify-between gap-3">
+                  <b>
+                    {change.from ? `${STRATEGY[change.from]} to ` : ''}
+                    {STRATEGY[change.to]}
+                  </b>
+                  <span className="shrink-0 text-[13px] text-soft">
+                    {usd(change.poolUsd)}, {when(change.at)}
+                  </span>
+                </p>
+                <p className="text-[13px] text-soft">
+                  {change.reason}
+                  {change.chosenBy !== 'code' && ` Chosen by ${MODEL[change.chosenBy]}.`}
+                </p>
+                {delta !== null && (
+                  <p className="text-[13px]">
+                    Pool {change.pool} during this turn ·{' '}
+                    <b className={tone(delta)}>{signed(delta)}</b>
+                  </p>
+                )}
+              </li>
+            )
+          })}
           {ended.map((pool) => (
             <li key={pool.number} className="border-t border-line py-2">
               <p className="flex items-baseline justify-between gap-3">
