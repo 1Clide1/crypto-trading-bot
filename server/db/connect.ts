@@ -1,12 +1,14 @@
 import { readFileSync } from 'node:fs'
 import { Kysely, PostgresDialect } from 'kysely'
 import { Migrator } from 'kysely/migration'
+import type { Migration } from 'kysely/migration'
 import pg from 'pg'
 import { z } from 'zod'
 import { records } from './migrations/0001_records.ts'
 import { launchpadRules } from './migrations/0002_launchpad_rules.ts'
 import { pricesInFeed } from './migrations/0003_prices_in_feed.ts'
 import { earlyRise } from './migrations/0004_early_rise.ts'
+import { onePool } from './migrations/0005_one_pool.ts'
 import type { Tables } from './tables.ts'
 
 export type Database = Kysely<Tables>
@@ -55,17 +57,21 @@ export function openDatabase(config: DatabaseConfig, role: Role, database: strin
 }
 
 /** Applied in this order, each exactly once. Never edit one that has been used: add the next. */
-const MIGRATIONS = {
+export const MIGRATIONS = {
   '0001_records': records,
   '0002_launchpad_rules': launchpadRules,
   '0003_prices_in_feed': pricesInFeed,
   '0004_early_rise': earlyRise,
+  '0005_one_pool': onePool,
 }
 
-export async function migrate(database: Database): Promise<string[]> {
+export async function migrate(
+  database: Database,
+  migrations: Record<string, Migration> = MIGRATIONS,
+): Promise<string[]> {
   const migrator = new Migrator({
     db: database,
-    provider: { getMigrations: () => Promise.resolve(MIGRATIONS) },
+    provider: { getMigrations: () => Promise.resolve(migrations) },
   })
   const { error, results } = await migrator.migrateToLatest()
   if (error) throw error instanceof Error ? error : new Error('A migration failed.')

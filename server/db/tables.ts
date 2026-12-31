@@ -77,6 +77,23 @@ export interface Tables {
     started_at: Generated<Date>
     ended_at: Date | null
     note: string | null
+    number: number | null
+    end_reason: string | null
+    active_version_id: string | null
+    strategy_since: Date | null
+    strategy_start_usd: MaybeExact
+    peak_usd: MaybeExact
+  }
+  strategy_switches: {
+    id: string
+    pool_id: number
+    at: Date
+    from_version: string | null
+    to_version: string
+    trigger: string
+    reason: string
+    chosen_by: string
+    pool_usd: Exact
   }
   pool_values: { pool_id: number; at: Date; value_usd: Exact }
   decisions: {

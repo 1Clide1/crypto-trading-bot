@@ -1,34 +1,26 @@
-import { randomUUID } from 'node:crypto'
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
-import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { sql } from 'kysely'
 import pg from 'pg'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { databaseConfig, migrate, openDatabase } from '../server/db/connect.ts'
+import { MIGRATIONS, databaseConfig, migrate, openDatabase } from '../server/db/connect.ts'
 import type { Database } from '../server/db/connect.ts'
 import { readHistory } from '../server/db/history.ts'
 import { backUp, failedShare, recheckBalances, testRestore } from '../server/db/care.ts'
-import { importOld, voidImpossible } from '../server/db/importOld.ts'
 import { TEST_DATABASE } from '../server/db/setup.ts'
 import { engine } from '../server/engine/index.ts'
 import { Store } from '../server/store.ts'
+import { pool } from './engine/helpers.ts'
 import { DEFAULT_SETTINGS } from '../shared/types.ts'
-import type { Account, Decision, FeedPick, Position, Trade, Tryout } from '../shared/types.ts'
+import type { Decision, FeedPick, Pool, Position, Trade, Tryout } from '../shared/types.ts'
 
 const NOON = Date.UTC(2026, 11, 30, 12)
 const MIN = 60_000
 const config = databaseConfig()
 
-const account = (over: Partial<Account> = {}): Account => ({
-  strategy: 'scalp',
-  startUsd: 100,
-  cashUsd: 90.5,
-  dayStartEquityUsd: 100,
-  equityUsd: 100.25,
-  ...over,
-})
+const account = (over: Partial<Pool> = {}): Pool =>
+  pool({ cashUsd: 90.5, equityUsd: 100.25, peakUsd: 101, ...over })
 const position = (over: Partial<Position> = {}): Position => ({
   id: 'p1',
   strategy: 'scalp',
@@ -53,6 +45,7 @@ const position = (over: Partial<Position> = {}): Position => ({
   confidence: 0.5,
   decisionId: 'd1',
   launchpadId: 'pump-fun',
+  pool: 1,
   ...over,
 })
 const trade = (over: Partial<Trade> = {}): Trade => ({
@@ -69,6 +62,7 @@ const trade = (over: Partial<Trade> = {}): Trade => ({
   feesUsd: 0.2,
   exitReason: 'trail',
   confidence: 0.5,
+  pool: 1,
   ...over,
 })
 const decision = (over: Partial<Decision> = {}): Decision => ({
@@ -156,6 +150,7 @@ describe.skipIf(!config)('the database', () => {
       '0002_launchpad_rules',
       '0003_prices_in_feed',
       '0004_early_rise',
+      '0005_one_pool',
     ])
   }, 170_000)
   beforeEach(async () => {
@@ -179,17 +174,17 @@ describe.skipIf(!config)('the database', () => {
 
   it('gives back exactly what was saved, also from an empty computer', async () => {
     const store = await newStore()
-    store.saveAccount(account())
+    store.savePool(account())
     store.saveDecision(decision())
     store.savePosition(position())
     store.savePick(pick)
     store.saveTryout(tryout())
     store.saveTryout(tryout({ id: 't2', bundledPct: null, launchpad: null, peakPct: 0 }))
-    store.addEquity({ at: NOON, strategy: 'scalp', equityUsd: 99.123456789 })
+    store.addEquity({ at: NOON, pool: 1, equityUsd: 99.123456789 })
     await store.settle()
     expect(store.health).toMatchObject({ isUp: true, waiting: 0, issues: 0 })
     const elsewhere = await newStore()
-    expect(elsewhere.accounts()).toEqual([account()])
+    expect(elsewhere.pools()).toEqual([account()])
     expect(elsewhere.positions()).toEqual([position()])
     expect(elsewhere.decisions()).toEqual([decision()])
     expect(elsewhere.picks()).toEqual([pick])
@@ -199,7 +194,7 @@ describe.skipIf(!config)('the database', () => {
 
   it('closes a trade once, and a late copy cannot reopen it', async () => {
     const store = await newStore()
-    store.saveAccount(account())
+    store.savePool(account())
     store.savePosition(position())
     await store.settle()
     store.dropPosition('p1')
@@ -215,7 +210,7 @@ describe.skipIf(!config)('the database', () => {
 
   it('never uses or saves a record that fails the first check, and writes down why', async () => {
     const store = await newStore()
-    store.saveAccount(account())
+    store.savePool(account())
     store.addTrade(trade({ pnlUsd: 22_892 }))
     store.addTrade(trade({ id: 'p2', closedAt: NOON - 1 }))
     store.savePick({ ...pick, priceUsd: Number.NaN })
@@ -232,7 +227,7 @@ describe.skipIf(!config)('the database', () => {
   it('stops using a record that only the database refuses', async () => {
     const store = await newStore()
     // There is no balance this trade could belong to.
-    store.saveAccount(account())
+    store.savePool(account())
     await sql`alter table feed_picks add constraint test_refusal check (change_pct <> -12.5)`.execute(
       world.db,
     )
@@ -247,7 +242,7 @@ describe.skipIf(!config)('the database', () => {
 
   it('keeps a good record when the database fails for a moment', async () => {
     const store = await newStore()
-    store.saveAccount(account())
+    store.savePool(account())
     await store.settle()
     // Every fault that is not about the record itself: a restart, a deadlock, a full disk, a timeout.
     const FAULTS = ['57P01', '40P01', '53100', '57014', '08006']
@@ -279,19 +274,19 @@ describe.skipIf(!config)('the database', () => {
 
   it('comes back by itself, also when nothing is waiting to be saved', async () => {
     const first = await newStore()
-    first.saveAccount(account({ cashUsd: 40 }))
+    first.savePool(account({ cashUsd: 40 }))
     await first.settle()
     await sql.raw(`alter table pools rename to pools_away`).execute(world.db)
     const late = await newStore()
     expect(late.canBuy).toBe(false)
     await sql.raw(`alter table pools_away rename to pools`).execute(world.db)
     await vi.waitFor(() => expect(late.canBuy).toBe(true), { timeout: 8_000 })
-    expect(late.accounts()[0]!.cashUsd).toBe(40)
+    expect(late.pools()[0]!.cashUsd).toBe(40)
   }, 15_000)
 
   it('never writes new balances over real ones it could not read', async () => {
     const first = await newStore()
-    first.saveAccount(account({ cashUsd: 40, equityUsd: 40 }))
+    first.savePool(account({ cashUsd: 40, equityUsd: 40 }))
     first.saveSettings({ ...DEFAULT_SETTINGS, minScore: 71 })
     first.saveLiveLedger({ address: 'wallet', buying: null, holdings: [], trades: [] })
     await first.settle()
@@ -301,14 +296,14 @@ describe.skipIf(!config)('the database', () => {
     await away.close()
     const back = await newStore()
     expect(back.knowsBalances).toBe(true)
-    expect(back.accounts()[0]!.cashUsd).toBe(40)
+    expect(back.pools()[0]!.cashUsd).toBe(40)
     expect(back.settings().minScore).toBe(71)
     expect(back.liveLedger().address).toBe('wallet')
   })
 
   it('saves what each buy and sale cost', async () => {
     const store = await newStore()
-    store.saveAccount(account())
+    store.savePool(account())
     store.savePosition(position())
     const cost = { tradeId: 'p1', at: NOON, feeUsd: 0.1, impactPct: 0.2, isEstimate: false }
     store.saveCost({ ...cost, side: 'buy' })
@@ -326,21 +321,21 @@ describe.skipIf(!config)('the database', () => {
 
   it('sets one bad record aside and saves everything behind it', async () => {
     const store = await newStore()
-    store.saveAccount(account())
-    // No balance was ever opened for this strategy, so its value belongs to nothing.
-    store.addEquity({ at: NOON, strategy: 'runner', equityUsd: 100 })
+    store.savePool(account())
+    // There is no pool 7, so its value belongs to nothing.
+    store.addEquity({ at: NOON, pool: 7, equityUsd: 100 })
     store.savePick(pick)
     store.saveTryout(tryout())
     await store.settle()
     expect(store.health).toMatchObject({ isUp: true, waiting: 0, issues: 1 })
-    expect((await issues())[0]!.reason).toMatch(/no open balance for runner/)
+    expect((await issues())[0]!.reason).toMatch(/There is no such pool/)
     const history = await readHistory(world.db, 0)
     expect([history.picks.length, history.tryouts.length, history.equity.length]).toEqual([1, 1, 0])
   })
 
   it('refuses impossible records by itself, even when the app does not', async () => {
     const store = await newStore()
-    store.saveAccount(account())
+    store.savePool(account())
     store.saveDecision(decision())
     await store.settle()
     const refuses = async (statement: string, why: RegExp) => {
@@ -379,10 +374,16 @@ describe.skipIf(!config)('the database', () => {
       /check constraint/,
     )
     await refuses(`update decisions set confidence = 7`, /check constraint/)
+    const facts = 'start_usd, cash_usd, day_start_usd, value_usd'
+    const about = 'number, active_version_id, strategy_since, strategy_start_usd, peak_usd'
     await refuses(
-      `insert into pools (kind, strategy_id, start_usd, cash_usd, day_start_usd, value_usd)
-       values ('bank', 'scalp', 100, 100, 100, 100)`,
-      /one_open_bank/,
+      `insert into pools (kind, ${facts}, ${about})
+       values ('pool', 100, 100, 100, 100, 2, 'scalp@1', now(), 100, 100)`,
+      /one_open_pool/,
+    )
+    await refuses(
+      `insert into pools (kind, ${facts}) values ('pool', 100, 100, 100, 100)`,
+      /check constraint/,
     )
   })
 
@@ -391,7 +392,7 @@ describe.skipIf(!config)('the database', () => {
     const away = new Store(file, { database: connect(1), strategies: engine.strategies })
     expect(await away.open()).toBe(false)
     expect(away.canBuy).toBe(false)
-    away.saveAccount(account())
+    away.savePool(account())
     away.saveDecision(decision())
     away.savePosition(position())
     away.savePosition(position({ lastPrice: 0.0031 }))
@@ -413,7 +414,7 @@ describe.skipIf(!config)('the database', () => {
 
   it('writes down a refused record even when it holds a character nothing can store', async () => {
     const store = await newStore()
-    store.saveAccount(account())
+    store.savePool(account())
     store.saveDecision(decision({ reason: 'bad \0 text' }))
     await store.settle()
     expect(store.health).toMatchObject({ waiting: 0, issues: 1 })
@@ -426,15 +427,18 @@ describe.skipIf(!config)('the database', () => {
 
   it('starts again with new balances and keeps everything it learned', async () => {
     const store = await newStore()
-    store.saveAccount(account())
+    store.savePool(account())
     store.addTrade(trade())
     store.saveTryout(tryout())
     store.saveDecision(decision())
     store.startAgain(NOON + MIN)
-    store.saveAccount(account({ cashUsd: 100, equityUsd: 100 }))
+    expect(store.nextPoolNumber).toBe(2)
+    const fresh = pool({ number: 2, startedAt: NOON + MIN })
+    store.savePool(fresh)
     await store.settle()
     const elsewhere = await newStore()
-    expect(elsewhere.accounts()).toEqual([account({ cashUsd: 100, equityUsd: 100 })])
+    expect(elsewhere.pools()).toEqual([fresh])
+    expect(elsewhere.nextPoolNumber).toBe(3)
     expect(elsewhere.trades()).toEqual([])
     expect(elsewhere.tryouts()).toHaveLength(1)
     expect(elsewhere.decisions()).toHaveLength(1)
@@ -445,15 +449,15 @@ describe.skipIf(!config)('the database', () => {
   it('adds every balance up again from its trades', async () => {
     const store = await newStore()
     // 100 to start, 0.6 earned, 10 put in the open trade and 5.4 of it already back.
-    store.saveAccount(account({ cashUsd: 96 }))
+    store.savePool(account({ cashUsd: 96 }))
     store.addTrade(trade({ id: 'closed', mint: 'CoinB', symbol: 'B' }))
     store.savePosition(position())
     await store.settle()
     expect(await recheckBalances(world.db)).toEqual([])
-    store.saveAccount(account({ cashUsd: 22_988.94 }))
+    store.savePool(account({ cashUsd: 22_988.94 }))
     await store.settle()
     expect(await recheckBalances(world.db)).toMatchObject([
-      { name: 'scalp', cashUsd: 22_988.94, expectedUsd: 96 },
+      { name: 'pool', cashUsd: 22_988.94, expectedUsd: 96 },
     ])
   })
 
@@ -482,7 +486,7 @@ describe.skipIf(!config)('the database', () => {
 
   it('saves a backup that really restores, and keeps the last two weeks', async () => {
     const store = await newStore()
-    store.saveAccount(account())
+    store.savePool(account())
     store.addTrade(trade())
     store.savePick(pick)
     await store.settle()
@@ -526,77 +530,62 @@ describe.skipIf(!config)('the database', () => {
     }
   })
 
-  it('moves the old records over, takes out the impossible trade, and loses nothing else', async () => {
-    const oldFile = newFile()
-    const old = new DatabaseSync(oldFile)
-    old.exec('CREATE TABLE docs(kind TEXT, id TEXT, at INTEGER, json TEXT, PRIMARY KEY(kind, id))')
-    const put = (kind: string, record: object) =>
-      old
-        .prepare('INSERT INTO docs VALUES (?, ?, ?, ?)')
-        .run(kind, randomUUID(), NOON, JSON.stringify(record))
-    const FALSE_USD = 22_892.94
-    put('settings', DEFAULT_SETTINGS)
-    put('account', account({ cashUsd: 98.5 + FALSE_USD, equityUsd: 98.5 + FALSE_USD }))
-    put('decision', decision())
-    put('position', position())
-    put('trade', trade({ id: 'real', mint: 'CoinB', symbol: 'B' }))
-    put(
-      'trade',
-      trade({
-        id: 'false',
-        proceedsUsd: 10 + FALSE_USD,
-        pnlUsd: FALSE_USD,
-        pnlPct: FALSE_USD * 10,
-      }),
-    )
-    put('equity', { at: NOON - MIN, strategy: 'scalp', equityUsd: 98.5 })
-    put('equity', { at: NOON + MIN, strategy: 'scalp', equityUsd: 98.5 + FALSE_USD })
-    // Rebound was measured, but its balance never changed, so the old app never saved it.
-    put('equity', { at: NOON, strategy: 'rebound', equityUsd: 100 })
-    put('pick', pick)
-    put('tryout', tryout())
-    put('call', { at: NOON, provider: 'claude', tokens: 10, latencyMs: 5, ok: true })
-    put('call', { at: NOON, provider: 'claude', tokens: 11, latencyMs: 5, ok: true })
-    old.close()
-
-    const report = await importOld(oldFile, newFile(), connect())
-    open.push(report.store)
-    expect(report).toMatchObject({ voided: 1, issues: 0, waiting: 0, lost: [] })
-    const history = await readHistory(world.db, 0)
-    expect(history.trades.map(({ id }) => id)).toEqual(['real'])
-    expect(history.accounts[0]!.cashUsd).toBeCloseTo(98.5, 6)
-    expect(history.equity.map(({ equityUsd }) => Math.round(equityUsd * 10) / 10)).toEqual([
-      98.5, 100, 98.5,
+  it('archives the four old balances, and refuses while one still has an open trade', async () => {
+    await sql.raw('drop schema public cascade; create schema public').execute(world.db)
+    await sql`drop schema if exists blind cascade`.execute(world.db)
+    const before = Object.entries(MIGRATIONS).filter(([name]) => name < '0005')
+    await migrate(world.db, Object.fromEntries(before))
+    await sql
+      .raw(
+        `insert into strategies (id, name, style) values ('scalp', 'Scalp', 'day');
+         insert into strategy_versions (id, strategy_id, version, settings, created_by)
+           values ('scalp@1', 'scalp', 1, '{}', 'test');
+         insert into pools (kind, strategy_id, start_usd, cash_usd, day_start_usd, value_usd)
+           values ('bank', 'scalp', 100, 98, 98, 98);
+         insert into launchpads (id, name, access) values ('pump-fun', 'pump.fun', 'full');
+         insert into coins (mint, launchpad_id) values ('Old', 'pump-fun');
+         insert into trades (id, pool_id, strategy_version_id, mint, status, opened_at, cost_usd,
+             fees_usd, entry_mcap_usd, entry_price, tokens, tokens_left, last_price)
+           values ('old', 1, 'scalp@1', 'Old', 'open', now(), 5, 0, 5e6, 1, 1, 1, 1)`,
+      )
+      .execute(world.db)
+    await expect(migrate(world.db)).rejects.toThrow(/still open/)
+    await sql
+      .raw(
+        `update trades set status = 'closed', closed_at = now(), proceeds_usd = 3, pnl_usd = -2,
+           pnl_pct = -40, exit_reason = 'stop'`,
+      )
+      .execute(world.db)
+    await migrate(world.db)
+    expect(await world.db.selectFrom('pools').select(['status', 'end_reason']).execute()).toEqual([
+      { status: 'closed', end_reason: 'archived' },
     ])
-    expect(history.accounts.map(({ strategy }) => strategy).toSorted()).toEqual([
-      'rebound',
-      'scalp',
-    ])
-    expect(history.calls).toHaveLength(2)
-    const [voided] = await world.db
-      .selectFrom('trades')
-      .selectAll()
-      .where('status', '=', 'void')
-      .execute()
-    expect(voided!.void_reason).toMatch(/cannot be real/)
-    await expect(importOld(oldFile, newFile(), world.db)).rejects.toThrow(/already has trades/)
+    expect(await world.db.selectFrom('trades').select('id').execute()).toHaveLength(1)
+    const store = await newStore()
+    expect([store.pools(), store.trades(), store.nextPoolNumber]).toEqual([[], [], 1])
   })
-})
-
-describe('voidImpossible', () => {
-  it('leaves honest records alone', () => {
-    const records = {
-      settings: [],
-      account: [account()],
-      decision: [],
-      position: [],
-      trade: [trade({ pnlPct: 300, pnlUsd: 30, proceedsUsd: 40 })],
-      equity: [{ at: NOON, strategy: 'scalp' as const, equityUsd: 130 }],
-      call: [],
-      pick: [],
-      tryout: [],
-      live: [],
-    }
-    expect(voidImpossible(records)).toMatchObject({ voided: [], dropped: [], records })
+  it('keeps every pool that ran empty, with its trades and why the strategy changed', async () => {
+    const store = await newStore()
+    const first = account({ cashUsd: 12, equityUsd: 12 })
+    store.savePool(first)
+    store.addTrade(trade())
+    store.savePool({ ...first, endedAt: NOON + MIN })
+    const second = pool({ number: store.nextPoolNumber, strategy: 'runner' })
+    store.savePool(second)
+    const change = { id: 's', pool: 2, at: NOON + MIN, from: 'scalp', to: 'runner' } as const
+    store.saveStrategySwitch({
+      ...change,
+      ...{ trigger: 'refill', reason: 'It was empty.', chosenBy: 'code', poolUsd: 100 },
+    })
+    await store.settle()
+    // A late copy of the old pool does not open it again.
+    const late = await newStore()
+    late.savePool({ ...first, endedAt: null })
+    await late.settle()
+    const elsewhere = await newStore()
+    expect(elsewhere.pools()).toEqual([{ ...first, endedAt: NOON + MIN }, second])
+    expect(elsewhere.trades()).toEqual([trade()])
+    expect(elsewhere.strategySwitches()).toMatchObject([change])
+    expect(await recheckBalances(world.db)).toEqual([])
   })
 })

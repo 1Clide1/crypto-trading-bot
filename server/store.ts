@@ -1,16 +1,17 @@
 import { randomUUID } from 'node:crypto'
 import { DEFAULT_SETTINGS } from '../shared/types.ts'
 import type {
-  Account,
   CoinOrigin,
   DatabaseHealth,
   Decision,
   EquityPoint,
   EarlyRiseRecord,
   FeedPick,
+  Pool,
   Position,
   Settings,
   StrategyInfo,
+  StrategySwitch,
   Trade,
   Tryout,
 } from '../shared/types.ts'
@@ -34,7 +35,8 @@ const ORDER: Kind[] = [
   'switch',
   'earlyRise',
   'settings',
-  'account',
+  'pool',
+  'strategySwitch',
   'decision',
   'position',
   'trade',
@@ -45,7 +47,7 @@ const placeOf = (kind: string) => {
   return place === -1 ? ORDER.length : place
 }
 /** Kept in the local file too, because open trades need them with or without PostgreSQL. */
-const LOCAL: Kind[] = ['settings', 'account', 'position', 'live']
+const LOCAL: Kind[] = ['settings', 'pool', 'strategySwitch', 'position', 'live']
 
 /**
  * True only when the record itself is wrong: PostgreSQL's data and constraint errors, or our own
@@ -62,7 +64,8 @@ const messageOf = (error: unknown) =>
 type Kept = { [Name in Kind]: Map<string, Records[Name]> }
 const emptyMemory = (): Kept => ({
   settings: new Map(),
-  account: new Map(),
+  pool: new Map(),
+  strategySwitch: new Map(),
   decision: new Map(),
   position: new Map(),
   trade: new Map(),
@@ -109,6 +112,7 @@ export class Store {
 
   /** Trades whose buy the database refused. Their sale is refused as well. */
   #refusedBuys: Set<string>
+  #lastPoolNumber = 0
   constructor(
     file = 'data/local.db',
     { database = null, strategies = [], needsDatabase = false }: StoreOptions = {},
@@ -131,11 +135,12 @@ export class Store {
       const midnight = new Date().setHours(0, 0, 0, 0)
       const history = await readHistory(this.#database, midnight)
       // The local file is newer than the database for anything that is still open.
-      const isFirstTime = !this.#memory.account.size
-      if (isFirstTime) {
-        for (const account of history.accounts) this.#remember('account', account)
+      const isFirstTime = !this.#memory.pool.size
+      if (isFirstTime)
         for (const position of history.positions) this.#remember('position', position)
-      }
+      this.#merge('pool', history.pools)
+      this.#merge('strategySwitch', history.switches)
+      this.#lastPoolNumber = Math.max(this.#lastPoolNumber, history.lastPoolNumber)
       if (!this.#memory.settings.size && history.settings)
         this.#remember('settings', history.settings)
       if (!this.#memory.live.size && history.live) this.#remember('live', history.live)
@@ -166,7 +171,7 @@ export class Store {
   }
   /** False until the real balances are known. Until then nothing may be written over them. */
   get knowsBalances(): boolean {
-    return !this.#database || this.#isUp || this.#memory.account.size > 0
+    return !this.#database || this.#isUp || this.#memory.pool.size > 0
   }
   /** False while earlier records may exist that could not be read yet. */
   get hasReadHistory(): boolean {
@@ -215,18 +220,12 @@ export class Store {
     }
     const id = idOf[kind](record)
     this.#local.together(() => {
-      // Balances from before and after a restart are different ones, though they share a name.
-      this.#local.add(kind, kind === 'account' ? `${id}#${this.#startedAgainAt()}` : id, record)
+      this.#local.add(kind, id, record)
       if (LOCAL.includes(kind)) this.#local.keep(kind, id, record)
     })
     const memory = this.#memory[kind] as Map<string, Records[Name]>
     memory.set(id, record)
     this.#sendSoon(0)
-  }
-
-  #startedAgainAt() {
-    const [last] = this.#local.kept('restart') as { at: number }[]
-    return last?.at ?? 0
   }
 
   /** Something that failed a check. It is written down with the reason, and never used. */
@@ -306,10 +305,10 @@ export class Store {
       // Otherwise a buy that was never allowed would count as a finished trade.
       if (waiting.kind === 'trade' && this.#refusedBuys.has(waiting.id))
         throw new RefusedRecord('The database refused its buy.')
-      const write = WRITERS[waiting.kind as Kind] as (
-        on: typeof trx,
-        value: unknown,
-      ) => Promise<void>
+      const write = WRITERS[waiting.kind as Kind] as
+        ((on: typeof trx, value: unknown) => Promise<void>) | undefined
+      // Left by an earlier version.
+      if (!write) throw new RefusedRecord('The app no longer keeps this kind of record.')
       return write(trx, record)
     }
     const issue = record as { at: number; source: string; reason: string; record: unknown }
@@ -397,11 +396,23 @@ export class Store {
   saveSettings(settings: Settings) {
     this.#save('settings', settings)
   }
-  accounts(): Account[] {
-    return this.#list('account')
+  /** Every pool since the user last started again, oldest first. */
+  pools(): Pool[] {
+    return this.#list('pool').toSorted((left, right) => left.number - right.number)
   }
-  saveAccount(account: Account) {
-    this.#save('account', account)
+  savePool(pool: Pool) {
+    this.#lastPoolNumber = Math.max(this.#lastPoolNumber, pool.number)
+    this.#save('pool', pool)
+  }
+  /** Never one that was used before, also not by a pool that was cleared. */
+  get nextPoolNumber(): number {
+    return Math.max(this.#lastPoolNumber, ...this.pools().map(({ number }) => number)) + 1
+  }
+  strategySwitches(): StrategySwitch[] {
+    return this.#list('strategySwitch').toSorted((left, right) => left.at - right.at)
+  }
+  saveStrategySwitch(change: StrategySwitch) {
+    this.#save('strategySwitch', change)
   }
   positions(): Position[] {
     return this.#list('position')
@@ -530,7 +541,8 @@ export class Store {
   startAgain(at = Date.now()) {
     this.#save('restart', { at })
     this.#local.keep('restart', 'last', { at })
-    for (const kind of ['account', 'position', 'trade', 'equity'] as const) {
+    this.#lastPoolNumber = this.nextPoolNumber - 1
+    for (const kind of ['pool', 'strategySwitch', 'position', 'trade', 'equity'] as const) {
       this.#memory[kind].clear()
       this.#local.drop(kind)
     }

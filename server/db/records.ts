@@ -1,16 +1,17 @@
 import type { Transaction } from 'kysely'
 import { z } from 'zod'
 import type {
-  Account,
   CoinOrigin,
   Decision,
   EquityPoint,
   EarlyRiseRecord,
   FeedPick,
   LaunchpadAccess,
+  Pool,
   Position,
   Settings,
   StrategyId,
+  StrategySwitch,
   Trade,
   Tryout,
 } from '../../shared/types.ts'
@@ -29,7 +30,8 @@ export interface UsageCall {
 /** Every kind of record the app saves, under the name it waits in the queue with. */
 export interface Records {
   settings: Settings
-  account: Account
+  pool: Pool
+  strategySwitch: StrategySwitch
   decision: Decision
   position: Position
   trade: Trade
@@ -119,6 +121,7 @@ const position = z.strictObject({
   entryMcapUsd: price.optional(),
   launchpadId: text.optional(),
   isPractice: z.boolean().optional(),
+  pool: z.number().int().positive().optional(),
   silentMs: amount.optional(),
   doubtsLiquidity: z.literal(true).optional(),
 })
@@ -161,16 +164,41 @@ const facts = z.strictObject({
 export const SCHEMAS: { [Name in Kind]: z.ZodType<Records[Name]> } = {
   settings: z.record(
     text,
-    z.union([z.string(), z.number(), z.boolean(), z.record(text, access)]),
+    z.union([
+      z.string(),
+      z.number(),
+      z.boolean(),
+      z.record(text, access),
+      z.record(text, z.boolean()),
+    ]),
   ) as never,
-  account: z.strictObject({
+  pool: z.strictObject({
+    number: z.number().int().positive(),
     strategy,
     startUsd: price,
     cashUsd: amount,
-    dayStartEquityUsd: amount,
-    dayStartedAt: time.optional(),
     equityUsd: amount,
+    peakUsd: amount,
+    dayStartEquityUsd: amount,
+    dayStartedAt: time,
+    startedAt: time,
+    endedAt: time.nullable(),
+    strategySince: time,
+    strategyStartUsd: amount,
   }),
+  strategySwitch: z
+    .strictObject({
+      id: text.min(1),
+      pool: z.number().int().positive(),
+      at: time,
+      from: strategy.nullable(),
+      to: strategy,
+      trigger: z.enum(['start', 'refill', 'failures', 'drop']),
+      reason: text.min(1),
+      chosenBy: z.union([provider, z.literal('code')]),
+      poolUsd: amount,
+    })
+    .refine(({ from, to }) => from !== to, { error: 'It changes to the same strategy.' }),
   decision: z
     .strictObject({
       id: text.min(1),
@@ -222,6 +250,7 @@ export const SCHEMAS: { [Name in Kind]: z.ZodType<Records[Name]> } = {
       pickedBy: pickedBy.optional(),
       entryMcapUsd: price.optional(),
       isPractice: z.boolean().optional(),
+      pool: z.number().int().positive().optional(),
     })
     .refine(({ openedAt, closedAt }) => closedAt >= openedAt, {
       error: 'It closed before it opened.',
@@ -231,7 +260,7 @@ export const SCHEMAS: { [Name in Kind]: z.ZodType<Records[Name]> } = {
         Math.abs(pnlUsd - (proceedsUsd - costUsd)) < ROUNDING_USD,
       { error: 'The profit is not what came back minus what it cost.' },
     ),
-  equity: z.strictObject({ at: time, strategy, equityUsd: amount }),
+  equity: z.strictObject({ at: time, pool: z.number().int().positive(), equityUsd: amount }),
   call: z.strictObject({
     at: time,
     provider,
@@ -327,11 +356,12 @@ export const SCHEMAS: { [Name in Kind]: z.ZodType<Records[Name]> } = {
 
 export const idOf: { [Name in Kind]: (record: Records[Name]) => string } = {
   settings: () => 'main',
-  account: (record) => record.strategy,
+  pool: (record) => String(record.number),
+  strategySwitch: (record) => record.id,
   decision: (record) => record.id,
   position: (record) => record.id,
   trade: (record) => record.id,
-  equity: (record) => `${record.strategy}:${record.at}`,
+  equity: (record) => `${record.pool}:${record.at}`,
   call: (record) => [record.provider, record.at, record.tokens, record.latencyMs].join(':'),
   pick: (record) => `${record.group}:${record.mint}:${record.at}`,
   tryout: (record) => record.id,
@@ -396,16 +426,16 @@ async function placeCoin(trx: Write, mint: string, launchpadId: string | null | 
     .where('origin', '<>', 'confirmed')
     .execute()
 }
-async function bankOf(trx: Write, id: StrategyId): Promise<number> {
-  const bank = await trx
-    .selectFrom('pools')
-    .select('id')
-    .where('kind', '=', 'bank')
-    .where('strategy_id', '=', id)
-    .where('status', '<>', 'closed')
-    .executeTakeFirst()
-  if (!bank) throw new RefusedRecord(`There is no open balance for ${id}.`)
-  return bank.id
+/** The pool that paid. Without a number it is the one in use. */
+async function poolOf(trx: Write, number: number | undefined): Promise<number> {
+  const pools = trx.selectFrom('pools').select('id').where('kind', '=', 'pool')
+  const pool = await (
+    number === undefined
+      ? pools.where('status', '<>', 'closed')
+      : pools.where('number', '=', number)
+  ).executeTakeFirst()
+  if (!pool) throw new RefusedRecord('There is no such pool.')
+  return pool.id
 }
 const isKnown = async (trx: Write, decisionId: string | null) =>
   decisionId !== null &&
@@ -425,32 +455,53 @@ export const WRITERS: { [Name in Kind]: (trx: Write, record: Records[Name]) => P
       .onConflict((conflict) => conflict.column('id').doUpdateSet(row))
       .execute()
   },
-  account: async (trx, record) => {
+  pool: async (trx, record) => {
     const values = {
       start_usd: record.startUsd,
       cash_usd: record.cashUsd,
       day_start_usd: record.dayStartEquityUsd,
-      day_started_at: maybeOn(record.dayStartedAt),
+      day_started_at: on(record.dayStartedAt),
       value_usd: record.equityUsd,
+      peak_usd: record.peakUsd,
+      active_version_id: versionOf(record.strategy),
+      strategy_since: on(record.strategySince),
+      strategy_start_usd: record.strategyStartUsd,
+      status: record.endedAt === null ? 'open' : 'closed',
+      ended_at: maybeOn(record.endedAt),
+      end_reason: record.endedAt === null ? null : 'empty',
     }
-    const { numUpdatedRows } = await trx
-      .updateTable('pools')
-      .set(values)
-      .where('kind', '=', 'bank')
-      .where('strategy_id', '=', record.strategy)
-      .where('status', '<>', 'closed')
-      .executeTakeFirst()
-    if (!numUpdatedRows)
-      await trx
-        .insertInto('pools')
-        .values({
-          kind: 'bank',
-          strategy_id: record.strategy,
-          ended_at: null,
-          note: null,
-          ...values,
-        })
-        .execute()
+    await trx
+      .insertInto('pools')
+      .values({
+        kind: 'pool',
+        strategy_id: null,
+        number: record.number,
+        started_at: on(record.startedAt),
+        note: null,
+        ...values,
+      })
+      .onConflict((conflict) =>
+        // A late copy cannot open a pool again.
+        conflict.column('number').doUpdateSet(values).where('pools.status', '<>', 'closed'),
+      )
+      .execute()
+  },
+  strategySwitch: async (trx, record) => {
+    await trx
+      .insertInto('strategy_switches')
+      .values({
+        id: record.id,
+        pool_id: await poolOf(trx, record.pool),
+        at: on(record.at),
+        from_version: record.from && versionOf(record.from),
+        to_version: versionOf(record.to),
+        trigger: record.trigger,
+        reason: record.reason,
+        chosen_by: record.chosenBy,
+        pool_usd: record.poolUsd,
+      })
+      .onConflict((conflict) => conflict.doNothing())
+      .execute()
   },
   decision: async (trx, record) => {
     await knowCoin(trx, record.mint, record.symbol)
@@ -536,7 +587,7 @@ export const WRITERS: { [Name in Kind]: (trx: Write, record: Records[Name]) => P
       .insertInto('trades')
       .values({
         id: record.id,
-        pool_id: await bankOf(trx, record.strategy),
+        pool_id: await poolOf(trx, record.pool),
         strategy_version_id: versionOf(record.strategy),
         mint: record.mint,
         decision_id: (await isKnown(trx, record.decisionId)) ? record.decisionId : null,
@@ -592,7 +643,7 @@ export const WRITERS: { [Name in Kind]: (trx: Write, record: Records[Name]) => P
       .insertInto('trades')
       .values({
         id: record.id,
-        pool_id: await bankOf(trx, record.strategy),
+        pool_id: await poolOf(trx, record.pool),
         strategy_version_id: versionOf(record.strategy),
         mint: record.mint,
         opened_at: on(record.openedAt),
@@ -617,7 +668,7 @@ export const WRITERS: { [Name in Kind]: (trx: Write, record: Records[Name]) => P
     await trx
       .insertInto('pool_values')
       .values({
-        pool_id: await bankOf(trx, record.strategy),
+        pool_id: await poolOf(trx, record.pool),
         at: on(record.at),
         value_usd: record.equityUsd,
       })
@@ -791,11 +842,11 @@ export const WRITERS: { [Name in Kind]: (trx: Write, record: Records[Name]) => P
       .execute()
   },
   restart: async (trx, record) => {
-    await trx
-      .updateTable('pools')
-      .set({ status: 'closed', ended_at: on(record.at) })
-      .where('kind', '=', 'bank')
-      .where('status', '<>', 'closed')
-      .execute()
+    const [pools, open] = [
+      trx.updateTable('pools').where('kind', '=', 'pool'),
+      { status: 'closed', ended_at: on(record.at) },
+    ]
+    await pools.set(open).set({ end_reason: 'cleared' }).where('status', '<>', 'closed').execute()
+    await pools.set({ end_reason: 'cleared' }).execute()
   },
 }

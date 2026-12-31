@@ -6,8 +6,8 @@ import { DeskWorld } from './deskWorld.ts'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { engine } from '../../server/engine/index.ts'
 import { Store } from '../../server/store.ts'
-import type { Account, Decision, LaunchpadAccess, Trade } from '../../shared/types.ts'
-import { position } from '../engine/helpers.ts'
+import type { Decision, LaunchpadAccess, Trade } from '../../shared/types.ts'
+import { pool, position } from '../engine/helpers.ts'
 import { MemoryDatabase } from '../memoryDatabase.ts'
 import { holds } from './check.ts'
 
@@ -42,13 +42,7 @@ const openStore = async (file = ':memory:', isAway = false) => {
   await store.open()
   return { store, trouble, cutOff }
 }
-const account = (cashUsd: number): Account => ({
-  strategy: 'scalp',
-  startUsd: 100,
-  cashUsd,
-  dayStartEquityUsd: 100,
-  equityUsd: cashUsd,
-})
+const poolWith = (cashUsd: number, number = 1) => pool({ number, cashUsd, equityUsd: cashUsd })
 const held = (id: string, lastPrice = 1) =>
   position({
     id,
@@ -127,6 +121,7 @@ const nothingYet = () => ({
   closedBefore: 0,
   picks: 0,
   cashUsd: 100,
+  pool: 1,
   at: NOON,
   names: 0,
 })
@@ -136,7 +131,7 @@ async function play(list: Event[], seen: { crashes: number; restarts: number }) 
   const file = newFile()
   const app = await openStore(file)
   const model = nothingYet()
-  const saveBalance = () => app.store.saveAccount(account(model.cashUsd))
+  const saveBalance = () => app.store.savePool(poolWith(model.cashUsd, model.pool))
   const change = async ({ do: what, which }: Event) => {
     const { store, trouble } = app
     model.at += 1_000
@@ -175,6 +170,7 @@ async function play(list: Event[], seen: { crashes: number; restarts: number }) 
       model.closed.clear()
       model.cashUsd = 100
       store.startAgain(model.at)
+      model.pool = store.nextPoolNumber
       saveBalance()
     } else if (what === 'crash') {
       seen.crashes++
@@ -193,7 +189,7 @@ async function play(list: Event[], seen: { crashes: number; restarts: number }) 
     await change(event)
     // With or without the database, the app always knows its open trades and its cash.
     expect(openTrades(app.store)).toEqual(model.open)
-    expect(app.store.accounts()[0]!.cashUsd).toBe(model.cashUsd)
+    expect(app.store.pools().map(({ cashUsd }) => cashUsd)).toEqual([model.cashUsd])
   }
   Object.assign(app.trouble, { isAway: false, statementsLeft: Infinity })
   await app.store.settle()
@@ -209,7 +205,7 @@ async function play(list: Event[], seen: { crashes: number; restarts: number }) 
   for (const { store } of [app, elsewhere]) {
     expect(new Map(store.trades().map(({ id, pnlUsd }) => [id, pnlUsd]))).toEqual(model.closed)
     expect(new Map(store.decisions().map(({ id, outcome }) => [id, outcome]))).toEqual(model.judged)
-    expect(store.accounts()[0]!.cashUsd).toBe(model.cashUsd)
+    expect(store.pools()).toMatchObject([{ number: model.pool, cashUsd: model.cashUsd }])
   }
 }
 
@@ -231,7 +227,7 @@ describe('the records', () => {
   ]
   it.each(faults)('survive %s', async (_name, code, message) => {
     const { store, trouble } = await openStore()
-    store.saveAccount(account(100))
+    store.savePool(poolWith(100))
     await store.settle()
     const error = Object.assign(new Error(message), code ? { code } : {})
     trouble.once = { matches: /insert into "trades"/, error }
@@ -249,7 +245,7 @@ describe('the records', () => {
     ['nobody noted what it was worth', { entryMcapUsd: undefined }],
   ])('are refused by the database itself when a coin was bought and %s', async (_why, facts) => {
     const { store } = await openStore()
-    store.saveAccount(account(100))
+    store.savePool(poolWith(100))
     store.savePosition({ ...held('bad'), ...facts })
     await store.settle()
     expect(await postgres.count('trades')).toBe(0)
@@ -269,7 +265,7 @@ describe('the records', () => {
         const pause = async () => {
           if (isOneByOne) await store.settle()
         }
-        store.saveAccount(account(100))
+        store.savePool(poolWith(100))
         const states = flips.reduce<LaunchpadAccess[]>((all, next) => [...all, next], ['full'])
         for (const [index, access] of states.entries()) {
           const at = NOON + index * 1000
@@ -291,7 +287,7 @@ describe('the records', () => {
   it('of a trade from before the launchpad rules are still kept up to date', async () => {
     const { store } = await openStore()
     const old = { ...held('old'), launchpadId: undefined } as ReturnType<typeof held>
-    store.saveAccount(account(100))
+    store.savePool(poolWith(100))
     await postgres.run('alter table trades disable trigger check_new_trade')
     store.savePosition(old)
     await store.settle()
@@ -304,7 +300,7 @@ describe('the records', () => {
   it('of a refused buy stay out after a restart as well', async () => {
     const file = newFile()
     const first = await openStore(file)
-    first.store.saveAccount(account(100))
+    first.store.savePool(poolWith(100))
     first.store.savePosition({ ...held('bad'), launchpadId: 'heaven' })
     await first.store.settle()
     first.cutOff()
@@ -318,7 +314,7 @@ describe('the records', () => {
   })
   it('survive a fault that comes while the ones next to a refused one are saved', async () => {
     const { store, trouble } = await openStore()
-    store.saveAccount(account(100))
+    store.savePool(poolWith(100))
     await store.settle()
     store.savePosition({ ...held('bad'), launchpadId: 'heaven' })
     savePrice(store, 'Good', NOON, true)
@@ -334,7 +330,7 @@ describe('the records', () => {
   })
   it('of a refused buy are noted once, and its stop goes on', async () => {
     const { store } = await openStore()
-    store.saveAccount(account(100))
+    store.savePool(poolWith(100))
     const bad = { ...held('bad'), launchpadId: 'heaven' }
     for (const lastPrice of [1, 1.1, 1.2]) {
       store.savePosition({ ...bad, lastPrice })
@@ -345,7 +341,7 @@ describe('the records', () => {
   })
   it('refuse a coin that was worth $1M at once, but only from when that was known', async () => {
     const { store } = await openStore()
-    store.saveAccount(account(100))
+    store.savePool(poolWith(100))
     const rise = { bornAt: NOON - 9e6, verdict: 'jumped' as const, peakUsd: 2e6, checkedAt: NOON }
     for (const mint of ['late', 'early']) store.saveEarlyRise({ mint, symbol: mint, ...rise })
     store.savePosition({ ...held('late'), openedAt: NOON + 1 })
@@ -381,7 +377,7 @@ describe('the records', () => {
   })
   it('never get a guessed balance on the chart', async () => {
     const first = await openStore()
-    first.store.saveAccount(account(40))
+    first.store.savePool(poolWith(40))
     await first.store.settle()
     const { store, trouble } = await openStore(':memory:', true)
     const world = new DeskWorld()
@@ -394,12 +390,12 @@ describe('the records', () => {
     world.desk.readHistory()
     world.now += 6 * 60_000
     await world.tick()
-    const points = store.equity().filter(({ strategy }) => strategy === 'scalp')
+    const points = store.equity()
     expect(points.map(({ equityUsd }) => equityUsd)).toEqual([40])
   })
   it('are not replaced by new balances when the local file is gone and the database is late', async () => {
     const first = await openStore()
-    first.store.saveAccount(account(40))
+    first.store.savePool(poolWith(40))
     first.store.savePosition(held('open'))
     await first.store.settle()
     const { store, trouble } = await openStore(':memory:', true)
@@ -410,9 +406,8 @@ describe('the records', () => {
     trouble.isAway = false
     await store.settle()
     world.desk.readHistory()
-    const scalp = world.desk.accounts.find(({ strategy }) => strategy === 'scalp')!
-    expect(scalp.cashUsd).toBe(40)
+    expect(world.desk.pool.cashUsd).toBe(40)
     expect(world.desk.positions).toHaveLength(1)
-    expect(store.accounts().find(({ strategy }) => strategy === 'scalp')!.cashUsd).toBe(40)
+    expect(store.pools().map(({ cashUsd }) => cashUsd)).toEqual([40])
   })
 })

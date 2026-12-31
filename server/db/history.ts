@@ -1,5 +1,4 @@
 import type {
-  Account,
   CoinOrigin,
   EarlyRiseRecord,
   Decision,
@@ -11,6 +10,8 @@ import type {
   StrategyId,
   Trade,
   Tryout,
+  Pool,
+  StrategySwitch,
 } from '../../shared/types.ts'
 import type { Database } from './connect.ts'
 import type { UsageCall } from './records.ts'
@@ -24,7 +25,10 @@ const known = <Value>(name: string, value: Value | null) =>
 
 /** Everything the running app needs to remember, read back in the app's own form. */
 export interface History {
-  accounts: Account[]
+  pools: Pool[]
+  switches: StrategySwitch[]
+  /** Also of pools the user cleared, so no number is used twice. */
+  lastPoolNumber: number
   trades: Trade[]
   positions: Position[]
   equity: EquityPoint[]
@@ -40,9 +44,17 @@ export interface History {
 }
 
 export async function readHistory(db: Database, callsSince: number): Promise<History> {
-  const banks = db.selectFrom('pools').where('kind', '=', 'bank').where('status', '<>', 'closed')
+  // The one in use, and those that ran empty since the user last started again.
+  const used = db
+    .selectFrom('pools')
+    .where('kind', '=', 'pool')
+    .where((where) =>
+      where.or([where('end_reason', 'is', null), where('end_reason', '=', 'empty')]),
+    )
   const [
-    accounts,
+    pools,
+    switches,
+    lastPool,
     trades,
     equity,
     decisions,
@@ -55,13 +67,26 @@ export async function readHistory(db: Database, callsSince: number): Promise<His
     origins,
     earlyRises,
   ] = await Promise.all([
-    banks.selectAll().orderBy('id').execute(),
+    used.selectAll().orderBy('number').execute(),
+    db
+      .selectFrom('strategy_switches')
+      .innerJoin('pools', 'pools.id', 'strategy_switches.pool_id')
+      .selectAll('strategy_switches')
+      .select('pools.number')
+      .where('strategy_switches.pool_id', 'in', used.select('id'))
+      .orderBy('strategy_switches.at')
+      .execute(),
+    db
+      .selectFrom('pools')
+      .select(({ fn }) => fn.max('number').as('number'))
+      .executeTakeFirst(),
     db
       .selectFrom('trades')
       .innerJoin('coins', 'coins.mint', 'trades.mint')
+      .innerJoin('pools', 'pools.id', 'trades.pool_id')
       .selectAll('trades')
-      .select('coins.symbol')
-      .where('trades.pool_id', 'in', banks.select('id'))
+      .select(['coins.symbol', 'pools.number as pool'])
+      .where('trades.pool_id', 'in', used.select('id'))
       .where('trades.status', '<>', 'void')
       .orderBy('trades.closed_at')
       .orderBy('trades.opened_at')
@@ -69,8 +94,8 @@ export async function readHistory(db: Database, callsSince: number): Promise<His
     db
       .selectFrom('pool_values')
       .innerJoin('pools', 'pools.id', 'pool_values.pool_id')
-      .select(['pool_values.at', 'pool_values.value_usd', 'pools.strategy_id'])
-      .where('pool_values.pool_id', 'in', banks.select('id'))
+      .select(['pool_values.at', 'pool_values.value_usd', 'pools.number'])
+      .where('pool_values.pool_id', 'in', used.select('id'))
       .orderBy('pool_values.at')
       .execute(),
     db
@@ -113,14 +138,32 @@ export async function readHistory(db: Database, callsSince: number): Promise<His
       peakUsd: number(row.early_peak_usd!),
       checkedAt: row.early_checked_at!.getTime(),
     })),
-    accounts: accounts.map((row) => ({
-      strategy: row.strategy_id as StrategyId,
+    pools: pools.map((row) => ({
+      number: row.number!,
+      strategy: strategyOf(row.active_version_id!),
       startUsd: number(row.start_usd),
       cashUsd: number(row.cash_usd),
-      dayStartEquityUsd: number(row.day_start_usd),
-      ...known('dayStartedAt', row.day_started_at?.getTime() ?? null),
       equityUsd: number(row.value_usd),
+      peakUsd: number(row.peak_usd!),
+      dayStartEquityUsd: number(row.day_start_usd),
+      dayStartedAt: (row.day_started_at ?? row.started_at).getTime(),
+      startedAt: row.started_at.getTime(),
+      endedAt: row.ended_at?.getTime() ?? null,
+      strategySince: row.strategy_since!.getTime(),
+      strategyStartUsd: number(row.strategy_start_usd!),
     })),
+    switches: switches.map((row) => ({
+      id: row.id,
+      pool: row.number!,
+      at: row.at.getTime(),
+      from: row.from_version === null ? null : strategyOf(row.from_version),
+      to: strategyOf(row.to_version),
+      trigger: row.trigger as StrategySwitch['trigger'],
+      reason: row.reason,
+      chosenBy: row.chosen_by as StrategySwitch['chosenBy'],
+      poolUsd: number(row.pool_usd),
+    })),
+    lastPoolNumber: lastPool?.number ?? 0,
     trades: trades.flatMap((row) =>
       row.status === 'closed'
         ? [
@@ -141,6 +184,7 @@ export async function readHistory(db: Database, callsSince: number): Promise<His
               ...known('pickedBy', row.picked_by),
               ...known('entryMcapUsd', maybe(row.entry_mcap_usd)),
               ...(row.is_practice ? { isPractice: true } : {}),
+              ...known('pool', row.pool),
             },
           ]
         : [],
@@ -180,12 +224,13 @@ export async function readHistory(db: Database, callsSince: number): Promise<His
           ...known('pickedBy', row.picked_by),
           ...known('entryMcapUsd', maybe(row.entry_mcap_usd)),
           ...(row.is_practice ? { isPractice: true } : {}),
+          ...known('pool', row.pool),
         },
       ]
     }),
     equity: equity.map((row) => ({
       at: row.at.getTime(),
-      strategy: row.strategy_id as StrategyId,
+      pool: row.number!,
       equityUsd: number(row.value_usd),
     })),
     decisions: decisions.map((row) => {
