@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { sql } from 'kysely'
 import pg from 'pg'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { databaseConfig, migrate, openDatabase } from '../server/db/connect.ts'
 import type { Database } from '../server/db/connect.ts'
 import { readHistory } from '../server/db/history.ts'
@@ -269,6 +269,18 @@ describe.skipIf(!config)('the database', () => {
     expect(await world.db.selectFrom('feed_picks').selectAll().execute()).toHaveLength(5)
     expect(await issues()).toEqual([])
   })
+
+  it('comes back by itself, also when nothing is waiting to be saved', async () => {
+    const first = await newStore()
+    first.saveAccount(account({ cashUsd: 40 }))
+    await first.settle()
+    await sql.raw(`alter table pools rename to pools_away`).execute(world.db)
+    const late = await newStore()
+    expect(late.canBuy).toBe(false)
+    await sql.raw(`alter table pools_away rename to pools`).execute(world.db)
+    await vi.waitFor(() => expect(late.canBuy).toBe(true), { timeout: 8_000 })
+    expect(late.accounts()[0]!.cashUsd).toBe(40)
+  }, 15_000)
 
   it('never writes new balances over real ones it could not read', async () => {
     const first = await newStore()

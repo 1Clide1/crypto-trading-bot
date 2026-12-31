@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import * as fc from 'fast-check'
+import { DeskWorld } from './deskWorld.ts'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { engine } from '../../server/engine/index.ts'
 import { Store } from '../../server/store.ts'
@@ -220,7 +221,7 @@ describe('the records', () => {
     ['a full disk', '53100', 'could not extend file: No space left on device'],
     ['a statement that took too long', '57014', 'canceling statement due to statement timeout'],
   ]
-  it.fails.each(faults)('survive %s', async (_name, code, message) => {
+  it.each(faults)('survive %s', async (_name, code, message) => {
     const { store, trouble } = await openStore()
     store.saveAccount(account(100))
     await store.settle()
@@ -232,20 +233,22 @@ describe('the records', () => {
     const isSafe = (await postgres.count('trades')) + store.health.waiting > 0
     expect([store.trades().length, isSafe]).toEqual([1, true])
   })
-  it.fails(
-    'are not replaced by new balances when the local file is gone and the database is late',
-    async () => {
-      const first = await openStore()
-      first.store.saveAccount(account(40))
-      first.store.savePosition(held('open'))
-      await first.store.settle()
-      const { store, trouble } = await openStore(':memory:', true)
-      // What the desk does when it finds no balance.
-      if (!store.accounts().length) store.saveAccount(account(100))
-      trouble.isAway = false
-      await store.settle()
-      expect(store.accounts()[0]!.cashUsd).toBe(40)
-      expect(store.positions()).toHaveLength(1)
-    },
-  )
+  it('are not replaced by new balances when the local file is gone and the database is late', async () => {
+    const first = await openStore()
+    first.store.saveAccount(account(40))
+    first.store.savePosition(held('open'))
+    await first.store.settle()
+    const { store, trouble } = await openStore(':memory:', true)
+    const world = new DeskWorld()
+    world.store = store
+    world.crash()
+    await world.tick()
+    trouble.isAway = false
+    await store.settle()
+    world.desk.readHistory()
+    const scalp = world.desk.accounts.find(({ strategy }) => strategy === 'scalp')!
+    expect(scalp.cashUsd).toBe(40)
+    expect(world.desk.positions).toHaveLength(1)
+    expect(store.accounts().find(({ strategy }) => strategy === 'scalp')!.cashUsd).toBe(40)
+  })
 })
