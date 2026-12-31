@@ -13,11 +13,12 @@ import type {
   Trade,
   Tryout,
 } from '../shared/types.ts'
+import type { Transaction } from 'kysely'
 import type { Database } from './db/connect.ts'
+import type { Tables } from './db/tables.ts'
 import { readHistory } from './db/history.ts'
 import { LocalQueue } from './db/localQueue.ts'
 import type { Waiting } from './db/localQueue.ts'
-import { MIN_MCAP_USD } from '../shared/coinRules.ts'
 import { RefusedRecord, SCHEMAS, WRITERS, idOf, versionOf } from './db/records.ts'
 import type { Kind, Records, UsageCall } from './db/records.ts'
 import type { LiveLedger } from './live/broker.ts'
@@ -103,6 +104,8 @@ export class Store {
   #timer: NodeJS.Timeout | null = null
   #isClosed = false
 
+  /** Trades whose buy the database refused. Their sale is refused as well. */
+  #refusedBuys: Set<string>
   constructor(
     file = 'data/local.db',
     { database = null, strategies = [], needsDatabase = false }: StoreOptions = {},
@@ -113,6 +116,7 @@ export class Store {
     this.#needsDatabase = needsDatabase
     for (const kind of LOCAL)
       for (const record of this.#local.kept(kind)) this.#remember(kind, record)
+    this.#refusedBuys = new Set(this.#local.kept('refusedBuy') as string[])
   }
 
   /** Loads the history. False when PostgreSQL cannot be reached; it keeps trying by itself. */
@@ -262,43 +266,73 @@ export class Store {
         placeOf(left.kind) - placeOf(right.kind) ||
         left.seq - right.seq,
     )
-    for (const waiting of inOrder) await this.#sendOne(database, waiting)
+    if (!(await this.#sendTogether(database, inOrder)))
+      for (const waiting of inOrder) await this.#sendOne(database, waiting)
     // Records that were added meanwhile, such as the reason one was refused, go along too.
     if (batch.length) await this.#sendWaiting(database)
   }
-  async #sendOne(database: Database, waiting: Waiting) {
-    const record = JSON.parse(waiting.json) as unknown
+  /** Much quicker than one by one. False when a record was refused; then none of them is saved. */
+  async #sendTogether(database: Database, batch: Waiting[]): Promise<boolean> {
     try {
       await database.transaction().execute(async (trx) => {
-        if (waiting.kind !== 'issue')
-          return (
-            WRITERS[waiting.kind as Kind] as (on: typeof trx, value: unknown) => Promise<void>
-          )(trx, record)
-        const issue = record as { at: number; source: string; reason: string; record: unknown }
-        await trx
-          .insertInto('data_issues')
-          .values({
-            id: waiting.id,
-            at: new Date(issue.at),
-            source: issue.source,
-            reason: issue.reason.replaceAll('\0', ''),
-            // PostgreSQL cannot store this one character in any form.
-            record: JSON.stringify(issue.record ?? null).replaceAll('\\u0000', ''),
-            resolved_at: null,
-            resolution: null,
-          })
-          .onConflict((conflict) => conflict.column('id').doNothing())
-          .execute()
+        for (const waiting of batch) await this.#write(trx, waiting)
       })
     } catch (error) {
+      if (isRefusal(error)) return false
+      throw error
+    }
+    this.#local.together(() => {
+      for (const waiting of batch) this.#local.done(waiting)
+    })
+    return true
+  }
+  async #write(trx: Transaction<Tables>, waiting: Waiting) {
+    const record = JSON.parse(waiting.json) as unknown
+    if (waiting.kind !== 'issue') {
+      // Otherwise a buy that was never allowed would count as a finished trade.
+      if (waiting.kind === 'trade' && this.#refusedBuys.has(waiting.id))
+        throw new RefusedRecord('The database refused its buy.')
+      const write = WRITERS[waiting.kind as Kind] as (
+        on: typeof trx,
+        value: unknown,
+      ) => Promise<void>
+      return write(trx, record)
+    }
+    const issue = record as { at: number; source: string; reason: string; record: unknown }
+    await trx
+      .insertInto('data_issues')
+      .values({
+        id: waiting.id,
+        at: new Date(issue.at),
+        source: issue.source,
+        reason: issue.reason.replaceAll('\0', ''),
+        // PostgreSQL cannot store this one character in any form.
+        record: JSON.stringify(issue.record ?? null).replaceAll('\\u0000', ''),
+        resolved_at: null,
+        resolution: null,
+      })
+      .onConflict((conflict) => conflict.column('id').doNothing())
+      .execute()
+  }
+  async #sendOne(database: Database, waiting: Waiting) {
+    try {
+      await database.transaction().execute((trx) => this.#write(trx, waiting))
+    } catch (error) {
       if (!isRefusal(error)) throw error
+      const record = JSON.parse(waiting.json) as unknown
       this.#forget(waiting)
+      if (waiting.kind === 'position') this.#refuseBuy(waiting.id)
       const reason = `The database refused it: ${messageOf(error)}`
       // A note about a problem that is itself refused is kept without the part that is.
       if (waiting.kind === 'issue') console.error('A data issue could not be saved.', reason)
       else this.#addIssue(waiting.kind, reason, record)
     }
     this.#local.done(waiting)
+  }
+  #refuseBuy(id: string) {
+    if (this.#refusedBuys.has(id)) return
+    this.#refusedBuys.add(id)
+    this.#local.keep('refusedBuy', id, id)
   }
   /** A refused record must not be used either. Open trades stay, so their stops keep working. */
   #forget({ kind, id }: Waiting) {
@@ -383,14 +417,14 @@ export class Store {
     this.#save('price', price)
     this.#memory.price.clear()
   }
-  /** Coins that were large enough for the feed, with the last time they were. */
+  /** Coins that were in the feed, with the last time they were. */
   async coinsSeenSince(since: number): Promise<Map<string, number>> {
     if (!this.#database) return new Map()
     const rows = await this.#database
       .selectFrom('prices')
       .select(({ fn }) => ['mint', fn.max('at').as('last_at')])
       .where('at', '>=', new Date(since))
-      .where('mcap_usd', '>=', String(MIN_MCAP_USD))
+      .where('in_feed', '=', true)
       .groupBy('mint')
       .execute()
     return new Map(rows.map(({ mint, last_at }) => [mint, last_at.getTime()]))
@@ -467,6 +501,7 @@ export class Store {
     this.#local.clearBench()
   }
   async close() {
+    if (this.#isClosed) return
     await this.settle()
     this.#isClosed = true
     await this.#saving

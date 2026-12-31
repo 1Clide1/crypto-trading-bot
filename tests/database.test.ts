@@ -151,7 +151,11 @@ describe.skipIf(!config)('the database', () => {
     await sql`drop schema public cascade`.execute(world.db)
     await sql`create schema public`.execute(world.db)
     await sql`drop schema if exists blind cascade`.execute(world.db)
-    expect(await migrate(world.db)).toEqual(['0001_records', '0002_launchpad_rules'])
+    expect(await migrate(world.db)).toEqual([
+      '0001_records',
+      '0002_launchpad_rules',
+      '0003_prices_in_feed',
+    ])
   }, 170_000)
   beforeEach(async () => {
     await sql`truncate launchpads, coins, strategies, pools, usage_calls, uptime, data_issues, settings, live_ledgers cascade`.execute(

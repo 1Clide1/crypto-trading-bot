@@ -47,6 +47,7 @@ export interface Tables {
     sell_volume_5m_usd: MaybeExact
     holders: number | null
     top_holders_pct: MaybeExact
+    in_feed: boolean | null
   }
   strategies: { id: string; name: string; style: string; evidence: string | null }
   strategy_versions: {

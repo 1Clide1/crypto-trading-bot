@@ -5,6 +5,7 @@ import pg from 'pg'
 import { z } from 'zod'
 import { records } from './migrations/0001_records.ts'
 import { launchpadRules } from './migrations/0002_launchpad_rules.ts'
+import { pricesInFeed } from './migrations/0003_prices_in_feed.ts'
 import type { Tables } from './tables.ts'
 
 export type Database = Kysely<Tables>
@@ -53,7 +54,11 @@ export function openDatabase(config: DatabaseConfig, role: Role, database: strin
 }
 
 /** Applied in this order, each exactly once. Never edit one that has been used: add the next. */
-const MIGRATIONS = { '0001_records': records, '0002_launchpad_rules': launchpadRules }
+const MIGRATIONS = {
+  '0001_records': records,
+  '0002_launchpad_rules': launchpadRules,
+  '0003_prices_in_feed': pricesInFeed,
+}
 
 export async function migrate(database: Database): Promise<string[]> {
   const migrator = new Migrator({

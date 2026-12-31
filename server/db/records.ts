@@ -55,6 +55,8 @@ export interface Records {
     holders: number | null
     topHoldersPct: number | null
     launchpadId: string | null
+    /** False when it had left the lists and was only followed. */
+    inFeed?: boolean
   }
   uptime: { startedAt: number; lastSeenAt: number; endReason: string | null }
   /** The user turned a launchpad on or off. */
@@ -294,6 +296,7 @@ export const SCHEMAS: { [Name in Kind]: z.ZodType<Records[Name]> } = {
     holders: amount.nullable(),
     topHoldersPct: percent.nullable(),
     launchpadId: text.nullable(),
+    inFeed: z.boolean().optional(),
   }),
   uptime: z
     .strictObject({ startedAt: time, lastSeenAt: time, endReason: text.nullable() })
@@ -371,6 +374,7 @@ async function knowLaunchpad(trx: Write, id: string) {
     .onConflict((conflict) => conflict.doNothing())
     .execute()
 }
+/** Jupiter sometimes corrects a label, so the newest one counts. What Solana confirmed stays. */
 async function placeCoin(trx: Write, mint: string, launchpadId: string | null | undefined) {
   if (!launchpadId) return
   await knowLaunchpad(trx, launchpadId)
@@ -378,7 +382,7 @@ async function placeCoin(trx: Write, mint: string, launchpadId: string | null | 
     .updateTable('coins')
     .set({ launchpad_id: launchpadId, origin: 'reported' })
     .where('mint', '=', mint)
-    .where('origin', '=', 'unknown')
+    .where('origin', '<>', 'confirmed')
     .execute()
 }
 async function bankOf(trx: Write, id: StrategyId): Promise<number> {
@@ -712,6 +716,7 @@ export const WRITERS: { [Name in Kind]: (trx: Write, record: Records[Name]) => P
         sell_volume_5m_usd: record.sellVolumeUsd,
         holders: record.holders === null ? null : Math.round(record.holders),
         top_holders_pct: record.topHoldersPct,
+        in_feed: record.inFeed ?? null,
       })
       .onConflict((conflict) => conflict.doNothing())
       .execute()

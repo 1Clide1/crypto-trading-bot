@@ -40,7 +40,7 @@ const openStore = async (file = ':memory:', isAway = false) => {
   }
   opened.push({ store, cutOff })
   await store.open()
-  return { store, trouble }
+  return { store, trouble, cutOff }
 }
 const account = (cashUsd: number): Account => ({
   strategy: 'scalp',
@@ -295,19 +295,45 @@ describe('the records', () => {
     expect(await postgres.count('trades where last_price = 1.5')).toBe(1)
     expect(await postgres.count('data_issues')).toBe(0)
   })
+  it('of a refused buy stay out after a restart as well', async () => {
+    const file = newFile()
+    const first = await openStore(file)
+    first.store.saveAccount(account(100))
+    first.store.savePosition({ ...held('bad'), launchpadId: 'heaven' })
+    await first.store.settle()
+    first.cutOff()
+    await first.store.close()
+    const { store } = await openStore(file)
+    store.addTrade(closed('bad', 1))
+    store.addTrade(closed('good', 1))
+    await store.settle()
+    expect(store.trades().map(({ id }) => id)).toEqual(['good'])
+    expect(await postgres.count("trades where id = 'bad'")).toBe(0)
+  })
   it('of prices tell which coins were in the feed, and when last', async () => {
     const { store } = await openStore()
-    const seen = (mint: string, at: number, mcapUsd: number) =>
+    const seen = (mint: string, at: number, inFeed: boolean) =>
       store.savePrice({
-        ...{ mint, at, mcapUsd, symbol: mint, priceUsd: 1, liquidityUsd: 1e5, m5Pct: 1, h1Pct: 1 },
+        ...{
+          mint,
+          at,
+          inFeed,
+          mcapUsd: 2e6,
+          symbol: mint,
+          priceUsd: 1,
+          liquidityUsd: 1e5,
+          m5Pct: 1,
+          h1Pct: 1,
+        },
         ...{ h24Pct: 1, buys: 1, sells: 1, buyVolumeUsd: 1, sellVolumeUsd: 1, holders: 5 },
         ...{ topHoldersPct: 10, launchpadId: 'pump-fun' },
       })
-    seen('Fell', NOON, 2e6)
-    seen('Fell', NOON + 60_000, 20_000)
-    seen('Old', NOON - 60_000, 2e6)
+    seen('Left', NOON, true)
+    // Followed after it left, and still worth over $1M.
+    seen('Left', NOON + 60_000, false)
+    seen('Old', NOON - 60_000, true)
     await store.settle()
-    expect([...(await store.coinsSeenSince(NOON))]).toEqual([['Fell', NOON]])
+    expect([...(await store.coinsSeenSince(NOON))]).toEqual([['Left', NOON]])
   })
   it('never get a guessed balance on the chart', async () => {
     const first = await openStore()

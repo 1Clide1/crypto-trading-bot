@@ -58,10 +58,10 @@ export class PriceLog {
         .toSorted((left, right) => this.#turnOf(left) - this.#turnOf(right))
         .slice(0, MOST_FOLLOWED)
       const left = [...this.#lastSeen.keys()].flatMap((mint) => inLists.get(mint) ?? [])
-      for (const coin of left) this.#save(coin, now)
+      for (const coin of left) this.#save(coin, now, shown.includes(coin))
       if (!gone.length) return
       // When this fails, the same coins are first in line a minute later.
-      for (const coin of await this.#deps.lookUp(gone)) this.#save(coin, now)
+      for (const coin of await this.#deps.lookUp(gone)) this.#save(coin, now, false)
       for (const mint of gone) this.#lookedUp.set(mint, now)
     } finally {
       this.#isBusy = false
@@ -76,7 +76,7 @@ export class PriceLog {
     this.#hasHistory = true
   }
 
-  #save(coin: Candidate, at: number) {
+  #save(coin: Candidate, at: number, inFeed: boolean) {
     this.#deps.store.savePrice({
       mint: coin.mint,
       symbol: coin.symbol,
@@ -94,6 +94,7 @@ export class PriceLog {
       holders: coin.holderCount,
       topHoldersPct: coin.topHoldersPct,
       launchpadId: coin.launchpadId,
+      inFeed,
     })
   }
 }
