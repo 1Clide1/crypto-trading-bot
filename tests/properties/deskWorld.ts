@@ -58,6 +58,10 @@ export class DeskWorld {
   isSourceUp = true
   /** What the desk asked the real wallet to sell. */
   sold: [id: string, fraction: number, isAll: boolean][] = []
+  live: DeskDeps['live'] = {
+    paperBought: async () => {},
+    paperSold: async (...sale) => void this.sold.push(sale),
+  }
   late: ((answers: JudgeAnswer[]) => void)[] = []
   desk: Desk
 
@@ -91,13 +95,10 @@ export class DeskWorld {
   #open(): Desk {
     return new Desk({
       store: this.store,
+      ...(this.live ? { live: this.live } : {}),
       usage: this.usage,
       now: () => this.now,
       costPct: (mint, usd) => this.costPct!(mint, usd),
-      live: {
-        paperBought: async () => {},
-        paperSold: async (...sale) => void this.sold.push(sale),
-      },
       engine: {
         ...real,
         fetchUniverse: async () => this.#coins().filter(({ mint }) => this.listed.includes(mint)),
