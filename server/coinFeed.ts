@@ -64,7 +64,16 @@ export async function screenPrices(mints: string[]): Promise<Map<string, number>
     minIntervalMs: 1_000,
   })
   const now = Date.now()
-  const usable = mapPriceResponse(raw, now).filter((tick) => priceGuard.accept(tick, now))
+  // The coin lists come from another service, so they are the second opinion here.
+  const listed = new Map(
+    market.coins.map(({ mint, priceUsd }) => [
+      mint,
+      { mint, priceUsd, liquidityUsd: null, at: now },
+    ]),
+  )
+  const usable = mapPriceResponse(raw, now).filter((tick) =>
+    priceGuard.accept(tick, now, listed.get(tick.mint)),
+  )
   return new Map(usable.map((tick) => [tick.mint, tick.priceUsd]))
 }
 

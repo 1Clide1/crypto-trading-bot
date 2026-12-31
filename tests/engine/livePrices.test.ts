@@ -15,7 +15,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('fetchPrices', () => {
-  it('uses the live source, and does not ask the delayed one when it answers', async () => {
+  it('uses the live source, and asks the other one only about a coin it has not seen', async () => {
     const asked = vi.fn(async (url: string) =>
       reply(url.includes('price/v3') ? { coin: { usdPrice: 1 } } : delayed),
     )
@@ -23,7 +23,9 @@ describe('fetchPrices', () => {
     const [tick] = await fetchPrices(['coin'])
     expect(tick!.priceUsd).toBe(1)
     expect(Date.now() - tick!.at).toBeLessThan(1000)
-    expect(asked).toHaveBeenCalledTimes(1)
+    expect(asked).toHaveBeenCalledTimes(2)
+    await fetchPrices(['coin'])
+    expect(asked).toHaveBeenCalledTimes(3)
   })
   it('dates a backup price as old when the live source refuses', async () => {
     vi.stubGlobal(
@@ -49,7 +51,7 @@ describe('fetchPrices', () => {
     const scan = fetchUniverse(stopScan.signal)
     const startedAt = Date.now()
     expect(await fetchPrices(['coin'])).toHaveLength(1)
-    expect(Date.now() - startedAt).toBeLessThan(500)
+    expect(Date.now() - startedAt).toBeLessThan(1500)
     stopScan.abort()
     hang.abort()
     await scan

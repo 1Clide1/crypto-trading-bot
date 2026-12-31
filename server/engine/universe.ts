@@ -19,6 +19,7 @@ export const isWatchingPrices = () =>
   watch.everyMs < WATCHING_MS / 2 && Date.now() - watch.lastAskedAt < WATCHING_MS
 
 const DEXSCREENER_INTERVAL_MS = 200
+const OPINION_MS = 1_000
 const LISTS = [
   'toptrending/5m',
   'toptrending/1h',
@@ -88,6 +89,9 @@ async function fetchJupiterPrices(mints: string[], signal?: AbortSignal): Promis
   return pages.flat()
 }
 
+const nothingAfter = (ms: number) =>
+  new Promise<PriceTick[]>((resolve) => setTimeout(() => resolve([]), ms))
+
 async function fetchDelayedPrices(mints: string[], signal?: AbortSignal): Promise<PriceTick[]> {
   const pages = await Promise.all(
     batchesOf(mints, 30).map((batch) =>
@@ -111,22 +115,24 @@ export async function fetchPrices(mints: string[], signal?: AbortSignal): Promis
   Object.assign(watch, { everyMs: now - watch.lastAskedAt, lastAskedAt: now })
   const live = await fetchJupiterPrices(unique, signal)
   const found = new Set(live.map((tick) => tick.mint))
-  const isSudden = (tick: PriceTick) => !priceGuard.isPlausible(tick, now)
-  // The second source fills in for missing prices and checks sudden jumps.
-  const second = await fetchDelayedPrices(
-    unique.filter(
-      (mint) => !found.has(mint) || live.some((tick) => tick.mint === mint && isSudden(tick)),
+  const doubtful = live.filter((tick) => !priceGuard.isPlausible(tick)).map(({ mint }) => mint)
+  // The second source fills in missing prices, and gives its opinion on sudden ones. Nobody's
+  // stop waits long for an opinion about another coin.
+  const [missing, opinions] = await Promise.all([
+    fetchDelayedPrices(
+      unique.filter((mint) => !found.has(mint)),
+      signal,
     ),
-    signal,
-  )
+    Promise.race([fetchDelayedPrices(doubtful, signal), nothingAfter(OPINION_MS)]),
+  ])
   return [
     ...live.filter((tick) =>
       priceGuard.accept(
         tick,
         now,
-        second.find(({ mint }) => mint === tick.mint),
+        opinions.find(({ mint }) => mint === tick.mint),
       ),
     ),
-    ...second.filter((tick) => !found.has(tick.mint) && priceGuard.accept(tick, now)),
+    ...missing.filter((tick) => priceGuard.accept(tick, now)),
   ]
 }
