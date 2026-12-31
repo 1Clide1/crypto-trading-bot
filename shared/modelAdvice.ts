@@ -26,6 +26,8 @@ export const ENOUGH_SHARED = 50
 const CLEARLY = 1.64
 
 const luckOf = ({ spread, shared }: ModelPair) => (CLEARLY * spread) / Math.sqrt(shared)
+/** A cheaper model may be wrong by this much more and still counts as equal. Guessing scores 0.25. */
+const AS_GOOD = 0.01
 const isClearlyBetter = (pair: ModelPair) => {
   const better = pair.cheaperError - pair.dearerError
   return better > 0 && better > luckOf(pair)
@@ -71,11 +73,15 @@ export const CLAUDE_SIZES = ['haiku', 'sonnet', 'opus'] as const
 export type ClaudeSize = (typeof CLAUDE_SIZES)[number]
 const isSize = (model: string): model is ClaudeSize => CLAUDE_SIZES.some((size) => size === model)
 
-/** A cheaper model may be wrong by this much more and still counts as equal. Guessing scores 0.25. */
-const AS_GOOD = 0.01
+/** This many of its own errors. The question is asked again with every result, so luck gets many chances. */
+const SURELY = 2.6
+/** Stricter than the advice on the page, and with room before the border for going down. */
+const isWorthMoving = (pair: ModelPair) => {
+  const better = pair.cheaperError - pair.dearerError
+  return better > AS_GOOD && better > (SURELY * pair.spread) / Math.sqrt(pair.shared)
+}
 /** That nothing was found is no proof of being equal: even with bad luck, little may be lost. */
-const isAsGood = (pair: ModelPair) =>
-  !isClearlyBetter(pair) && pair.cheaperError - pair.dearerError + luckOf(pair) <= AS_GOOD
+const isAsGood = (pair: ModelPair) => pair.cheaperError - pair.dearerError + luckOf(pair) <= AS_GOOD
 
 /** The two sizes on the same questions. Results of a version that was replaced no longer count. */
 const newestPair = (pairs: ModelPair[], cheaper: ClaudeSize, dearer: ClaudeSize) =>
@@ -93,14 +99,14 @@ const newestPair = (pairs: ModelPair[], cheaper: ClaudeSize, dearer: ClaudeSize)
 
 /**
  * Which Claude judges from now on: one step up when the dearer one is clearly better, one step down
- * when the cheaper one is proven to be as good. In between it stays, so it never goes to and fro.
+ * when the cheaper one is proven to be as good. In between it stays, so luck rarely moves it.
  */
 export function nextJudge(now: string, pairs: ModelPair[]): string {
   if (!isSize(now)) return now
   const index = CLAUDE_SIZES.indexOf(now)
   const [cheaper, dearer] = [CLAUDE_SIZES[index - 1], CLAUDE_SIZES[index + 1]]
   const up = dearer && newestPair(pairs, now, dearer)
-  if (up && up.shared >= ENOUGH_SHARED && isClearlyBetter(up)) return dearer
+  if (up && up.shared >= ENOUGH_SHARED && isWorthMoving(up)) return dearer
   const down = cheaper && newestPair(pairs, cheaper, now)
   return down && down.shared >= ENOUGH_SHARED && isAsGood(down) ? cheaper : now
 }

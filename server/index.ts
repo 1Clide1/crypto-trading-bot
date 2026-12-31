@@ -413,6 +413,8 @@ const systemCheck: SystemCheck = new SystemCheck({
           return coin ? briefingFor(coin, desk.snapshot().failure)('claude', 'sonnet') : null
         },
         analytics: () => desk.analytics(),
+        walletsAnsweredAt: () => walletWatch.answeredAt,
+        awakeSince: () => systemCheck.awakeSince,
         trackedWallets: () =>
           [...store.wallets().values()].filter(({ status }) => status === 'on').length,
       },
@@ -731,6 +733,8 @@ const actions: Record<string, (body: Body) => unknown> = {
       ...DEFAULT_SETTINGS,
       ...desk.settings,
       ...body,
+      // Who names a size wants that one, whatever the results say.
+      ...('claudeJudgeModel' in body ? { claudeJudgeAuto: false } : {}),
       launchpads: desk.settings.launchpads,
       // Chosen by its own action, which refuses a model that is not good enough.
       localModel: desk.settings.localModel,

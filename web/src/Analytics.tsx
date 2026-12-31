@@ -260,7 +260,8 @@ function Worth({ pairs: { pairs, prices } }: { pairs: ModelPairs }) {
       <h4 className="font-semibold">Is a more expensive model worth it?</h4>
       <p className="mb-1 max-w-prose text-[13px] text-soft">
         Two models at a time, on exactly the same real coins. The dearer one is only worth it when
-        it is clearly right more often, over at least {ENOUGH_SHARED} coins.{' '}
+        it is clearly right more often, over at least {ENOUGH_SHARED} coins. Before the desk changes
+        the model that judges by itself, it wants to be even surer.{' '}
         {best
           ? `Best value so far: ${modelTitle(best)}.`
           : 'There are not enough results yet to name the best value.'}

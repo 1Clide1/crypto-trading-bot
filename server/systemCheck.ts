@@ -34,6 +34,7 @@ export const REHEARSED: Part[] = [
 
 const LONGEST_MS = 60_000
 const AGAIN_MS = 24 * 60 * 60_000
+const SLEPT_MS = 2 * 60_000
 /** After a start, the feed and the models need a moment before it is fair to judge them. */
 const AFTER_START_MS = 3 * 60_000
 
@@ -55,19 +56,24 @@ interface CheckDeps {
 export class SystemCheck {
   state: SystemCheckState = { at: null, isRunning: false, parts: [] }
   #deps: CheckDeps
-  #startedAt: number
+  /** Since the app started, or the computer woke up. */
+  awakeSince: number
+  #workedAt: number | null = null
   constructor(deps: CheckDeps) {
     this.#deps = deps
-    this.#startedAt = this.#now()
+    this.awakeSince = this.#now()
   }
   #now = () => (this.#deps.now ?? Date.now)()
 
   /** Some minutes after every start, and once a day from then on. */
   async work(): Promise<void> {
     const { at, isRunning } = this.state
-    const isDue =
-      at === null ? this.#now() - this.#startedAt >= AFTER_START_MS : this.#now() - at >= AGAIN_MS
-    if (isDue && !isRunning) await this.run()
+    const now = this.#now()
+    // This is asked every second. After a long silence the computer slept, and every price is old.
+    if (this.#workedAt !== null && now - this.#workedAt > SLEPT_MS) this.awakeSince = now
+    this.#workedAt = now
+    const isDue = at === null || now - at >= AGAIN_MS
+    if (isDue && now - this.awakeSince >= AFTER_START_MS && !isRunning) await this.run()
   }
   async run(): Promise<void> {
     if (this.state.isRunning) return

@@ -72,11 +72,16 @@ describe('the system check', () => {
     clock.now += 4 * 60_000
     await Promise.all([check.work(), check.work(), check.run()])
     expect(look).toHaveBeenCalledTimes(1)
-    clock.now += 23 * 60 * 60_000
-    await check.work()
+    // Awake all the time: a long silence would mean that the computer slept.
+    const stayAwake = async (minutes: number): Promise<void> => {
+      if (!minutes) return
+      clock.now += 60_000
+      await check.work()
+      await stayAwake(minutes - 1)
+    }
+    await stayAwake(23 * 60)
     expect(look).toHaveBeenCalledTimes(1)
-    clock.now += 60 * 60_000
-    await check.work()
+    await stayAwake(60)
     expect(look).toHaveBeenCalledTimes(2)
   })
 })
@@ -85,7 +90,7 @@ describe('the live parts', () => {
   const NOW = 10_000_000
   const full = {
     ...{ candles: 9_000, candleCoins: 12, priceMinutes: 1, walletTrades: 40 },
-    ...{ bundlerChecks: 80, tests: 6 },
+    ...{ bundlerChecks: 80, tests: 6, candleMinutes: 60, testMinutes: 60 },
   }
   const trade = { id: 't', symbol: 'COIN', pnlUsd: -1.5 } as Trade
   const world = (over: Partial<LiveDeps> = {}, snapshot: Partial<DeskSnapshot> = {}): LiveDeps => ({
@@ -110,6 +115,7 @@ describe('the live parts', () => {
     briefing: () => 'The pool trades scalp.',
     analytics: () => ({ strategies: [{ trades: 1, netPnlUsd: -1.5 }] }) as DeskReport,
     trackedWallets: () => 4,
+    ...{ walletsAnsweredAt: () => NOW - 60_000, awakeSince: () => NOW - 300_000 },
     ...over,
   })
   const statusOf = async (deps: LiveDeps, wanted: string, trades = [trade]) => {
@@ -159,7 +165,7 @@ describe('the live parts', () => {
       store: {
         filled: async () => ({
           ...{ candles: 0, candleCoins: 0, priceMinutes: null, walletTrades: 0 },
-          ...{ bundlerChecks: 0, tests: 0 },
+          ...{ bundlerChecks: 0, tests: 0, candleMinutes: null, testMinutes: null },
         }),
         newestTrade: async () => null,
       },
@@ -185,6 +191,7 @@ describe('what the database says of itself', () => {
     await store.open()
     expect(await store.filled()).toMatchObject({ candles: 0, priceMinutes: null, tests: 0 })
     expect(await store.newestTrade()).toBeNull()
+    expect((await store.filled())!.testMinutes).toBeNull()
     store.saveCheck({
       ...{
         id: 'c1',

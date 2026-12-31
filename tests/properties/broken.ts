@@ -1391,6 +1391,34 @@ export const BROKEN: Broken[] = [
     '<= AS_GOOD',
     'tests/modelAdvice',
   ),
+  broken(
+    'luck does not move the judging to a dearer Claude',
+    'shared/modelAdvice.ts',
+    'const SURELY = 2.6',
+    'const SURELY = 1.6',
+    'seventeenthReview',
+  ),
+  broken(
+    'a model that keeps failing is not called resting',
+    'server/liveParts.ts',
+    'if (own.trouble) return broken(',
+    'if (own.trouble) return tooEarly(',
+    'seventeenthReview',
+  ),
+  broken(
+    'the system check waits after the computer slept',
+    'server/systemCheck.ts',
+    'if (this.#workedAt !== null && now - this.#workedAt > SLEPT_MS) this.awakeSince = now',
+    'this.awakeSince += 0',
+    'seventeenthReview',
+  ),
+  broken(
+    'what stopped being collected is called broken',
+    'server/liveParts.ts',
+    'minutes !== null && minutes <= limit',
+    'minutes !== null',
+    'seventeenthReview',
+  ),
 ]
 
 /** Breaks the rule numbered BREAK while the file is loaded. Nothing on disk changes. */

@@ -26,8 +26,8 @@ export function SystemCheck({ desk }: { desk: DeskSnapshot }) {
           <h2 className="text-xl font-semibold">{headline}</h2>
           <p className="max-w-prose text-soft">
             Runs a few minutes after every start and once a day. It buys and sells on a made-up
-            market with a memory of its own, so nothing of it counts in your results. No model is
-            asked, and no money is used.
+            market with a memory of its own and the usual settings, so nothing of it counts in your
+            results. No model is asked, and no money is used.
           </p>
           {at !== null && <p className="mt-1 text-[13px] text-soft">Last check: {when(at)}</p>}
         </div>

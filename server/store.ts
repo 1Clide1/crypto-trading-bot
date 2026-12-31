@@ -454,7 +454,17 @@ export class Store {
   }
 
   settings(): Settings {
-    return { ...DEFAULT_SETTINGS, ...this.#list('settings')[0] }
+    const saved = this.#list('settings')[0]
+    // Before the app could choose, any other size than the usual one was the user's own choice.
+    const isOwnChoice =
+      saved !== undefined &&
+      (saved as Partial<Settings>).claudeJudgeAuto === undefined &&
+      saved.claudeJudgeModel !== DEFAULT_SETTINGS.claudeJudgeModel
+    return {
+      ...DEFAULT_SETTINGS,
+      ...(isOwnChoice ? { claudeJudgeAuto: false } : {}),
+      ...saved,
+    }
   }
   saveSettings(settings: Settings) {
     this.#save('settings', settings)

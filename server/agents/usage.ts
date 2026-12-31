@@ -203,6 +203,7 @@ export class UsageTracker {
       })),
       usedPct: top ? Math.round(top.usedPct * 10) / 10 : null,
       windowLabel: (state.usedUp ? null : state.blockedWhy) ?? top?.label ?? null,
+      trouble: state.usedUp ? null : state.blockedWhy,
       resetsAt: state.blockedUntil ?? top?.resetsAt ?? null,
       projectedStopAt:
         projected !== null && top && projected < top.resetsAt ? Math.round(projected) : null,

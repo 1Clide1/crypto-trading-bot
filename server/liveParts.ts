@@ -9,6 +9,11 @@ const MINUTE = 60_000
 /** The feed asks every 8 seconds, so this is many refusals in a row. */
 const OLDEST_FEED_MS = 2 * MINUTE
 const OLDEST_PRICE_MINUTES = 15
+const DAY_MINUTES = 24 * 60
+/** What is collected once a day is late after this. */
+const OLDEST_DAILY_MINUTES = 26 * 60
+/** After a start, daily work has this long to catch up on what was missed. */
+const CATCH_UP_MINUTES = 60
 const CENT = 0.01
 const SOL = 'So11111111111111111111111111111111111111112'
 
@@ -26,6 +31,10 @@ export interface LiveDeps {
   briefing: () => string | null
   analytics: () => DeskReport
   trackedWallets: () => number
+  /** When Solana last answered about any of them. */
+  walletsAnsweredAt: () => number | null
+  /** Since the app started, or the computer woke up. */
+  awakeSince: () => number
 }
 
 const count = (value: number) => Math.round(value).toLocaleString('en-US')
@@ -44,6 +53,7 @@ function lookAtModel(provider: ProviderId, { snapshot }: LiveDeps): Finding {
   const { usage, signIns, local } = snapshot()
   const own = usage.find((entry) => entry.provider === provider)
   if (!own?.enabled) return tooEarly('You switched it off.')
+  if (own.trouble) return broken(`It rests for a while, because it ${own.trouble}`)
   if (own.level === 'stop') return tooEarly('Its limit is used up. It is back after the reset.')
   if (!own.configured)
     return broken(
@@ -82,8 +92,23 @@ function addUp({ analytics }: LiveDeps, trades: Trade[]): Finding {
     : working(`$${shown.toFixed(2)}, exactly what the trades add up to.`)
 }
 
-const isFilled = (value: number | undefined, text: (value: number) => string, none: string) =>
-  value ? working(text(value)) : tooEarly(none)
+const agoOf = (minutes: number) =>
+  minutes < 90
+    ? `${Math.round(minutes)} minutes ago`
+    : minutes < 2 * DAY_MINUTES
+      ? `${Math.round(minutes / 60)} hours ago`
+      : `${Math.round(minutes / DAY_MINUTES)} days ago`
+
+/** Whether something is still being collected. That it once was proves nothing about today. */
+function isStillFilled(
+  { now, awakeSince }: LiveDeps,
+  { minutes, limit, text }: { minutes: number | null; limit: number; text: string },
+): Finding {
+  const hasHadTime = now() - awakeSince() >= CATCH_UP_MINUTES * MINUTE
+  if (minutes !== null && minutes <= limit) return working(`${text} Last time ${agoOf(minutes)}.`)
+  const last = minutes === null ? 'It never happened yet.' : `Last time ${agoOf(minutes)}.`
+  return hasHadTime ? broken(last) : tooEarly(`${last} It catches up after a start.`)
+}
 
 /** The parts that only the running app has. They look, and change nothing. */
 export function liveParts(deps: LiveDeps, rulesTrades: () => Trade[]): Part[] {
@@ -125,22 +150,18 @@ export function liveParts(deps: LiveDeps, rulesTrades: () => Trade[]): Part[] {
     {
       part: 'Candles for the tests',
       look: async () => {
-        const { candles, candleCoins } = await filled()
-        return isFilled(
-          candles,
-          (all) => `${count(all)} candles of ${candleCoins} histories.`,
-          'None was collected yet.',
-        )
+        const { candles, candleCoins, candleMinutes } = await filled()
+        const text = `${count(candles)} candles of ${candleCoins} histories.`
+        return isStillFilled(deps, { minutes: candleMinutes, limit: OLDEST_DAILY_MINUTES, text })
       },
     },
     {
       part: 'Tests of the strategies',
-      look: async () =>
-        isFilled(
-          (await filled()).tests,
-          (all) => `${count(all)} results were saved.`,
-          'No test has ended yet.',
-        ),
+      look: async () => {
+        const { tests, testMinutes } = await filled()
+        const text = `${count(tests)} results were saved.`
+        return isStillFilled(deps, { minutes: testMinutes, limit: OLDEST_DAILY_MINUTES, text })
+      },
     },
     {
       part: 'The linked-wallet scanner',
@@ -159,11 +180,14 @@ export function liveParts(deps: LiveDeps, rulesTrades: () => Trade[]): Part[] {
       look: async () => {
         const wallets = deps.trackedWallets()
         if (!wallets) return tooEarly('No wallet is tracked.')
-        return isFilled(
-          (await filled()).walletTrades,
-          (all) => `${count(all)} trades of ${wallets} wallets.`,
-          'None of their trades was read yet.',
-        )
+        const { walletTrades } = await filled()
+        const answeredAt = deps.walletsAnsweredAt()
+        // A wallet may trade nothing for weeks, so what counts is whether anyone answers about it.
+        return isStillFilled(deps, {
+          minutes: answeredAt === null ? null : (deps.now() - answeredAt) / MINUTE,
+          limit: CATCH_UP_MINUTES,
+          text: `${count(walletTrades)} trades of ${wallets} wallets.`,
+        })
       },
     },
     { part: 'Claude', look: () => lookAtModel('claude', deps) },

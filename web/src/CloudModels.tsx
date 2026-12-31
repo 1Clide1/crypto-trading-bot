@@ -130,7 +130,7 @@ function ClaudeModels({ settings }: { settings: Settings }) {
                     ? { [key]: picked }
                     : picked === AUTO
                       ? { claudeJudgeAuto: true }
-                      : { [key]: picked, claudeJudgeAuto: false },
+                      : { [key]: picked },
                 ),
               )
             }

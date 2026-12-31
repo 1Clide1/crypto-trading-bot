@@ -9,6 +9,9 @@ import {
   nextJudge,
 } from '../shared/modelAdvice.ts'
 import type { ModelPair } from '../shared/modelAdvice.ts'
+import { Store } from '../server/store.ts'
+import { DEFAULT_SETTINGS } from '../shared/types.ts'
+import type { Settings } from '../shared/types.ts'
 import { between, holds } from './properties/check.ts'
 
 const PRICES = [
@@ -60,6 +63,23 @@ describe('whether a dearer model earns its price', () => {
     expect(best([localToSmall, localToLarge, pair(same)])).toBe('small')
     expect(best([localToSmall, localToLarge, pair()])).toBe('large')
     expect(best([pair({ shared: 3 })])).toBeNull()
+  })
+})
+
+describe('a size of Claude the user chose', () => {
+  const saved = (own: Partial<Settings>) => {
+    const store = new Store(':memory:')
+    // As it was saved before the app could choose by itself.
+    const before = Object.entries({ ...DEFAULT_SETTINGS, ...own }).filter(
+      ([name]) => name !== 'claudeJudgeAuto' || name in own,
+    )
+    store.saveSettings(Object.fromEntries(before) as unknown as Settings)
+    return store.settings().claudeJudgeAuto
+  }
+  it('stays, also when it was chosen before the app could choose', () => {
+    expect(saved({ claudeJudgeModel: 'opus' })).toBe(false)
+    expect(saved({})).toBe(true)
+    expect(saved({ claudeJudgeModel: 'haiku', claudeJudgeAuto: true })).toBe(true)
   })
 })
 

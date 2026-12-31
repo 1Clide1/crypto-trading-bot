@@ -992,6 +992,8 @@ export interface ProviderUsage {
   windows: { label: string; usedPct: number; resetsAt: number }[]
   usedPct: number | null
   windowLabel: string | null
+  /** Why it rests although no limit is used up, such as failing again and again. */
+  trouble: string | null
   resetsAt: number | null
   /** At the current pace, when usage reaches the stop level. */
   projectedStopAt: number | null
