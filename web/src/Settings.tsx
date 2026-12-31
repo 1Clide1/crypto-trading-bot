@@ -265,8 +265,19 @@ function Models({ desk }: { desk: DeskSnapshot }) {
         ))}
       </div>
       <Choice
+        name="claude-judge-model"
+        legend="Claude model for judging coins and strategies"
+        value={desk.settings.claudeJudgeModel}
+        options={[
+          { value: 'haiku', label: 'Haiku (least usage)' },
+          { value: 'sonnet', label: 'Sonnet (stronger)' },
+          { value: 'opus', label: 'Opus (most usage)' },
+        ]}
+        onPick={(claudeJudgeModel) => save({ claudeJudgeModel })}
+      />
+      <Choice
         name="claude-model"
-        legend="Claude model"
+        legend="Claude model for simple work: the screen and the feed"
         value={desk.settings.claudeModel}
         options={[
           { value: 'haiku', label: 'Haiku (fastest)' },

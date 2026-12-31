@@ -259,6 +259,15 @@ export interface TrialAnswer {
 /** Compared with the model that decides, so the choice between them rests on results. */
 const RIVALS: Record<ProviderId, string[]> = { claude: ['haiku', 'sonnet'], grok: [] }
 
+/** Judging needs the stronger model; searching and sorting does not. */
+const DEMANDING: ReadonlySet<ModelJob> = new Set(['judge', 'check', 'strategy', 'trial'])
+const modelFor = (provider: ProviderId, job: ModelJob, settings: Settings): string =>
+  provider === 'grok'
+    ? settings.grokModel
+    : DEMANDING.has(job)
+      ? settings.claudeJudgeModel
+      : settings.claudeModel
+
 export type AskFn = (request: Ask, usage: UsageTracker) => Promise<Reply>
 
 export class Judges {
@@ -301,7 +310,7 @@ export class Judges {
   prepare(settings: Settings) {
     if (!this.#usage.routing(settings).active.includes('claude')) return
     for (const seat of SEATS.slice(0, Math.max(1, settings.agentsPerProvider)))
-      prepareClaude(settings.claudeModel, systemPrompt(seat.focus))
+      prepareClaude(settings.claudeJudgeModel, systemPrompt(seat.focus))
   }
 
   /**
@@ -389,7 +398,7 @@ export class Judges {
   ): Promise<unknown> {
     const startedAt = Date.now()
     const topic = TOPICS[job]
-    const model = provider === 'claude' ? settings.claudeModel : settings.grokModel
+    const model = modelFor(provider, job, settings)
     this.#update(provider, SEATS[0], (agent) => ({
       thinkingAbout: [...agent.thinkingAbout, topic],
     }))
@@ -470,7 +479,7 @@ export class Judges {
       .routing(settings)
       .active.filter((provider) => this.#usage.usage(provider, settings).level === 'ok')
     const models = ready.flatMap((provider) => {
-      const own = provider === 'claude' ? settings.claudeModel : settings.grokModel
+      const own = modelFor(provider, 'trial', settings)
       return [...new Set([own, ...RIVALS[provider]])].map((model) => ({ provider, model }))
     })
     if (models.length < 2) return []
@@ -537,7 +546,7 @@ export class Judges {
     job: ModelJob,
   ): Promise<JudgeAnswer | JudgeFailure> {
     const startedAt = Date.now()
-    const model = provider === 'claude' ? settings.claudeModel : settings.grokModel
+    const model = modelFor(provider, job, settings)
     const ask: Ask = {
       system: systemPrompt(seat.focus),
       prompt,

@@ -393,7 +393,10 @@ export interface Settings {
   scanSeconds: number
   /** 0 = automatic: one agent per model, more only when they disagree or the call is close. */
   agentsPerProvider: number
+  /** For simple work: moving through the screen, and running the feed. */
   claudeModel: string
+  /** For judging coins and choosing strategies. */
+  claudeJudgeModel: string
   grokModel: string
   usageWarnPct: number
   usageStopPct: number
@@ -432,6 +435,8 @@ export const DEFAULT_SETTINGS: Settings = {
   scanSeconds: 60,
   agentsPerProvider: 0,
   claudeModel: 'haiku',
+  // Stronger, and used until the comparison proves that a smaller one is as good and as fast.
+  claudeJudgeModel: 'sonnet',
   grokModel: 'grok-4.6',
   usageWarnPct: 75,
   usageStopPct: 90,

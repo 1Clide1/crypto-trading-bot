@@ -32,12 +32,19 @@ describe('comparing models', () => {
     })
     const answers = await setup(10, claude).compare(candidate(), DEFAULT_SETTINGS)
     const asked = claude.mock.calls.map(([{ model, ...question }]) => [model, question] as const)
-    expect(asked.map(([model]) => model)).toEqual(['haiku', 'sonnet'])
+    expect(asked.map(([model]) => model)).toEqual(['sonnet', 'haiku'])
     expect(asked[0]![1]).toEqual(asked[1]![1])
     expect(answers).toMatchObject([
-      { model: 'claude-haiku-9', pUpFirst: 0.7, costUsd: 0.001, error: null },
       { model: 'sonnet', pUpFirst: null, costUsd: null, error: 'no answer within 45s' },
+      { model: 'claude-haiku-9', pUpFirst: 0.7, costUsd: 0.001, error: null },
     ])
+  })
+  it('judges with the stronger model and moves the screen with the small one', async () => {
+    const claude = vi.fn<AskFn>(async ({ model }) => ({ value, model, tokens: 1 }))
+    const judges = setup(10, claude)
+    await judges.judge(candidate(), { ...DEFAULT_SETTINGS, agentsPerProvider: 1 })
+    await judges.steer('What now?', DEFAULT_SETTINGS)
+    expect(claude.mock.calls.map(([{ model }]) => model)).toEqual(['sonnet', 'haiku'])
   })
   it('stops when usage gets short, because trading comes first', async () => {
     const claude = vi.fn<AskFn>(async ({ model }) => ({ value, model, tokens: 1 }))

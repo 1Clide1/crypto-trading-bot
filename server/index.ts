@@ -376,6 +376,7 @@ const settingsSchema: z.ZodType<Settings> = z
     scanSeconds: num(30, 900),
     agentsPerProvider: z.number().int().min(0).max(3),
     claudeModel: model,
+    claudeJudgeModel: model,
     grokModel: model,
     usageWarnPct: num(10, 95),
     usageStopPct: num(20, 98),
