@@ -1,6 +1,14 @@
 import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { STALE_MS, WRITE_OFF_MS, buy, exit, mark, sell } from '../../server/engine/paper.ts'
+import {
+  STALE_MS,
+  WRITE_OFF_MS,
+  buy,
+  exit,
+  mark,
+  sell,
+  withoutPrice,
+} from '../../server/engine/paper.ts'
 import { STRATEGIES, cappedStopPct } from '../../server/engine/strategies.ts'
 import type { ExitReason, Position, PriceTick, Settings } from '../../shared/types.ts'
 import { candidate } from '../engine/helpers.ts'
@@ -140,7 +148,8 @@ describe('exits', () => {
         if (reason !== null) expect(now - marked.lastPriceAt).toBeLessThan(STALE_MS)
       const last = steps.at(-1)!
       if (last.closed) return
-      const silentFor = (ms: number) => exit(last.marked, settings, last.marked.lastPriceAt + ms)
+      const later = last.marked.lastPriceAt + 3 * WRITE_OFF_MS
+      const silentFor = (ms: number) => exit(withoutPrice(last.marked, ms), settings, later)
       expect(silentFor(STALE_MS)).toBeNull()
       expect(silentFor(WRITE_OFF_MS - 1)).toBeNull()
       const end = silentFor(WRITE_OFF_MS)!

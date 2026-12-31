@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { exit, mark, sell } from '../../server/engine/paper.ts'
+import { exit, mark, sell, withoutPrice } from '../../server/engine/paper.ts'
 import { position, settings } from './helpers.ts'
 
 const t0 = 1_700_000_000_000
@@ -140,12 +140,30 @@ describe('exits', () => {
     expect(decision?.reason).toBe('time')
   })
 
+  it('believes an empty pool when the price falls with it, or at the second reading', () => {
+    const held = position({ openedAt: t0, lastPriceAt: t0, liquidityUsd: 200_000 })
+    const read = (from: typeof held, priceUsd: number, liquidityUsd: number, second: number) =>
+      mark(from, { mint: held.mint, priceUsd, liquidityUsd, at: t0 + second * 1000 })
+    const once = read(held, 1, 0, 3)
+    expect(once.liquidityUsd).toBe(200_000)
+    expect(read(once, 1, 0, 6).liquidityUsd).toBe(0)
+    expect(read(once, 1, 190_000, 6)).toMatchObject({ liquidityUsd: 190_000 })
+    expect(read(read(once, 1, 190_000, 6), 1, 0, 9).liquidityUsd).toBe(190_000)
+    expect(read(held, 0.05, 0, 3).liquidityUsd).toBe(0)
+  })
   it('never sells at an old price, and writes the coin off after a day without one', () => {
     const held = position({ openedAt: t0, lastPriceAt: t0 })
     expect(exit(held, settings, t0 + 60_000)).toBeNull()
-    expect(exit(held, settings, t0 + 5 * 60 * 60_000)).toBeNull()
-    const end = t0 + 24 * 60 * 60_000
-    const decision = exit(held, settings, end)!
+    const DAY = 24 * 60 * 60_000
+    // The app was off for two days. It has not asked for a price in all that time.
+    expect(exit(held, settings, t0 + 2 * DAY)).toBeNull()
+    const end = t0 + 3 * DAY
+    const silent = withoutPrice(withoutPrice(held, DAY / 2), DAY / 2)
+    expect(exit(withoutPrice(held, DAY - 1), settings, end)).toBeNull()
+    expect(
+      mark(silent, { mint: held.mint, priceUsd: 1, liquidityUsd: null, at: end }),
+    ).not.toHaveProperty('silentMs')
+    const decision = exit(silent, settings, end)!
     expect(decision.reason).toBe('stale-data')
     expect(sell(held, decision, settings, end).trade).toMatchObject({
       proceedsUsd: 0,
