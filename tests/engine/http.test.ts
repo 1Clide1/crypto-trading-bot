@@ -69,4 +69,40 @@ describe('http priority', () => {
     expect(Date.now() - started).toBeLessThan(500)
     await expect(list).rejects.toThrow(/429/)
   })
+
+  describe('with a source the whole app shares', () => {
+    const SOURCE = 'https://api.geckoterminal.com/api/v2'
+    const setup = (statusOf: (count: number) => number) => {
+      vi.useFakeTimers()
+      const asked: { path: string; at: number }[] = []
+      const start = Date.now()
+      vi.stubGlobal('fetch', async (url: string) => {
+        asked.push({ path: url.slice(SOURCE.length + 1), at: (Date.now() - start) / 1_000 })
+        const status = statusOf(asked.length)
+        return new Response('{}', { status, headers: { 'retry-after': '0' } })
+      })
+      const ask = (path: string, priority: 'high' | 'normal' | 'low') =>
+        void fetchJson(`${SOURCE}/${path}`, { priority }).catch(() => {})
+      return { asked, ask }
+    }
+    afterEach(() => void vi.useRealTimers())
+    it('spreads questions out, lets quiet work wait, and never holds up a person', async () => {
+      const { asked, ask } = setup(() => 200)
+      ask('first', 'normal')
+      ask('history', 'low')
+      ask('check', 'normal')
+      await vi.advanceTimersByTimeAsync(1_000)
+      ask('chart', 'high')
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(asked.map(({ path }) => path)).toEqual(['first', 'chart', 'check', 'history'])
+      expect(asked[3]!.at - asked[2]!.at).toBeGreaterThanOrEqual(7)
+    })
+    it('waits longer after every refusal, and normally again after an answer', async () => {
+      const { asked, ask } = setup((count) => (count <= 4 ? 429 : 200))
+      for (const path of ['1', '2', '3', '4', '5', '6']) ask(path, 'normal')
+      await vi.advanceTimersByTimeAsync(120_000)
+      const waits = asked.slice(1).map(({ at }, index) => Math.round(at - asked[index]!.at))
+      expect(waits).toEqual([7, 14, 28, 56, 7])
+    })
+  })
 })

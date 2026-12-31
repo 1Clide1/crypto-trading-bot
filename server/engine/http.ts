@@ -2,7 +2,11 @@
 
 export const DEFAULT_TIMEOUT_MS = 8_000
 
-type Priority = 'high' | 'normal'
+/** high: someone waits for it. low: only when nothing else is waiting. */
+type Priority = 'high' | 'normal' | 'low'
+/** What a source allows from the whole app together, with a little room for urgent questions. */
+const HOST_SPACING_MS: Record<string, number> = { 'api.geckoterminal.com': 7_000 }
+const LONGEST_BACK_OFF_MS = 60_000
 
 type Job = {
   priority: Priority
@@ -14,6 +18,8 @@ type Job = {
 type HostState = {
   high: Job[]
   normal: Job[]
+  low: Job[]
+  refusals: number
   pumping: boolean
   nextAt: number
 }
@@ -23,7 +29,9 @@ const hosts = new Map<string, HostState>()
 function hostState(host: string): HostState {
   const existing = hosts.get(host)
   if (existing) return existing
-  const created: HostState = { high: [], normal: [], pumping: false, nextAt: 0 }
+  const created: HostState = {
+    ...{ high: [], normal: [], low: [], refusals: 0, pumping: false, nextAt: 0 },
+  }
   hosts.set(host, created)
   return created
 }
@@ -68,7 +76,8 @@ export type FetchJsonOpts = {
 
 async function execute(url: string, opts: FetchJsonOpts, state: HostState): Promise<unknown> {
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS
-  const minIntervalMs = opts.minIntervalMs ?? 0
+  const { host } = new URL(url)
+  const minIntervalMs = Math.max(opts.minIntervalMs ?? 0, HOST_SPACING_MS[host] ?? 0)
   // Urgent requests never wait: not for pacing, and not for another request to finish.
   const wait = opts.priority === 'high' ? 0 : state.nextAt - Date.now()
   if (wait > 0) await sleep(wait, opts.signal)
@@ -81,9 +90,16 @@ async function execute(url: string, opts: FetchJsonOpts, state: HostState): Prom
 
   const response = await attempt()
   if (response.status === 429) {
-    state.nextAt = Date.now() + retryAfterMs(response)
-    throw new Error(`HTTP 429 from ${new URL(url).host}`)
+    // Some sources say "at once" and then refuse again, so each refusal in a row waits longer.
+    const backOffMs = Math.min(
+      LONGEST_BACK_OFF_MS,
+      Math.max(minIntervalMs, retryAfterMs(response)) * 2 ** state.refusals,
+    )
+    state.refusals++
+    state.nextAt = Date.now() + backOffMs
+    throw new Error(`HTTP 429 from ${host}`)
   }
+  state.refusals = 0
   state.nextAt = Date.now() + minIntervalMs
   if (!response.ok) {
     throw new Error(`HTTP ${response.status} from ${url}`)
@@ -96,7 +112,7 @@ async function pump(host: string): Promise<void> {
   if (state.pumping) return
   state.pumping = true
   const next = async (): Promise<void> => {
-    const job = state.high.shift() ?? state.normal.shift()
+    const job = state.high.shift() ?? state.normal.shift() ?? state.low.shift()
     if (!job) {
       state.pumping = false
       return
@@ -123,7 +139,7 @@ export function fetchJson(url: string, opts: FetchJsonOpts = {}): Promise<unknow
       reject,
     }
     if (job.priority === 'high') state.high.push(job)
-    else state.normal.push(job)
+    else state[job.priority].push(job)
     void pump(host)
   })
 }
