@@ -6,6 +6,7 @@ import {
   capGroupOf,
   listedOn,
 } from '../../shared/coinRules.ts'
+import { givesBack } from '../../shared/market.ts'
 import { FOCUS_GROUPS, TRAITS } from '../../shared/playbook.ts'
 import type {
   Candidate,
@@ -25,6 +26,8 @@ const LAUNCHPAD_POINTS = 10
 /** Points for every exchange that lists a coin: until the results say otherwise, it draws attention. */
 const LISTING_POINTS = 2
 const MOST_LISTING_POINTS = 10
+/** Points for a coin whose project really pays its holders back. Also until results say otherwise. */
+const GIVES_BACK_POINTS = 5
 /** Points for a size that day trading looks at first. */
 const FOCUS_POINTS = 5
 /** How much more a trait counts when the agents ask for it. */
@@ -61,6 +64,7 @@ export function priorityOf(scored: ScoredCandidate, plan: FeedPlan = NO_PLAN): n
   const extra =
     (launchpad !== null && launchpad === plan.launchpad ? LAUNCHPAD_POINTS : 0) +
     (group && FOCUS_GROUPS.includes(group) ? FOCUS_POINTS : 0) +
+    (givesBack(scored.candidate.earnings) ? GIVES_BACK_POINTS : 0) +
     Math.min(MOST_LISTING_POINTS, (listedOn(scored.candidate)?.length ?? 0) * LISTING_POINTS)
   const quality = qualityFor(scored.score, plan)
   const signal = bestSignal(scored, plan)

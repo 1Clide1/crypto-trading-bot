@@ -88,6 +88,21 @@ export interface Tables {
     is_new: boolean
     gone_at: Date | null
   }
+  market_moods: {
+    at: Date
+    fear_greed: number | null
+    btc_share_pct: MaybeExact
+    total_usd: MaybeExact
+    beat_btc_pct: MaybeExact
+    watched: Json
+  }
+  coin_earnings: {
+    mint: string
+    checked_at: Date
+    name: string
+    revenue_30d_usd: MaybeExact
+    to_holders_30d_usd: MaybeExact
+  }
   coin_looks: {
     mint: string
     at: Date

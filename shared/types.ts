@@ -5,6 +5,7 @@
  */
 
 import type { LookReason, LookResult } from './looks.ts'
+import type { CoinEarnings, MarketMood } from './market.ts'
 
 export type StrategyId = 'scalp' | 'pullback' | 'runner' | 'rebound'
 export type ProviderId = 'claude' | 'grok'
@@ -45,6 +46,8 @@ export interface Candidate {
   bundlers?: BundlerCheck
   /** Missing: not known, which is not the same as on no exchange. */
   listings?: CoinListings
+  /** Missing: no project with known income uses this coin. */
+  earnings?: CoinEarnings
   /** Jupiter's own label for where the coin was created. null: it has none, usually an older coin. */
   launchpad: string | null
   /** Our name for the launchpad, from the label or confirmed on Solana. null: not known. */
@@ -585,6 +588,7 @@ export interface FeedCoin {
   bundlers: BundlerCheck | null
   /** null: not known. */
   listings: CoinListings | null
+  earnings: CoinEarnings | null
   /** About what buying and selling costs. An estimate until a live quote is asked for. */
   aboutCostPct: number | null
   liquidityUsd: number
@@ -900,6 +904,8 @@ export interface DeskSnapshot {
   pickResults: PickResult[]
   /** What became of coins the desk wanted, and of those it passed over. */
   lookResults: LookResult[]
+  /** null: not read yet. */
+  mood: MarketMood | null
   database: DatabaseHealth
   launchpads: LaunchpadRow[]
   terminal: TerminalState

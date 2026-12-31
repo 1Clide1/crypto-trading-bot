@@ -1,0 +1,66 @@
+/** A coin that shows how the whole market does. The desk watches it and never trades it. */
+export interface WatchedCoin {
+  id: string
+  symbol: string
+  priceUsd: number
+  dayPct: number | null
+  weekPct: number | null
+  monthPct: number | null
+}
+
+/** The state of the whole market. null: that part could not be read. */
+export interface MarketMood {
+  at: number
+  /** From 0, extreme fear, to 100, extreme greed. */
+  fearGreed: number | null
+  btcSharePct: number | null
+  totalUsd: number | null
+  /** Of the 50 largest coins, the share that did better than Bitcoin over 30 days. */
+  beatBtcPct: number | null
+  watched: WatchedCoin[]
+}
+
+/** What a project earns, found by the address of its coin. */
+export interface CoinEarnings {
+  mint: string
+  name: string
+  /** What the project kept in 30 days. null: not reported. */
+  revenueUsd: number | null
+  /** What went back to holders in 30 days: coins bought back, burned or paid out. */
+  toHoldersUsd: number | null
+  checkedAt: number
+}
+
+/** The three largest that others follow, and newer ones with income of their own. */
+export const WATCHED: Record<string, string> = {
+  bitcoin: 'BTC',
+  ethereum: 'ETH',
+  solana: 'SOL',
+  zcash: 'ZEC',
+  hyperliquid: 'HYPE',
+  'venice-token': 'VVV',
+}
+
+const ALTCOIN_SEASON_PCT = 75
+const BITCOIN_SEASON_PCT = 25
+
+export const describeFear = (value: number): string =>
+  value < 25
+    ? 'Extreme fear'
+    : value < 45
+      ? 'Fear'
+      : value <= 55
+        ? 'Neutral'
+        : value <= 75
+          ? 'Greed'
+          : 'Extreme greed'
+
+export const describeSeason = (beatBtcPct: number): string =>
+  beatBtcPct >= ALTCOIN_SEASON_PCT
+    ? 'Altcoin season'
+    : beatBtcPct <= BITCOIN_SEASON_PCT
+      ? 'Bitcoin season'
+      : 'No clear season'
+
+export const givesBack = (earnings: CoinEarnings | null | undefined): boolean =>
+  (earnings?.toHoldersUsd ?? 0) > 0

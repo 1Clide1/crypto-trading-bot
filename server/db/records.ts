@@ -18,6 +18,7 @@ import type {
   Tryout,
 } from '../../shared/types.ts'
 import { LAUNCHPADS } from '../../shared/launchpads.ts'
+import type { CoinEarnings, MarketMood } from '../../shared/market.ts'
 import { LOOK_REASONS } from '../../shared/looks.ts'
 import type { CoinLook, LookReason } from '../../shared/looks.ts'
 import { DEFAULT_SETTINGS } from '../../shared/types.ts'
@@ -57,6 +58,8 @@ export interface Records {
   bundlerCheck: BundlerCheck
   listing: CoinListings
   look: CoinLook
+  mood: MarketMood
+  earnings: CoinEarnings
   candles: CandleRecord
   price: {
     mint: string
@@ -366,6 +369,27 @@ export const SCHEMAS: { [Name in Kind]: z.ZodType<Records[Name]> } = {
     .refine(({ mint, benchmark }) => (mint === null) !== (benchmark === null), {
       error: 'Candles belong to a coin or to something it is compared with.',
     }),
+  mood: z.strictObject({
+    at: time,
+    fearGreed: percent.int().nullable(),
+    btcSharePct: percent.nullable(),
+    totalUsd: amount.nullable(),
+    beatBtcPct: percent.nullable(),
+    watched: z.array(
+      z.strictObject({
+        ...{ id: text, symbol: text, priceUsd: price },
+        ...{ dayPct: change.nullable(), weekPct: change.nullable(), monthPct: change.nullable() },
+      }),
+    ),
+  }),
+  earnings: z.strictObject({
+    mint: text.min(1),
+    name: text,
+    // A project can also lose money.
+    revenueUsd: z.number().nullable(),
+    toHoldersUsd: z.number().nullable(),
+    checkedAt: time,
+  }),
   look: z.strictObject({
     mint: text.min(1),
     symbol: text,
@@ -456,6 +480,8 @@ export const idOf: { [Name in Kind]: (record: Records[Name]) => string } = {
   earlyRise: (record) => record.mint,
   bundlerCheck: (record) => record.id,
   listing: (record) => record.mint,
+  mood: (record) => String(record.at),
+  earnings: (record) => record.mint,
   look: (record) => [record.reason, record.mint, record.at].join(':'),
   candles: ({ mint, benchmark, minutes, bars }) =>
     [mint ?? benchmark, minutes, bars[0]?.at ?? 'none'].join(':'),
@@ -867,6 +893,34 @@ export const WRITERS: { [Name in Kind]: (trx: Write, record: Records[Name]) => P
   candles: async (trx, record) => {
     if (record.mint) await knowCoin(trx, record.mint)
     await writeCandles(trx, record)
+  },
+  mood: async (trx, record) => {
+    await trx
+      .insertInto('market_moods')
+      .values({
+        at: on(record.at),
+        fear_greed: record.fearGreed,
+        btc_share_pct: record.btcSharePct,
+        total_usd: record.totalUsd,
+        beat_btc_pct: record.beatBtcPct,
+        watched: json(record.watched),
+      })
+      .onConflict((conflict) => conflict.doNothing())
+      .execute()
+  },
+  earnings: async (trx, { mint, name, revenueUsd, toHoldersUsd, checkedAt }) => {
+    await knowCoin(trx, mint)
+    await trx
+      .insertInto('coin_earnings')
+      .values({
+        mint,
+        checked_at: on(checkedAt),
+        name,
+        revenue_30d_usd: revenueUsd,
+        to_holders_30d_usd: toHoldersUsd,
+      })
+      .onConflict((conflict) => conflict.doNothing())
+      .execute()
   },
   look: async (trx, { mint, symbol, at, reason, priceUsd }) => {
     await knowCoin(trx, mint, symbol)

@@ -15,9 +15,11 @@ import type {
   Pool,
   StrategySwitch,
 } from '../../shared/types.ts'
+import type { CoinEarnings, MarketMood } from '../../shared/market.ts'
 import type { Database } from './connect.ts'
 import type { UsageCall } from './records.ts'
 
+const MOODS_KEPT = 48
 const number = (value: string) => Number(value)
 const maybe = (value: string | null) => (value === null ? null : Number(value))
 const strategyOf = (versionId: string) => versionId.split('@')[0] as StrategyId
@@ -43,6 +45,10 @@ export interface History {
   /** The latest of each coin. */
   bundlerChecks: BundlerCheck[]
   listings: CoinListings[]
+  /** Of the last days. The database keeps them all. */
+  moods: MarketMood[]
+  /** The latest of each coin. */
+  earnings: CoinEarnings[]
   /** null when nothing was ever saved. */
   settings: unknown
   live: unknown
@@ -74,6 +80,8 @@ export async function readHistory(db: Database, callsSince: number): Promise<His
     listed,
     exchanges,
     bundlerChecks,
+    moods,
+    earnings,
   ] = await Promise.all([
     used.selectAll().orderBy('number').execute(),
     db
@@ -141,6 +149,14 @@ export async function readHistory(db: Database, callsSince: number): Promise<His
       .orderBy('bundler_checks.mint')
       .orderBy('bundler_checks.at', 'desc')
       .execute(),
+    db.selectFrom('market_moods').selectAll().orderBy('at', 'desc').limit(MOODS_KEPT).execute(),
+    db
+      .selectFrom('coin_earnings')
+      .distinctOn('mint')
+      .selectAll()
+      .orderBy('mint')
+      .orderBy('checked_at', 'desc')
+      .execute(),
   ])
   const answersOf = Map.groupBy(answers, (answer) => answer.decision_id)
   return {
@@ -165,6 +181,21 @@ export async function readHistory(db: Database, callsSince: number): Promise<His
           goneAt: gone_at?.getTime() ?? null,
           isNew: is_new,
         })),
+    })),
+    moods: moods.toReversed().map((row) => ({
+      at: row.at.getTime(),
+      fearGreed: row.fear_greed,
+      btcSharePct: maybe(row.btc_share_pct),
+      totalUsd: maybe(row.total_usd),
+      beatBtcPct: maybe(row.beat_btc_pct),
+      watched: row.watched as MarketMood['watched'],
+    })),
+    earnings: earnings.map((row) => ({
+      mint: row.mint,
+      name: row.name,
+      revenueUsd: maybe(row.revenue_30d_usd),
+      toHoldersUsd: maybe(row.to_holders_30d_usd),
+      checkedAt: row.checked_at.getTime(),
     })),
     bundlerChecks: bundlerChecks.map((row) => ({
       id: row.id,

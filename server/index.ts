@@ -29,6 +29,7 @@ import { CandleLog } from './candleLog.ts'
 import { CoinLooks } from './coinLooks.ts'
 import { EarlyRises } from './earlyRises.ts'
 import { Listings } from './listings.ts'
+import { MarketWatch } from './marketWatch.ts'
 import { Origins } from './origins.ts'
 import { PickRecord } from './pickRecord.ts'
 import { PriceLog } from './priceLog.ts'
@@ -71,8 +72,9 @@ const origins = new Origins({ store })
 const earlyRises = new EarlyRises({ store })
 const bundlers = new BundlerScans({ store, settings: () => desk.settings })
 const listings = new Listings({ store, settings: () => desk.settings })
+const marketWatch = new MarketWatch({ store })
 const fill = (coins: Candidate[]) =>
-  listings.fill(bundlers.fill(earlyRises.fill(origins.fill(coins))))
+  marketWatch.fill(listings.fill(bundlers.fill(earlyRises.fill(origins.fill(coins)))))
 /** The safety facts of one coin, measured now. */
 const enrich: typeof engine.enrich = async (coin, signal) =>
   bundlers.measure(await engine.enrich(coin, signal))
@@ -150,6 +152,7 @@ const desk: Desk = new Desk({
   usage,
   judges,
   coins: { byMint: market.byMint },
+  mood: () => marketWatch.mood,
   onRejected: (rejection) => looks.turnedDown(rejection),
   onChange: changed,
 })
@@ -311,6 +314,7 @@ setInterval(() => {
   void origins.work().catch(() => {})
   void earlyRises.work().catch(() => {})
   void looks.work().catch(() => {})
+  void marketWatch.work().catch(() => {})
   void candleLog.work().catch(() => {})
   void priceLog.work().catch(() => {})
   void refreshLaunchpads().catch(() => {})
@@ -378,6 +382,7 @@ const snapshot = () => ({
   marketFeed: marketFeed.current,
   pickResults: picks.results,
   lookResults: looks.results,
+  mood: marketWatch.mood,
   database: store.health,
   launchpads: pads.rows,
   terminal: terminal.state,

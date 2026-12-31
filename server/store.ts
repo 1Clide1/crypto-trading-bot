@@ -18,6 +18,7 @@ import type {
   Trade,
   Tryout,
 } from '../shared/types.ts'
+import type { CoinEarnings, MarketMood } from '../shared/market.ts'
 import { isLookReason } from '../shared/looks.ts'
 import type { CoinLook, LookResult } from '../shared/looks.ts'
 import type { Transaction } from 'kysely'
@@ -91,6 +92,8 @@ const emptyMemory = (): Kept => ({
   bundlerCheck: new Map(),
   listing: new Map(),
   look: new Map(),
+  mood: new Map(),
+  earnings: new Map(),
   candles: new Map(),
   price: new Map(),
   restart: new Map(),
@@ -170,6 +173,8 @@ export class Store {
       this.#mergeEarlyRises(history.earlyRises)
       for (const check of history.bundlerChecks) this.#keepLatest(check)
       this.#merge('listing', history.listings)
+      this.#merge('mood', history.moods)
+      this.#merge('earnings', history.earnings)
       this.#setHealth(true, null)
       return true
     } catch (error) {
@@ -487,6 +492,19 @@ export class Store {
   }
   saveListings(found: CoinListings) {
     this.#save('listing', found)
+  }
+  /** Of the last days, oldest first. */
+  moods(): MarketMood[] {
+    return this.#list('mood')
+  }
+  saveMood(mood: MarketMood) {
+    this.#save('mood', mood)
+  }
+  earnings(): ReadonlyMap<string, CoinEarnings> {
+    return this.#memory.earnings
+  }
+  saveEarnings(earnings: CoinEarnings) {
+    this.#save('earnings', earnings)
   }
   /** Only kept in the database, which works out what became of the coin. */
   saveLook(look: CoinLook) {

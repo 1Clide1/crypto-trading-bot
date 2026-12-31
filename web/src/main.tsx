@@ -6,6 +6,7 @@ import { Coins, Feed, Judges, Trades } from './Desk.tsx'
 import { PoolBar, PoolHistory, StrategyNews } from './Pool.tsx'
 import { Settings } from './Settings.tsx'
 import type { Tab } from './Settings.tsx'
+import { MarketBar } from './Market.tsx'
 import { Usage } from './Usage.tsx'
 import { View } from './View.tsx'
 import { Button, MODEL, Problem, post, signed, useAction, useDesk, useNow, when } from './lib.tsx'
@@ -129,6 +130,7 @@ function App() {
       <Bar desk={desk} theme={theme} onTheme={flip} onSettings={() => setTab('Analytics')} />
       <StrategyNews desk={desk} />
       <Usage desk={desk} />
+      <MarketBar mood={desk.mood} />
       <AgentRing desk={desk}>
         <View desk={desk} theme={theme} />
       </AgentRing>

@@ -10,6 +10,8 @@ import {
 } from '../../shared/coinRules.ts'
 import type { CapGroup } from '../../shared/coinRules.ts'
 import { nameOfLaunchpad } from '../../shared/launchpads.ts'
+import { givesBack } from '../../shared/market.ts'
+import type { CoinEarnings } from '../../shared/market.ts'
 import { LOOK_REASONS, describeLooks } from '../../shared/looks.ts'
 import { describePlan } from '../../shared/playbook.ts'
 import type {
@@ -46,6 +48,13 @@ function describeListings(listings: CoinListings | null, isFull = false): string
 }
 const MOVING = { buying: ', buying more', selling: ', selling', steady: '' }
 /** "Probably", because a shared history of transfers proves nothing about who owns a wallet. */
+/** A buyback, a burn and a payout all count: each gives holders something. */
+function describeEarnings(earnings: CoinEarnings | null | undefined): string {
+  if (!earnings) return 'no known income'
+  const { revenueUsd, toHoldersUsd } = earnings
+  const earned = revenueUsd === null ? 'income not known' : `earned ${big(revenueUsd)} in 30 days`
+  return `${earned}, ${toHoldersUsd === null ? 'nothing known about buybacks' : `${big(toHoldersUsd)} went back to holders`}`
+}
 function describeLinked(check: BundlerCheck | null): string {
   if (!check) return 'linked wallets not checked yet'
   if (check.heldPct === null) return 'linked wallets not measurable'
@@ -135,6 +144,14 @@ function Row({ coin, act }: { coin: FeedCoin; act: Act }) {
             )}
             {coin.mcapUsd < MIN_MCAP_USD && (
               <b className="rounded-full bg-well px-2 text-[13px] leading-tight">Under $1M</b>
+            )}
+            {givesBack(coin.earnings) && (
+              <b
+                className="shrink-0 rounded-full bg-mint px-2 text-[13px] leading-tight text-on-fill"
+                title={`${coin.earnings!.name}: ${describeEarnings(coin.earnings)}`}
+              >
+                Pays holders back
+              </b>
             )}
             {coin.earlyRise === 'unchecked' && coin.status !== 'small' && (
               <b className="shrink-0 rounded-full bg-well px-2 text-[13px] leading-tight">
@@ -404,6 +421,7 @@ function CoinPage({
         ? 'not known'
         : share(details.bundlers.launchBoughtPct),
     ],
+    ['Its project', describeEarnings(details.earnings)],
     ['Exchanges', describeListings(details.listings ?? null, true)],
     ['Launchpad', details.launchpadId ? nameOfLaunchpad(details.launchpadId) : 'unknown'],
     ['First 90 minutes', EARLY_RISE[details.earlyRise ?? 'unchecked']],

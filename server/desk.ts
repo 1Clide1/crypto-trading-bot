@@ -1,3 +1,4 @@
+import type { MarketMood } from '../shared/market.ts'
 import { randomUUID } from 'node:crypto'
 import type { Engine } from '../shared/engine.ts'
 import type {
@@ -113,6 +114,8 @@ export interface DeskDeps {
   isProven?: (strategy: StrategyId) => boolean
   /** What a round trip in this coin costs right now, in percent. null = could not be priced. */
   costPct?: (mint: string, usd: number) => Promise<number | null>
+  /** The state of the whole market, for the agents to know. */
+  mood?: () => MarketMood | null
   /** Told about every coin that is turned down. */
   onRejected?: (rejection: Rejection) => void
   now?: () => number
@@ -912,7 +915,9 @@ export class Desk {
     const sizeUsd = usualBuyUsd(settings)
     const wantedBy = scored.signals.filter(({ enter }) => enter).map(({ strategy }) => strategy)
     const [{ answers, failures, late }, costPct] = await Promise.all([
-      judges.judge(before, settings, { wantedBy, record: this.#record() }),
+      judges.judge(before, settings, {
+        ...{ wantedBy, record: this.#record(), mood: this.#deps.mood?.() ?? null },
+      }),
       this.#deps.costPct?.(before.mint, sizeUsd) ?? null,
     ])
     const transferPct = transferCostPct(before)
@@ -1309,6 +1314,7 @@ export class Desk {
     | 'marketFeed'
     | 'pickResults'
     | 'lookResults'
+    | 'mood'
     | 'database'
     | 'launchpads'
     | 'terminal'
