@@ -120,6 +120,8 @@ export function rankCoins(
       const wantedBy = signal
         ? scored.signals.filter(({ enter }) => enter).map(({ strategy }) => strategy)
         : []
+      const isForAnother =
+        plan.style !== 'any' && !wantedBy.some((strategy) => strategy === plan.style)
       const last = (why: string): RankedCoin[] => [
         { coin, status: 'done', wantedBy, isTest, priority: quality * 0.1, why },
       ]
@@ -131,11 +133,14 @@ export function rankCoins(
           : [
               {
                 coin,
-                status: 'ready',
+                // Another strategy may want it, but only the one in charge can buy.
+                status: isForAnother ? 'waiting' : 'ready',
                 wantedBy,
                 isTest,
                 priority: priorityOf(scored, plan),
-                why: `${strategyById(signal.strategy).name}: ${signal.reason}`,
+                why: isForAnother
+                  ? `Only ${strategyById(signal.strategy).name} wants it: ${signal.reason}`
+                  : `${strategyById(signal.strategy).name}: ${signal.reason}`,
               },
             ]
       return [

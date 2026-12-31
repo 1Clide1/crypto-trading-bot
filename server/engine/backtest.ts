@@ -33,6 +33,7 @@ import {
 } from '../../shared/types.ts'
 import { fetchJson, asRecord, num, str } from './http.ts'
 import { buy, exit, mark, sell } from './paper.ts'
+import { usualBuyUsd } from './pool.ts'
 import { signalsFor, STRATEGIES } from './strategies.ts'
 
 export type Candle = { t: number; o: number; h: number; l: number; c: number; v: number }
@@ -148,7 +149,7 @@ export function candidateAt(meta: PoolMeta, candles: Candle[], index: number): C
   }
 }
 
-export type ReplayTrade = Trade & { pool: string }
+export type ReplayTrade = Omit<Trade, 'pool'> & { pool: string }
 
 function closeIf(
   pos: Position,
@@ -271,11 +272,7 @@ export function replayPool(
       const opened = buy({
         strategy: choice.strategy,
         candidate: entryCandidate,
-        sizeUsd: Math.min(
-          settings.bankPerStrategyUsd * (settings.maxPositionPct / 100),
-          meta.liquidityUsd * 0.02,
-          100,
-        ),
+        sizeUsd: Math.min(usualBuyUsd(settings), meta.liquidityUsd * 0.02, 100),
         confidence: null,
         decisionId: null,
         settings,
@@ -293,11 +290,7 @@ export function replayPool(
         const boughtNow = buy({
           strategy: sig.strategy,
           candidate: entryCandidate,
-          sizeUsd: Math.min(
-            settings.bankPerStrategyUsd * (settings.maxPositionPct / 100),
-            meta.liquidityUsd * 0.02,
-            100,
-          ),
+          sizeUsd: Math.min(usualBuyUsd(settings), meta.liquidityUsd * 0.02, 100),
           confidence: null,
           decisionId: null,
           settings,

@@ -6,6 +6,7 @@ import type {
   EquityPoint,
   ExitReason,
   JudgeStats,
+  PoolSummary,
   ProviderId,
   Readiness,
   ReadinessCheck,
@@ -161,31 +162,13 @@ function maxDrawdownPct(equity: number[]): number {
   ).maxDd
 }
 
-function equitySeries(
-  strategy: StrategyId,
-  trades: Trade[],
-  equity: EquityPoint[],
-  startUsd: number,
-): number[] {
-  const pts = equity
-    .filter((equityPoint) => equityPoint.strategy === strategy)
-    .sort((left, right) => left.at - right.at)
-  if (pts.length > 0) return pts.map((prob) => prob.equityUsd)
-  return trades
-    .filter((point) => point.strategy === strategy)
-    .sort((left, right) => left.closedAt - right.closedAt)
-    .reduce(
-      (series, stat) => [...series, (series[series.length - 1] ?? startUsd) + stat.pnlUsd],
-      [startUsd],
-    )
-}
+/** What the trades of one strategy would have done to the money it started with. */
+const equitySeries = (rows: Trade[], startUsd: number): number[] =>
+  rows
+    .toSorted((left, right) => left.closedAt - right.closedAt)
+    .reduce((series, { pnlUsd }) => [...series, series[series.length - 1]! + pnlUsd], [startUsd])
 
-function strategyStats(
-  strategy: StrategyId,
-  trades: Trade[],
-  equity: EquityPoint[],
-  settings: Settings,
-): StrategyStats {
+function strategyStats(strategy: StrategyId, trades: Trade[], settings: Settings): StrategyStats {
   const rows = trades.filter((stat) => stat.strategy === strategy)
   const wins = rows.filter((stat) => stat.pnlUsd > 0)
   const losses = rows.filter((stat) => stat.pnlUsd <= 0)
@@ -208,9 +191,7 @@ function strategyStats(
     avgWinPct: wins.length ? mean(wins.map((stat) => stat.pnlPct)) : null,
     avgLossPct: losses.length ? mean(losses.map((stat) => stat.pnlPct)) : null,
     profitFactor: losses.length === 0 ? null : grossWins / (grossLossAbs || 1e-12),
-    maxDrawdownPct: maxDrawdownPct(
-      equitySeries(strategy, trades, equity, settings.bankPerStrategyUsd),
-    ),
+    maxDrawdownPct: maxDrawdownPct(equitySeries(rows, settings.poolStartUsd)),
     avgHoldMinutes: rows.length
       ? mean(rows.map((stat) => (stat.closedAt - stat.openedAt) / 60_000))
       : null,
@@ -274,17 +255,40 @@ function readinessFor(
   stats: StrategyStats | null,
   trades: Trade[],
   judges: JudgeStats[],
+  pools: PoolSummary[],
 ): Readiness {
   const rows = stats ? trades.filter((stat) => stat.strategy === stats.strategy) : trades
   const calibrated = judges.some(
     (judge) => judge.resolved >= 100 && judge.brier !== null && judge.brier < 0.25,
   )
+  const current = pools.at(-1)
+  const [refills, grewUsd] = [
+    Math.max(0, pools.length - 1),
+    current ? current.valueUsd - current.startUsd : 0,
+  ]
   const checks: ReadinessCheck[] = [
     {
       key: 'trades',
       label: 'At least 200 finished trades',
       passed: (stats?.trades ?? 0) >= 200,
       detail: `${stats?.trades ?? 0} so far`,
+    },
+    {
+      key: 'won',
+      label: 'At least 80% of its trades made money',
+      passed: (stats?.trades ?? 0) >= 20 && (stats?.winRatePct ?? 0) >= 80,
+      detail:
+        stats?.winRatePct == null
+          ? 'No finished trades yet'
+          : `${stats.winRatePct.toFixed(0)}% of ${stats.trades} so far`,
+    },
+    {
+      key: 'grew',
+      label: 'The pool grew without a refill',
+      passed: refills === 0 && grewUsd > 0,
+      detail: refills
+        ? `The money ran out ${refills} ${refills === 1 ? 'time' : 'times'}`
+        : `${grewUsd < 0 ? '-' : '+'}$${Math.abs(grewUsd).toFixed(2)} so far`,
     },
     {
       key: 'days',
@@ -354,11 +358,10 @@ export function analytics(left: {
   decisions: Decision[]
   equity: EquityPoint[]
   settings: Settings
+  pools?: PoolSummary[]
   now: number
 }): AnalyticsReport {
-  const strategies = STRATEGIES.map((id) =>
-    strategyStats(id, left.trades, left.equity, left.settings),
-  )
+  const strategies = STRATEGIES.map((id) => strategyStats(id, left.trades, left.settings))
   const judges = judgeStats(left.decisions)
 
   const ranked = strategies
@@ -372,14 +375,14 @@ export function analytics(left: {
 
   // Real money never copies practice trades, so they do not count towards being ready for it.
   const tested = left.trades.filter((trade) => !trade.isPractice)
-  const testedStats = best ? strategyStats(best, tested, left.equity, left.settings) : null
+  const testedStats = best ? strategyStats(best, tested, left.settings) : null
   return {
     generatedAt: left.now,
     strategies,
     best,
     judges,
     equity: left.equity,
-    readiness: readinessFor(testedStats, tested, judges),
+    readiness: readinessFor(testedStats, tested, judges, left.pools ?? []),
     capBands: capBandsFromTrades(left.trades),
   }
 }

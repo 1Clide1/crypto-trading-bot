@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Engine } from '../shared/engine.ts'
 import type {
-  Account,
   Candidate,
   Decision,
   DeskMode,
@@ -9,10 +8,12 @@ import type {
   DeskSnapshot,
   ExitDecision,
   FeedEvent,
+  FeedPlan,
   Fill,
   JudgeAnswer,
   LaunchpadAccess,
   PickedBy,
+  Pool,
   Position,
   PriceTick,
   RankedCoin,
@@ -20,9 +21,22 @@ import type {
   ScoredCandidate,
   Settings,
   StrategyId,
+  StrategySwitch,
+  SwitchTrigger,
   Tuning,
 } from '../shared/types.ts'
 import { transferCostPct } from './engine/fills.ts'
+import {
+  describeLoss,
+  describeRating,
+  failureLimitPct,
+  failureRate,
+  isEmpty,
+  nextStrategies,
+  summariesOf,
+  usualBuyUsd,
+  whySwitch,
+} from './engine/pool.ts'
 import { accessOf, atPrice, whyHidden, whyNotBuyable } from '../shared/coinRules.ts'
 import { RULES, describePlan } from '../shared/playbook.ts'
 import type { Store } from './store.ts'
@@ -82,7 +96,7 @@ export interface DeskDeps {
   engine: Engine
   store: Store
   usage: UsageTracker
-  judges: Pick<Judges, 'judge' | 'prepare' | 'activity' | 'tune' | 'steer'>
+  judges: Pick<Judges, 'judge' | 'prepare' | 'activity' | 'tune' | 'steer' | 'chooseStrategy'>
   terminal: Pick<Terminal, 'state' | 'look' | 'gesture' | 'showFeed' | 'scroll' | 'showCoin'>
   coins: {
     byMint(mints: string[], signal?: AbortSignal): Promise<Candidate[]>
@@ -94,6 +108,8 @@ export interface DeskDeps {
   >
   /** Repeats trades with real money when the user has turned that on. */
   live?: Pick<LiveBroker, 'paperBought' | 'paperSold'>
+  /** Whether a strategy passed its tests. Until then it trades at half size. */
+  isProven?: (strategy: StrategyId) => boolean
   /** What a round trip in this coin costs right now, in percent. null = could not be priced. */
   costPct?: (mint: string, usd: number) => Promise<number | null>
   now?: () => number
@@ -126,7 +142,10 @@ export class Desk {
   pausedUntil: number | null = null
   study: { mint: string; symbol: string } | null = null
   positions: Position[]
-  accounts: Account[]
+  /** The one paper balance, and the strategy that trades it. */
+  pool: Pool
+  /** While the next strategy is being chosen, nothing is bought. */
+  #changing: Promise<void> | null = null
   /** Coins that were ever bought. They are never bought again, whatever the result. */
   #bought: Set<string>
   #quoted = new Map<string, number>()
@@ -173,11 +192,7 @@ export class Desk {
     this.settings = deps.store.settings()
     this.positions = deps.store.positions()
     this.#hasGuessedBalances = !deps.store.knowsBalances
-    const saved = deps.store.accounts()
-    this.accounts = deps.engine.strategies.map(
-      (strategy) =>
-        saved.find((account) => account.strategy === strategy.id) ?? this.#openAccount(strategy.id),
-    )
+    this.pool = this.#poolInUse() ?? this.#openPool('start')
     this.#rememberPrices()
     this.#bought = new Set([...this.positions, ...deps.store.trades()].map((entry) => entry.mint))
     this.#pending = deps.store.decisions().filter((decision) => decision.resolvedAt === null)
@@ -196,29 +211,134 @@ export class Desk {
   #rememberPrices() {
     for (const { mint, lastPrice } of this.positions) priceGuard.remember(mint, lastPrice)
   }
-  #openAccount(strategy: StrategyId): Account {
-    const bank = this.settings.bankPerStrategyUsd
-    const account = {
+  #poolInUse(): Pool | undefined {
+    return this.#deps.store.pools().find(({ endedAt }) => endedAt === null)
+  }
+  /** Starts the next pool with the strategy that has the best results so far. */
+  #openPool(trigger: Extract<SwitchTrigger, 'start' | 'refill'>, before?: Pool): Pool {
+    const { store, engine } = this.#deps
+    const from = before?.strategy ?? null
+    const { options } = this.#nextStrategies(from)
+    const strategy = options[0]!
+    const [now, startUsd] = [this.#now(), this.settings.poolStartUsd]
+    const pool: Pool = {
+      number: store.nextPoolNumber,
       strategy,
-      startUsd: bank,
-      cashUsd: bank,
-      dayStartEquityUsd: bank,
-      dayStartedAt: midnight(this.#now()),
-      equityUsd: bank,
+      startUsd,
+      cashUsd: startUsd,
+      equityUsd: startUsd,
+      peakUsd: startUsd,
+      dayStartEquityUsd: startUsd,
+      dayStartedAt: midnight(now),
+      startedAt: now,
+      endedAt: null,
+      strategySince: now,
+      strategyStartUsd: startUsd,
     }
     // Balances that could not be read yet are not replaced by new ones.
-    if (this.#deps.store.knowsBalances) this.#deps.store.saveAccount(account)
-    return account
+    if (!store.knowsBalances) return pool
+    store.savePool(pool)
+    const { name } = engine.strategies.find(({ id }) => id === strategy)!
+    const reason = this.#whyNext(name, strategy)
+    this.#saveSwitch(pool, { from, to: strategy, trigger, reason, chosenBy: 'code' })
+    return pool
+  }
+  #saveSwitch(
+    { number, equityUsd }: Pool,
+    change: Omit<StrategySwitch, 'id' | 'at' | 'pool' | 'poolUsd'>,
+  ) {
+    const about = { id: randomUUID(), at: this.#now(), pool: number, poolUsd: equityUsd }
+    this.#deps.store.saveStrategySwitch({ ...about, ...change })
+  }
+  #nextStrategies(from: StrategyId | null) {
+    const { engine, store } = this.#deps
+    return nextStrategies(from, engine.strategies, this.#record(), store.strategySwitches())
+  }
+  #whyNext(name: string, id: StrategyId) {
+    return describeRating(
+      name,
+      this.#record().find(({ strategy }) => strategy === id),
+    )
+  }
+  #infoOf(id: StrategyId) {
+    return this.#deps.engine.strategies.find((strategy) => strategy.id === id)!
+  }
+  /** What a trade usually costs, for the failure limit. Real trades use live quotes. */
+  #usualCostPct() {
+    const { feePct, fixedFeeUsd } = this.settings
+    return 2 * (feePct + (fixedFeeUsd / usualBuyUsd(this.settings)) * 100)
+  }
+  /** Code decides when a strategy has to go and when the pool is empty. No agent can stop it. */
+  #reviewStrategy() {
+    if (this.#changing || this.#hasGuessedBalances) return
+    if (isEmpty(this.pool)) {
+      if (!this.positions.length) this.#refill()
+      return
+    }
+    const why = whySwitch(
+      this.pool,
+      this.#deps.store.trades(),
+      this.#infoOf(this.pool.strategy),
+      this.#usualCostPct(),
+    )
+    if (why)
+      this.#changing = this.#changeStrategy(why).finally(() => {
+        this.#changing = null
+      })
+  }
+  async #changeStrategy({ trigger, reason }: { trigger: SwitchTrigger; reason: string }) {
+    const { number, strategy: from } = this.pool
+    const { options, isEveryoneFailing } = this.#nextStrategies(from)
+    const asked =
+      options.length > 1 && this.running
+        ? await this.#deps.judges
+            .chooseStrategy({ options, record: this.#record(), reason }, this.settings)
+            .catch(() => null)
+        : null
+    // The pool may have run empty or been cleared while the agent was thinking.
+    if (this.pool.number !== number || this.pool.strategy !== from || isEmpty(this.pool)) return
+    const to = options.find((option) => option === asked?.strategy) ?? options[0]!
+    const { name } = this.#infoOf(to)
+    const why =
+      asked?.strategy === to
+        ? asked.reason
+        : isEveryoneFailing
+          ? 'Every strategy is losing, so the best of them goes on at a small size.'
+          : this.#whyNext(name, to)
+    const now = this.#now()
+    this.#updatePool((pool) => ({
+      ...pool,
+      strategy: to,
+      strategySince: now,
+      strategyStartUsd: pool.equityUsd,
+    }))
+    const chosenBy = asked?.strategy === to ? asked.provider : 'code'
+    this.#saveSwitch(this.pool, { from, to, trigger, reason: `${reason} ${why}`, chosenBy })
+    this.#readyMints = new Set()
+    this.say('desk', 'warn', `Changed from ${this.#infoOf(from).name} to ${name}. ${reason} ${why}`)
+  }
+  /** The money ran out. The pool is closed for good, and counted, before a new one starts. */
+  #refill() {
+    const { store, engine } = this.#deps
+    this.#updatePool((pool) => ({ ...pool, endedAt: this.#now() }))
+    const [ended] = summariesOf([this.pool], store.trades())
+    this.say('desk', 'bad', describeLoss(ended!, engine.strategies))
+    this.pool = this.#openPool('refill', this.pool)
+    const { number, startUsd, strategy } = this.pool
+    this.say(
+      'desk',
+      'warn',
+      `Pool ${number} starts with $${startUsd.toFixed(2)}, and ${this.#infoOf(strategy).name} trades it.`,
+    )
   }
   /** The daily loss limit counts from midnight, also when the app was closed at midnight. */
   #startDay() {
-    for (const { strategy, dayStartedAt } of this.accounts)
-      if (dayStartedAt !== this.#day)
-        this.#account(strategy, (account) => ({
-          ...account,
-          dayStartEquityUsd: account.equityUsd,
-          dayStartedAt: this.#day,
-        }))
+    if (this.pool.dayStartedAt !== this.#day)
+      this.#updatePool((pool) => ({
+        ...pool,
+        dayStartEquityUsd: pool.equityUsd,
+        dayStartedAt: this.#day,
+      }))
   }
   say(who: FeedEvent['who'], level: FeedEvent['level'], text: string, mint?: string) {
     this.#feed.unshift({
@@ -254,16 +374,13 @@ export class Desk {
   }
   /** Takes in the history once the database has it. Until then nothing is bought. */
   readHistory() {
-    const { store, engine } = this.#deps
+    const { store } = this.#deps
     if (!store.knowsBalances) return
     if (this.#hasGuessedBalances) {
       this.#hasGuessedBalances = false
       this.settings = store.settings()
       this.positions = store.positions()
-      const saved = store.accounts()
-      this.accounts = engine.strategies.map(
-        ({ id }) => saved.find(({ strategy }) => strategy === id) ?? this.#openAccount(id),
-      )
+      this.pool = this.#poolInUse() ?? this.#openPool('start')
       for (const { mint } of this.positions) this.#bought.add(mint)
       this.#rememberPrices()
       this.#startDay()
@@ -457,8 +574,11 @@ export class Desk {
       : this.settings
   }
   /** The order the agents asked for, unless the user keeps it fixed. */
-  #feedPlan() {
-    return this.settings.agentTuning ? this.#tuning : null
+  #feedPlan(): FeedPlan {
+    const wanted = this.settings.agentTuning ? this.#tuning : null
+    const { prefer = [], launchpad = null } = wanted ?? {}
+    // Only the strategy in charge can buy, so its coins come first whatever the agents prefer.
+    return { style: this.pool.strategy, prefer, launchpad }
   }
   #origins() {
     return this.#deps.tryouts?.origins ?? { launchpads: [], bundles: [] }
@@ -521,15 +641,15 @@ export class Desk {
     if (this.#interrupted(signal) || !tuning || turn !== this.#tuningTurn) return
     this.#review = emptyReview()
     const before = this.#tuning
-    this.#tuning = tuning
+    this.#tuning = { ...tuning, style: this.pool.strategy }
     const isSame =
-      describePlan(tuning) ===
+      describePlan(this.#tuning) ===
         describePlan(before ?? { style: 'any', prefer: [], launchpad: null }) &&
       JSON.stringify(tuning.changes) === JSON.stringify(before?.changes ?? {})
     this.say(
       tuning.provider,
       'info',
-      `${isSame ? 'Kept the feed' : 'Changed the feed'}: looking for ${describePlan(tuning)}. ${tuning.reason}`,
+      `${isSame ? 'Kept the feed' : 'Changed the feed'}: looking for ${describePlan(this.#tuning)}. ${tuning.reason}`,
     )
   }
   /** Only the user's own click gets here. Open trades keep their stops when a launchpad goes off. */
@@ -556,12 +676,8 @@ export class Desk {
       throw new Error('Stop the desk and close open positions first.')
     this.#deps.store.startAgain(this.#now())
     this.#bought = new Set()
-    this.accounts = this.accounts.map((account) => this.#openAccount(account.strategy))
-    this.say(
-      'desk',
-      'info',
-      'Started again with new balances. Earlier trades and lessons are kept.',
-    )
+    this.pool = this.#openPool('start')
+    this.say('desk', 'info', 'Started again with a new pool. Earlier trades and lessons are kept.')
   }
 
   #schedule(ms: number) {
@@ -582,7 +698,9 @@ export class Desk {
   onFeed(ranked: RankedCoin[]) {
     this.#ranked = ranked
     this.#deps.tryouts?.note(ranked)
-    const ready = ranked.filter(({ status }) => status === 'ready').map(({ coin }) => coin.mint)
+    const ready = ranked
+      .filter(({ status, wantedBy }) => status === 'ready' && wantedBy.includes(this.pool.strategy))
+      .map(({ coin }) => coin.mint)
     const isNew = ready.some((mint) => !this.#readyMints.has(mint))
     const isResting =
       this.running && this.control === 'agents' && this.pausedUntil === null && !this.study
@@ -647,9 +765,12 @@ export class Desk {
           'scanning',
           'Waiting for the database. Stops keep working; nothing is bought.',
         )
-      const busy = new Set(this.positions.map((position) => position.strategy))
-      if (engine.strategies.every((strategy) => busy.has(strategy.id)))
-        return this.#set('holding', 'Every strategy has an open position.')
+      const { maxOpenCoins } = this.settings
+      if (this.positions.length >= maxOpenCoins)
+        return this.#set('holding', `${maxOpenCoins} trades are open, which is the most at once.`)
+      if (this.#changing) return this.#set('scanning', 'Choosing the next strategy.')
+      if (isEmpty(this.pool))
+        return this.#set('holding', 'The pool is empty. A new one starts after the open trades.')
       this.#set('scanning', 'Reading the market.')
       this.#lastScan = this.#now()
       if (this.study) return await this.#studyCoin(abort.signal)
@@ -658,11 +779,11 @@ export class Desk {
       const funnel = engine.funnel(universe, settings, store.benched(this.#now()), this.#now())
       funnel.rejections.forEach((rejection) => this.#reject(rejection))
       if (this.#interrupted(abort.signal)) return
-      const pool = funnel.survivors.filter(
+      const wanted = funnel.survivors.filter(
         (scored) =>
           whyNotBuyable(scored.candidate, this.settings) === null &&
           !this.#bought.has(scored.candidate.mint) &&
-          scored.signals.some((signal) => signal.enter && !busy.has(signal.strategy)),
+          scored.signals.some(({ enter, strategy }) => enter && strategy === this.pool.strategy),
       )
       this.#candidates = funnel.survivors.slice(0, 12)
       this.#review.scans++
@@ -671,10 +792,12 @@ export class Desk {
       this.say(
         'desk',
         'info',
-        `Checked ${universe.length} coins. ${funnel.survivors.length} passed, ${pool.length} worth a closer look.`,
+        `Checked ${universe.length} coins. ${funnel.survivors.length} passed, ${wanted.length} worth a closer look.`,
       )
-      const plan = this.#feedPlan() ?? undefined
-      const best = pool.toSorted((left, right) => priorityOf(right, plan) - priorityOf(left, plan))
+      const plan = this.#feedPlan()
+      const best = wanted.toSorted(
+        (left, right) => priorityOf(right, plan) - priorityOf(left, plan),
+      )
       // Facts first, then every surviving coin is judged at the same time.
       const ready = (
         await Promise.all(best.slice(0, 3).map((scored) => this.#inspect(scored, abort.signal)))
@@ -764,7 +887,7 @@ export class Desk {
     const settings = this.settings
     const { engine, judges, store } = this.#deps
     const before = scored.candidate
-    const sizeUsd = settings.bankPerStrategyUsd * (settings.maxPositionPct / 100)
+    const sizeUsd = usualBuyUsd(settings)
     const wantedBy = scored.signals.filter(({ enter }) => enter).map(({ strategy }) => strategy)
     const [{ answers, failures, late }, costPct] = await Promise.all([
       judges.judge(before, settings, { wantedBy, record: this.#record() }),
@@ -789,7 +912,10 @@ export class Desk {
     if (this.#interrupted(signal) || this.pausedUntil !== null) return
     const verdict = combine(answers, failures, settings.minConfidence)
     const drift = tick ? (tick.priceUsd / before.priceUsd - 1) * 100 : 0
-    const isPractice =
+    // Until a strategy is proven a lower bar is enough, at half size, so there is something to learn.
+    const isPractice = !(this.#deps.isProven?.(this.pool.strategy) ?? false)
+    const isToLearn =
+      isPractice &&
       settings.practiceBuys &&
       !!verdict.isOnlyUnsure &&
       (verdict.confidence ?? 0) >= RULES.practiceConfidence
@@ -797,7 +923,7 @@ export class Desk {
       ? { ok: false, reason: 'No fresh price, so no trade.' }
       : Math.abs(drift) > RULES.maxDriftPct
         ? { ok: false, reason: `Price moved ${drift.toFixed(1)}% while it was being checked.` }
-        : { ...verdict, ok: verdict.ok || isPractice }
+        : { ...verdict, ok: verdict.ok || isToLearn }
     const coin: Candidate = tick
       ? {
           ...atPrice(before, tick.priceUsd),
@@ -823,8 +949,8 @@ export class Desk {
     if (ok) {
       const outcome = this.#tryToBuy({ ...scored, candidate: coin }, decision, isPractice)
       if (outcome) decision.reason = outcome
-      else if (isPractice)
-        decision.reason = `Practice trade at ${Math.round((verdict.confidence ?? 0) * 100)}% confidence.`
+      else if (isToLearn)
+        decision.reason = `Bought to learn from, at ${Math.round((verdict.confidence ?? 0) * 100)}% confidence.`
     }
     // Asking about the same coin again in a minute would only use up usage.
     if (decision.action === 'skip' && answers.length && !this.study)
@@ -866,7 +992,7 @@ export class Desk {
       ? this.settings
       : { ...this.settings, feePct: roundTripPct / 2, fixedFeeUsd }
   }
-  /** Buys with the first suitable strategy. Returns why not, or null once bought. */
+  /** Buys when the strategy in charge or the agents want it. Returns why not, or null once bought. */
   #tryToBuy(scored: ScoredCandidate, decision: Decision, isPractice: boolean): string | null {
     const { candidate: coin, signals } = scored
     if (!this.#deps.store.canBuy) return 'The database is away, so nothing new is bought.'
@@ -880,42 +1006,29 @@ export class Desk {
       return 'What it costs to trade is unknown, so it is not bought.'
     if (costPct !== undefined && costPct > RULES.maxCostPct)
       return `Buying and selling it costs ${costPct.toFixed(1)}%, more than the ${RULES.maxCostPct}% limit.`
-    const byStrength = signals
-      .filter((signal) => signal.enter)
-      .toSorted((left, right) => right.strength - left.strength)
-      .map((signal) => signal.strategy)
-    const agreed = chosenStrategy(decision.answers)
-    const finished = Map.groupBy(this.#deps.store.trades(), (trade) => trade.strategy)
-    const isLosing = (strategy: StrategyId) => {
-      const own = this.#record().find((entry) => entry.strategy === strategy)
-      return own !== undefined && own.measured >= RULES.enoughCoins && (own.avgPct ?? 0) < 0
-    }
-    const mayPractice = (strategy: StrategyId) =>
-      (finished.get(strategy)?.length ?? 0) < RULES.practiceTrades && !isLosing(strategy)
-    const wanted = [...new Set([...(agreed ? [agreed] : []), ...byStrength])]
-    const choices = isPractice ? wanted.filter(mayPractice) : wanted
-    if (isPractice && wanted.length && !choices.length) return decision.reason
-    const minConfidence = isPractice ? RULES.practiceConfidence : this.settings.minConfidence
-    const verdicts = choices.map((strategy) => ({
+    if (this.#changing) return 'The strategy is being changed, so nothing is bought.'
+    const { strategy } = this.pool
+    const byRule = signals.some((signal) => signal.enter && signal.strategy === strategy)
+    const byAgents = chosenStrategy(decision.answers) === strategy
+    if (!byRule && !byAgents)
+      return `${this.#infoOf(strategy).name} trades the pool, and it does not want this coin.`
+    const isLowerBar = isPractice && this.settings.practiceBuys
+    const minConfidence = isLowerBar ? RULES.practiceConfidence : this.settings.minConfidence
+    const verdict = this.#deps.engine.risk({
+      pool: this.pool,
       strategy,
-      verdict: this.#deps.engine.risk({
-        account: this.accounts.find((account) => account.strategy === strategy)!,
-        strategy,
-        candidate: coin,
-        confidence: decision.confidence!,
-        open: this.positions,
-        settings: { ...this.#costsOf('buy', this.#quoted.get(coin.mint)), minConfidence },
-      }),
-    }))
-    const chosen = verdicts.find(({ verdict }) => verdict.ok)
-    if (!chosen) {
-      for (const { verdict } of verdicts)
-        this.say('risk', 'warn', `${coin.symbol}: ${verdict.detail}`, coin.mint)
-      return verdicts[0]?.verdict.detail ?? 'No strategy wants to buy it now.'
+      candidate: coin,
+      confidence: decision.confidence!,
+      open: this.positions,
+      settings: { ...this.#costsOf('buy', costPct), minConfidence },
+      isProven: !isPractice,
+    })
+    if (!verdict.ok) {
+      this.say('risk', 'warn', `${coin.symbol}: ${verdict.detail}`, coin.mint)
+      return verdict.detail
     }
-    const byRule = byStrength.includes(chosen.strategy)
-    const pickedBy = !byRule ? 'agents' : chosen.strategy === agreed ? 'both' : 'rule'
-    this.#buy(chosen.strategy, coin, chosen.verdict.sizeUsd, decision, { pickedBy, isPractice })
+    const pickedBy = !byRule ? 'agents' : byAgents ? 'both' : 'rule'
+    this.#buy(strategy, coin, verdict.sizeUsd, decision, { pickedBy, isPractice })
     return null
   }
 
@@ -946,6 +1059,7 @@ export class Desk {
     const roundTripPct = this.#quoted.get(coin.mint)
     const position: Position = {
       ...opened,
+      pool: this.pool.number,
       pickedBy,
       entryMcapUsd: coin.mcapUsd,
       ...(coin.launchpadId === null ? {} : { launchpadId: coin.launchpadId }),
@@ -963,15 +1077,12 @@ export class Desk {
       void this.#deps.live?.paperBought(position)
     this.#deps.store.savePosition(position)
     this.#saveCost(position, 'buy', fill)
-    this.#account(strategy, (account) => ({
-      ...account,
-      cashUsd: account.cashUsd - position.costUsd,
-    }))
+    this.#updatePool((pool) => ({ ...pool, cashUsd: pool.cashUsd - position.costUsd }))
     this.#revalue()
     this.say(
       'broker',
       'info',
-      `${isPractice ? 'Practice' : 'Paper'} buy ${coin.symbol} for $${position.costUsd.toFixed(2)} (${strategy}). Price impact ${fill.impactPct.toFixed(2)}%.`,
+      `Paper buy ${coin.symbol} for $${position.costUsd.toFixed(2)} (${strategy}). Price impact ${fill.impactPct.toFixed(2)}%.`,
       coin.mint,
     )
   }
@@ -997,10 +1108,7 @@ export class Desk {
     )
     void this.#deps.live?.paperSold(position.id, exit.sellFraction, sale.trade !== null)
     this.#saveCost(position, 'sell', sale.fill)
-    this.#account(position.strategy, (account) => ({
-      ...account,
-      cashUsd: account.cashUsd + sale.fill.netUsd,
-    }))
+    this.#updatePool((pool) => ({ ...pool, cashUsd: pool.cashUsd + sale.fill.netUsd }))
     if (sale.trade) {
       this.positions = this.positions.filter((open) => open.id !== position.id)
       this.#deps.store.dropPosition(position.id)
@@ -1009,6 +1117,7 @@ export class Desk {
         ...(position.pickedBy ? { pickedBy: position.pickedBy } : {}),
         ...(position.entryMcapUsd ? { entryMcapUsd: position.entryMcapUsd } : {}),
         ...(position.isPractice ? { isPractice: true } : {}),
+        ...(position.pool === undefined ? {} : { pool: position.pool }),
       })
       this.say(
         'broker',
@@ -1034,30 +1143,19 @@ export class Desk {
     const isEstimate = roundTripPct === undefined
     this.#deps.store.saveCost({ tradeId: id, at, side, feeUsd, impactPct, isEstimate })
   }
-  #account(id: StrategyId, change: (account: Account) => Account) {
-    this.accounts = this.accounts.map((account) =>
-      account.strategy === id ? change(account) : account,
-    )
-    if (this.#hasGuessedBalances) return
-    this.#deps.store.saveAccount(this.accounts.find((account) => account.strategy === id)!)
+  #updatePool(change: (pool: Pool) => Pool) {
+    this.pool = change(this.pool)
+    if (!this.#hasGuessedBalances) this.#deps.store.savePool(this.pool)
   }
   #revalue() {
-    this.accounts = this.accounts.map((account) => ({
-      ...account,
-      equityUsd:
-        account.cashUsd +
-        this.positions
-          .filter((position) => position.strategy === account.strategy)
-          .reduce(
-            (total, position) =>
-              total +
-              this.#deps.engine.liquidationValue(
-                position,
-                this.#costsOf('sell', position.roundTripPct),
-              ),
-            0,
-          ),
-    }))
+    const inTradesUsd = this.positions.reduce(
+      (total, position) =>
+        total +
+        this.#deps.engine.liquidationValue(position, this.#costsOf('sell', position.roundTripPct)),
+      0,
+    )
+    const equityUsd = this.pool.cashUsd + inTradesUsd
+    this.pool = { ...this.pool, equityUsd, peakUsd: Math.max(this.pool.peakUsd, equityUsd) }
   }
 
   async priceTick() {
@@ -1106,29 +1204,23 @@ export class Desk {
         }
       }
       this.#revalue()
-      for (const account of this.accounts) {
-        if (
-          account.equityUsd >
-          account.dayStartEquityUsd * (1 - this.settings.dailyLossLimitPct / 100)
-        )
-          continue
-        for (const position of this.positions.filter(
-          (position) => position.strategy === account.strategy,
-        ))
+      const { dailyLossLimitPct } = this.settings
+      if (this.pool.equityUsd <= this.pool.dayStartEquityUsd * (1 - dailyLossLimitPct / 100))
+        for (const position of [...this.positions])
           this.#sell(position, {
             sellFraction: 1,
             reason: 'daily-loss',
-            detail: `${account.strategy} reached its ${this.settings.dailyLossLimitPct}% daily loss limit.`,
+            detail: `The pool reached its ${dailyLossLimitPct}% daily loss limit.`,
           })
-      }
+      this.#reviewStrategy()
       if (this.running && !this.#hasGuessedBalances && now - this.#lastEquityAt > 5 * MIN) {
         this.#lastEquityAt = now
-        for (const account of this.accounts)
-          this.#deps.store.addEquity({
-            at: now,
-            strategy: account.strategy,
-            equityUsd: account.equityUsd,
-          })
+        this.#updatePool((pool) => pool)
+        this.#deps.store.addEquity({
+          at: now,
+          pool: this.pool.number,
+          equityUsd: this.pool.equityUsd,
+        })
       }
       this.checkUsage()
       this.#deps.onChange?.()
@@ -1162,13 +1254,7 @@ export class Desk {
         this.#ranked.flatMap(({ coin, status }) => (status === 'small' ? [] : [coin.mint])),
       ),
     }
-    return rankCoins(
-      coins,
-      this.#searchSettings(),
-      known,
-      this.#now(),
-      this.#feedPlan() ?? undefined,
-    )
+    return rankCoins(coins, this.#searchSettings(), known, this.#now(), this.#feedPlan())
   }
 
   snapshot(): Omit<
@@ -1192,7 +1278,13 @@ export class Desk {
       targetRecord: this.#deps.tryouts?.targets ?? [],
       pilotSteps: this.#pilot.steps,
       routing: usage.routing(this.settings, now),
-      accounts: this.accounts,
+      pool: this.pool,
+      pools: this.#summaries(),
+      switches: store.strategySwitches().toReversed(),
+      failure: {
+        ...failureRate(this.pool, store.trades()),
+        limitPct: failureLimitPct(this.#infoOf(this.pool.strategy), this.#usualCostPct()),
+      },
       positions: this.positions,
       candidates: this.#candidates,
       rejections: this.#rejections,
@@ -1206,6 +1298,11 @@ export class Desk {
       nextScanAt: this.#nextScan,
     }
   }
+  #summaries() {
+    const { store } = this.#deps
+    const ended = store.pools().filter(({ endedAt }) => endedAt !== null)
+    return summariesOf([...ended, this.pool], store.trades())
+  }
   analytics(): DeskReport {
     const { engine, store } = this.#deps
     const trades = store.trades()
@@ -1215,9 +1312,10 @@ export class Desk {
       decisions: store.decisions(),
       equity: store.equity(),
       settings: this.settings,
+      pools: this.#summaries(),
       now,
     })
-    const projections = this.accounts.map((account) => projectBalance(account, trades, now))
+    const projections = [projectBalance(this.pool, trades, now)]
     return { ...report, projections }
   }
   shutdown() {

@@ -21,6 +21,7 @@ import { closeGrok } from './agents/grok.ts'
 import { SignIns } from './agents/signIn.ts'
 import { fetchCoins, latestCoins, minuteBars, screenCoins, screenPrices } from './coinFeed.ts'
 import { launchpadRows } from './launchpadRows.ts'
+import { Charts } from './charts.ts'
 import { EarlyRises } from './earlyRises.ts'
 import { Origins } from './origins.ts'
 import { PickRecord } from './pickRecord.ts'
@@ -30,6 +31,8 @@ import { Terminal } from './terminal.ts'
 import { LiveMarketFeed } from './marketFeed.ts'
 import { LiveBroker } from './live/broker.ts'
 import { aboutCostPct } from './engine/fills.ts'
+import { usualBuyUsd } from './engine/pool.ts'
+import { RULES } from '../shared/playbook.ts'
 import { roundTripCostPct } from './live/jupiter.ts'
 import { savedKey } from './live/savedKey.ts'
 import { openWallet } from './live/wallet.ts'
@@ -71,6 +74,14 @@ const market = {
 const usage = new UsageTracker(store)
 const judges = new Judges(usage)
 judges.onActivity = changed
+const charts = new Charts({
+  read: minuteBars,
+  next: () =>
+    marketFeed.current.coins.flatMap(({ mint, status }) => {
+      const pool = marketFeed.candidateOf(mint)?.pairAddress ?? null
+      return status === 'small' || status === 'done' ? [] : [{ mint, pool }]
+    }),
+})
 const terminal: Terminal = new Terminal({
   // Agents only work with coins they could buy. The small ones are for the user to see.
   rows: () => marketFeed.current.coins.filter(({ status }) => status !== 'small'),
@@ -80,9 +91,17 @@ const terminal: Terminal = new Terminal({
     if (!coin || (!isHeld && whyNotShown(coin, desk.settings))) return null
     return engine.enrich(coin)
   },
-  bars: minuteBars,
+  bars: (mint, pool) => charts.load(mint, pool),
+  known: (mint) => {
+    const details = marketFeed.candidateOf(mint)
+    return details && { details, bars: charts.ready(mint) ?? [] }
+  },
   mayAct: () => desk.control === 'agents',
-  onChange: changed,
+  // A page that opens does not wait for the next regular update.
+  onChange: () => {
+    changed()
+    setImmediate(sendUpdate)
+  },
 })
 const live = new LiveBroker({
   store,
@@ -130,8 +149,8 @@ const picks = new PickRecord({
   store,
   prices: (mints) => engine.fetchPrices(mints),
   costPct: () => {
-    const { feePct, fixedFeeUsd, bankPerStrategyUsd, maxPositionPct } = desk.settings
-    const tradeUsd = (bankPerStrategyUsd * maxPositionPct) / 100
+    const { feePct, fixedFeeUsd } = desk.settings
+    const tradeUsd = usualBuyUsd(desk.settings)
     return 2 * (feePct + (fixedFeeUsd / tradeUsd) * 100)
   },
 })
@@ -139,12 +158,7 @@ const marketFeed: LiveMarketFeed = new LiveMarketFeed({
   coins: market.screen,
   prices: screenPrices,
   rank: (coins) => desk.rank(coins),
-  aboutCostPct: (coin) =>
-    aboutCostPct(
-      coin,
-      (desk.settings.bankPerStrategyUsd * desk.settings.maxPositionPct) / 100,
-      desk.settings,
-    ),
+  aboutCostPct: (coin) => aboutCostPct(coin, usualBuyUsd(desk.settings), desk.settings),
   onRanked: (ranked) => {
     picks.note(ranked)
     desk.onFeed(ranked)
@@ -264,6 +278,7 @@ setInterval(() => {
   void desk.pilotTurn()
   void terminal.refreshCoin()
   live.reconcile()
+  if (clients.size || desk.running) void charts.work().catch(() => {})
   void origins.work().catch(() => {})
   void earlyRises.work().catch(() => {})
   void priceLog.work().catch(() => {})
@@ -287,9 +302,13 @@ const settingsSchema: z.ZodType<Settings> = z
     practiceBuys: z.boolean(),
     agentPilot: z.boolean(),
     pilotSeconds: num(10, 300),
-    bankPerStrategyUsd: num(20, 1_000_000),
+    providers: z
+      .object({ claude: z.boolean(), grok: z.boolean() })
+      .refine(({ claude, grok }) => claude || grok, 'Keep at least one model switched on.'),
+    poolStartUsd: num(2 * RULES.emptyPoolUsd, 1_000_000),
     riskPerTradePct: num(0.1, 3),
-    maxPositionPct: num(1, 25),
+    maxCoinPct: num(10, 25),
+    maxOpenCoins: z.number().int().min(1).max(5),
     dailyLossLimitPct: num(1, 20),
     hardStopPct: num(2, 10),
     launchpads: z.record(z.string(), access),
@@ -411,12 +430,13 @@ const actions: Record<string, (body: Body) => unknown> = {
   'models/test': (body) => signIns.test(provider.parse(body['provider'])),
 }
 
-setInterval(() => {
+function sendUpdate() {
   if (!screen.stale || !clients.size) return
   screen.stale = false
   const data = `data: ${JSON.stringify(snapshot())}\n\n`
   for (const client of clients) client.write(data)
-}, 500)
+}
+setInterval(sendUpdate, 500)
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',

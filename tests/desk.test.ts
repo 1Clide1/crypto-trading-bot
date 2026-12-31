@@ -1,3 +1,4 @@
+import { pool } from './engine/helpers.ts'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { engine as real } from '../server/engine/index.ts'
 import { allowedChanges } from '../server/agents/tuning.ts'
@@ -167,17 +168,19 @@ function setup(
   }))
   const steer = vi.fn<Judges['steer']>(async () => null)
   const tune = vi.fn<Judges['tune']>(async () => null)
+  const chooseStrategy = vi.fn<Judges['chooseStrategy']>(async () => null)
   const desk: Desk = new Desk({
     engine,
     store,
     usage,
     terminal,
     coins,
-    judges: { judge, tune, steer, prepare: vi.fn(), activity: [] },
+    judges: { judge, tune, steer, prepare: vi.fn(), chooseStrategy, activity: [] },
     now: () => market.now,
+    isProven: () => true,
   })
   open.push(desk)
-  return { market, store, usage, desk, judge, engine, tune, steer, terminal }
+  return { market, store, usage, desk, judge, engine, tune, steer, terminal, chooseStrategy }
 }
 async function bought(options: Parameters<typeof setup>[0] = {}) {
   const bench = setup(options)
@@ -199,10 +202,10 @@ describe('desk', () => {
   it('buys when both models agree, and money adds up', async () => {
     const { desk } = await bought()
     expect(desk.positions).toHaveLength(1)
-    const account = desk.accounts.find((account) => account.strategy === 'scalp')!
-    expect(account.cashUsd + desk.positions[0]!.costUsd).toBeCloseTo(account.startUsd, 6)
+    const { cashUsd, startUsd } = desk.pool
+    expect(cashUsd + desk.positions[0]!.costUsd).toBeCloseTo(startUsd, 6)
     expect(desk.positions[0]!.costUsd).toBeLessThanOrEqual(
-      account.startUsd * (DEFAULT_SETTINGS.maxPositionPct / 100) + 1e-6,
+      startUsd * (DEFAULT_SETTINGS.maxCoinPct / 100) + 1e-6,
     )
   })
   it('skips and benches when confidence is low', async () => {
@@ -214,33 +217,32 @@ describe('desk', () => {
   it('keeps the real balances when they could not be read at the start', async () => {
     const { store, usage, engine } = setup()
     const known = vi.spyOn(store, 'knowsBalances', 'get').mockReturnValue(false)
-    const save = vi.spyOn(store, 'saveAccount')
-    const saved = {
-      strategy: 'scalp' as const,
-      startUsd: 100,
-      cashUsd: 40,
-      dayStartEquityUsd: 40,
-      equityUsd: 40,
-    }
-    const accounts = vi.spyOn(store, 'accounts').mockReturnValue([])
+    const save = vi.spyOn(store, 'savePool')
+    const saved = pool({ cashUsd: 40, equityUsd: 40, dayStartEquityUsd: 40 })
+    const pools = vi.spyOn(store, 'pools').mockReturnValue([])
     const desk = new Desk({
       engine,
       store,
       usage,
       coins: { byMint: async () => [] },
       terminal: setup().terminal,
-      judges: { judge: vi.fn(), tune: vi.fn(), steer: vi.fn(), prepare: vi.fn(), activity: [] },
+      judges: {
+        judge: vi.fn(),
+        tune: vi.fn(),
+        steer: vi.fn(),
+        prepare: vi.fn(),
+        chooseStrategy: vi.fn(),
+        activity: [],
+      },
       now: () => NOON,
     })
     open.push(desk)
     await desk.priceTick()
     expect(save).not.toHaveBeenCalled()
     known.mockReturnValue(true)
-    accounts.mockReturnValue([saved])
+    pools.mockReturnValue([saved])
     desk.readHistory()
-    expect(desk.accounts.find(({ strategy }) => strategy === 'scalp')).toMatchObject({
-      cashUsd: 40,
-    })
+    expect(desk.pool).toMatchObject({ cashUsd: 40 })
   })
   it('buys nothing while the database is away, and still runs stops', async () => {
     const { desk, store, market } = await bought()
@@ -339,6 +341,7 @@ describe('desk', () => {
         activity: [],
         tune: async () => null,
         steer: async () => null,
+        chooseStrategy: async () => null,
       },
       now: () => market.now,
     })
@@ -384,9 +387,10 @@ describe('desk', () => {
   })
   it('studies one coin and trades the strategy the agents agree on', async () => {
     const bench = setup({
+      strategy: 'runner',
       answers: [
-        answer('claude', 0.8, { bestStrategy: 'runner' }),
-        answer('grok', 0.8, { bestStrategy: 'runner' }),
+        answer('claude', 0.8, { bestStrategy: 'scalp' }),
+        answer('grok', 0.8, { bestStrategy: 'scalp' }),
       ],
     })
     const universe = vi.spyOn(bench.engine, 'fetchUniverse')
@@ -396,7 +400,7 @@ describe('desk', () => {
     expect(universe).not.toHaveBeenCalled()
     expect(
       bench.desk.positions.map((position) => [position.strategy, position.pickedBy]).toSorted(),
-    ).toEqual([['runner', 'agents']])
+    ).toEqual([['scalp', 'agents']])
     bench.desk.closeAll('manual', '')
     expect(
       bench.store
@@ -419,20 +423,30 @@ describe('desk', () => {
     expect(desk.positions).toHaveLength(0)
     expect(store.decisions().at(-1)!.reason).toMatch(/already bought/i)
   })
-  it('opens one position per strategy when two coins are approved together', async () => {
+  it('opens at most three coins at once, all for the strategy in charge', async () => {
     const { desk, engine } = setup()
-    const other = { ...coin, mint: 'OTHER', symbol: 'OTHER' }
+    const coins = ['A', 'B', 'C', 'D'].map((mint) => ({ ...coin, mint, symbol: mint }))
     engine.funnel = () => ({
-      survivors: [coin, other].map((candidate) => ({
+      survivors: coins.map((candidate) => ({
         candidate,
         score: { total: 80, parts: [] },
-        signals: [{ strategy: 'scalp', enter: true, strength: 1, reason: '' }],
+        signals: [
+          {
+            strategy: candidate.mint === 'B' ? 'runner' : 'scalp',
+            enter: true,
+            strength: 1,
+            reason: '',
+          },
+        ],
       })),
       rejections: [],
     })
     desk.start()
     await desk.scan()
-    expect(desk.positions).toHaveLength(1)
+    await desk.scan()
+    await desk.scan()
+    expect(desk.positions.map(({ mint }) => mint).toSorted()).toEqual(['A', 'C', 'D'])
+    expect(desk.snapshot().modeDetail).toMatch(/3 trades are open/)
   })
   it('sells once when the user closes a position while prices are loading', async () => {
     const { desk, market, store, engine } = await bought()
@@ -442,8 +456,7 @@ describe('desk', () => {
     }
     await desk.priceTick()
     expect(store.trades()).toHaveLength(1)
-    const account = desk.accounts.find((entry) => entry.strategy === 'scalp')!
-    expect(account.cashUsd).toBeCloseTo(account.startUsd + store.trades()[0]!.pnlUsd, 6)
+    expect(desk.pool.cashUsd).toBeCloseTo(desk.pool.startUsd + store.trades()[0]!.pnlUsd, 6)
   })
   it('uses an agent adjustment, keeps the user settings, and can go back', async () => {
     const { desk, market, tune, engine } = setup()

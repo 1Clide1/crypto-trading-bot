@@ -40,7 +40,9 @@ export async function earlyPeakUsd(
   const isWhole = [born, leftCurveAt].some((start) => Math.abs(first.t - start) <= LATE_MS)
   if (!isWhole) return null
   const early = candles.filter(({ t: startedAt }) => startedAt < born + EARLY_MS)
-  if (early.length) return Math.max(...early.map(({ c: close }) => close)) * supply
+  // The price at which it left its curve is what everyone paid, not one stray trade.
+  const leaving = coin.graduatedAt === undefined ? [] : [first.o]
+  if (early.length) return Math.max(...leaving, ...early.map(({ c: close }) => close)) * supply
   const openingUsd = first.o * supply
   return openingUsd < MIN_MCAP_USD ? openingUsd : null
 }

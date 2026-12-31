@@ -1,4 +1,4 @@
-import type { Account, Projection, Trade } from '../shared/types.ts'
+import type { Pool, Projection, Trade } from '../shared/types.ts'
 
 const DAY = 86_400_000
 const MIN_TRADES = 20
@@ -13,7 +13,11 @@ const average = (values: number[]) =>
  * What the balance could become if the strategy kept trading exactly as it has so far.
  * The range covers luck in future trades and uncertainty about the average itself.
  */
-export function projectBalance(account: Account, trades: Trade[], now: number): Projection {
+export function projectBalance(
+  account: Pick<Pool, 'strategy' | 'startUsd' | 'equityUsd'>,
+  trades: Trade[],
+  now: number,
+): Projection {
   const { strategy, startUsd, equityUsd } = account
   const own = trades.filter((trade) => trade.strategy === strategy)
   const empty = { strategy, trades: own.length, tradesNeeded: MIN_TRADES, balances: [] }

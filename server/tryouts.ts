@@ -15,6 +15,8 @@ import type {
 import { isEarlyRiseKnown, whyHidden } from '../shared/coinRules.ts'
 import { nameOfLaunchpad } from '../shared/launchpads.ts'
 import { transferCostPct } from './engine/fills.ts'
+import { usualBuyUsd } from './engine/pool.ts'
+import { RULES } from '../shared/playbook.ts'
 import type { Store } from './store.ts'
 
 const HOUR = 60 * 60_000
@@ -117,7 +119,7 @@ export class Tryouts {
       const { position } = engine.buy({
         strategy,
         candidate: coin,
-        sizeUsd: (settings.bankPerStrategyUsd * settings.maxPositionPct) / 100,
+        sizeUsd: usualBuyUsd(settings),
         confidence: null,
         decisionId: null,
         settings: { ...settings, feePct },
@@ -193,9 +195,9 @@ export class Tryouts {
 
   /** Which single target would have paid best. The stop and the time limit stay the same. */
   get targets(): TargetRecord[] {
-    const { feePct, fixedFeeUsd, bankPerStrategyUsd, maxPositionPct } = this.#deps.settings()
-    const costPct =
-      2 * (feePct + (fixedFeeUsd / ((bankPerStrategyUsd * maxPositionPct) / 100)) * 100)
+    const settings = this.#deps.settings()
+    const { feePct, fixedFeeUsd } = settings
+    const costPct = 2 * (feePct + (fixedFeeUsd / usualBuyUsd(settings)) * 100)
     return this.#deps.engine.strategies.map(({ id }) => {
       const paths = this.#all.flatMap(({ strategy, peakPct = 0, endPct }) =>
         strategy === id && typeof endPct === 'number' ? [{ peakPct, endPct }] : [],
@@ -251,6 +253,8 @@ export class Tryouts {
       missed: own.filter(({ status, resultPct }) => status === 'missed' && resultPct === null)
         .length,
       avgPct: mean(results),
+      recentAvgPct:
+        results.length < RULES.enoughCoins ? null : mean(results.slice(-RULES.enoughCoins)),
       wonPct: mean(results.map((result) => (result > 0 ? 100 : 0))),
       graded,
       gainedFirstPct: graded ? (ups / graded) * 100 : null,

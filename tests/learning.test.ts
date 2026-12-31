@@ -12,7 +12,7 @@ import { Store } from '../server/store.ts'
 import { Terminal } from '../server/terminal.ts'
 import { Tryouts } from '../server/tryouts.ts'
 import { DEFAULT_SETTINGS } from '../shared/types.ts'
-import type { Candidate, JudgeAnswer, ProviderId, RankedCoin, Trade } from '../shared/types.ts'
+import type { Candidate, JudgeAnswer, ProviderId, RankedCoin } from '../shared/types.ts'
 import { candidate, win } from './engine/helpers.ts'
 
 const NOON = new Date(2026, 11, 30, 12).getTime()
@@ -232,6 +232,7 @@ function trader(
   changes = {},
   costPct = 1,
   scalpPct = 0,
+  isProven = true,
 ) {
   const market = { now: NOON }
   const store = new Store(':memory:')
@@ -286,6 +287,7 @@ function trader(
           following: 0,
           missed: 0,
           avgPct: scalpPct,
+          recentAvgPct: null,
           wonPct: 50,
           graded: 0,
           gainedFirstPct: null,
@@ -303,7 +305,15 @@ function trader(
       fetchPrices: async (mints) =>
         mints.map((mint) => ({ mint, priceUsd: 1, liquidityUsd: null, at: market.now })),
     },
-    judges: { judge, steer, tune, prepare: vi.fn(), activity: [] },
+    judges: {
+      judge,
+      steer,
+      tune,
+      chooseStrategy: async () => null,
+      prepare: vi.fn(),
+      activity: [],
+    },
+    isProven: () => isProven,
     coins: { byMint: async () => [coin] },
     terminal: new Terminal({
       rows: () => [],
@@ -317,45 +327,43 @@ function trader(
   open.push(desk)
   return { desk, store, live, market, steer, tune, judge, funnel, fetchUniverse, coin }
 }
-const finished = (id: number): Trade => ({
-  id: String(id),
-  strategy: 'scalp',
-  mint: `OLD${id}`,
-  symbol: 'OLD',
-  openedAt: NOON - MIN,
-  closedAt: NOON,
-  costUsd: 10,
-  proceedsUsd: 9,
-  pnlUsd: -1,
-  pnlPct: -10,
-  feesUsd: 0,
-  exitReason: 'stop',
-  confidence: 0.5,
-})
-
-describe('practice trades', () => {
+describe('a strategy that is not proven yet', () => {
   const scan = async (world: ReturnType<typeof trader>) => {
     world.desk.start()
     await world.desk.scan()
     return world.desk.positions
   }
-  it('buys an uncertain coin on paper only, marked as practice', async () => {
-    const world = trader(0.5)
-    expect(await scan(world)).toMatchObject([{ mint: 'M', isPractice: true }])
+  const unproven = (
+    odds: number,
+    more: Partial<JudgeAnswer> = {},
+    own: Partial<typeof DEFAULT_SETTINGS> = {},
+  ) => trader(odds, more, own, 1, 0, false)
+
+  it('buys at a lower bar and at half size, and real money never copies it', async () => {
+    const world = unproven(0.5)
+    expect(await scan(world)).toMatchObject([{ mint: 'M', isPractice: true, pool: 1 }])
     expect(world.live.paperBought).not.toHaveBeenCalled()
+    const [half, full] = [world.desk.positions[0]!, (await scan(trader(0.7)))[0]!]
+    expect(half.costUsd).toBeCloseTo(full.costUsd / 2, 6)
     world.desk.closeAll('manual', '')
-    expect(world.store.trades()[0]!.isPractice).toBe(true)
+    expect(world.store.trades()[0]).toMatchObject({ isPractice: true, pool: 1 })
     expect(world.desk.analytics().readiness.checks[0]).toMatchObject({ detail: '0 so far' })
+  })
+  it('is not copied with real money either when the agents are sure', async () => {
+    const world = unproven(0.9)
+    expect(await scan(world)).toHaveLength(1)
+    expect(world.live.paperBought).not.toHaveBeenCalled()
   })
   it('leaves a coin alone that is too expensive to trade', async () => {
     const world = trader(0.7, {}, {}, 5)
     expect(await scan(world)).toEqual([])
     expect(world.store.decisions()[0]!.reason).toMatch(/costs 5.0%/)
   })
-  it('copies only full-confidence trades to real money', async () => {
+  it('needs full confidence once it is proven, and then real money copies it', async () => {
     const world = trader(0.7)
     expect((await scan(world))[0]).not.toHaveProperty('isPractice')
     expect(world.live.paperBought).toHaveBeenCalledTimes(1)
+    expect(await scan(trader(0.55))).toEqual([])
   })
   it('sells again when the second model finds manipulation too late, and tells real money nothing', async () => {
     const world = trader(0.7)
@@ -370,21 +378,11 @@ describe('practice trades', () => {
     expect(world.store.trades()[0]!.exitReason).toBe('agent')
     expect(world.store.decisions()[0]!.answers).toHaveLength(2)
   })
-  it('never practises on a coin the agents doubt, or one that breaks a safety rule', async () => {
-    expect(await scan(trader(RULES.practiceConfidence - 0.01))).toEqual([])
-    expect(await scan(trader(0.5, { pManipulated: 0.7 }))).toEqual([])
-    expect(await scan(trader(0.5, { pMoveAlreadySpent: 0.8 }))).toEqual([])
-  })
-  it('stops practising a strategy that loses on the coins it followed', async () => {
-    const world = trader(0.52, {}, {}, 1, -2)
-    expect(await scan(world)).toEqual([])
-    expect(await scan(trader(0.52, {}, {}, 1, 2))).toHaveLength(1)
-  })
-  it('stops once a strategy has enough results, or when the user turns it off', async () => {
-    const world = trader(0.5)
-    for (const id of Array(RULES.practiceTrades).keys()) world.store.addTrade(finished(id))
-    expect(await scan(world)).toEqual([])
-    expect(await scan(trader(0.5, {}, { practiceBuys: false }))).toEqual([])
+  it('never buys a coin the agents doubt, or one that breaks a safety rule', async () => {
+    expect(await scan(unproven(RULES.practiceConfidence - 0.01))).toEqual([])
+    expect(await scan(unproven(0.5, { pManipulated: 0.7 }))).toEqual([])
+    expect(await scan(unproven(0.5, { pMoveAlreadySpent: 0.8 }))).toEqual([])
+    expect(await scan(unproven(0.5, {}, { practiceBuys: false }))).toEqual([])
   })
 })
 
@@ -419,9 +417,11 @@ describe('the desk and the feed', () => {
     }
     await review(2)
     expect(tune).toHaveBeenCalledTimes(1)
-    await vi.waitFor(() => expect(desk.snapshot().tuning?.style).toBe('pullback'))
+    await vi.waitFor(() => expect(desk.snapshot().tuning?.prefer).toEqual(['buyers']))
     const said = desk.snapshot().feed.map(({ text }) => text)
-    expect(said.join()).toMatch(/Changed the feed: looking for dips in an uptrend.*Dips pay/)
+    expect(said.join()).toMatch(
+      /Changed the feed: looking for quick rises.*more buying than selling.*Dips pay/,
+    )
     await review(5)
     expect(tune).toHaveBeenCalledTimes(1)
     await review(6)
@@ -457,7 +457,7 @@ describe('the desk and the feed', () => {
     expect(world.fetchUniverse).toHaveBeenCalledTimes(2)
     vi.useRealTimers()
   })
-  it('lets agents buy a coin no rule wants only when the lead names a strategy', async () => {
+  it('lets agents buy a coin no rule wants only when the lead names the strategy in charge', async () => {
     const noRule = async (more: Partial<JudgeAnswer>) => {
       const world = trader(0.7, more)
       world.funnel.mockImplementation((coins, _settings, _benched, now) => ({
@@ -486,8 +486,10 @@ describe('the desk and the feed', () => {
       return world.desk.positions
     }
     expect(await noRule({ bestStrategy: 'none' })).toEqual([])
-    expect(await noRule({ bestStrategy: 'runner' })).toMatchObject([
-      { strategy: 'runner', pickedBy: 'agents' },
+    // Only the strategy in charge can buy, whatever the agent prefers.
+    expect(await noRule({ bestStrategy: 'runner' })).toEqual([])
+    expect(await noRule({ bestStrategy: 'scalp' })).toMatchObject([
+      { strategy: 'scalp', pickedBy: 'agents' },
     ])
   })
 })
