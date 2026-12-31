@@ -76,6 +76,7 @@ What was asked for, and where it stands. The plan itself is in [LEARNING_LOOP.md
 | What is held now, in the top row with a way to the details                     | Built                                                                                                                 |
 | Trend, swing and mean reversion strategies from the user's list                | Built as three candidates in the lab. They need more price history                                                    |
 | Longer trades need 60% wins, ideally 70%, and 70% certainty that it is no luck | Built                                                                                                                 |
+| Menus in the style of the app, that fit every window                           | Built for all four menus. The feed is readable on a narrow screen again                                               |
 | Splash screen and guided first start with a character                          | Not started. Comes last                                                                                               |
 | Hourly, daily, monthly, yearly and all-time tests: back, blind and future      | Results per period, backtests and blind test at three lengths built, v0.8.0. The future test for longer trades is not |
 | More strategies with evidence that they work                                   | Not started, step 6                                                                                                   |

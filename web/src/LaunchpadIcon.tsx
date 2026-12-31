@@ -117,6 +117,11 @@ function Drawing({ id, name, className }: { id: string; name: string; className:
   )
 }
 
+/** Only the drawing, next to its name. */
+export const LaunchpadMark = ({ id }: { id: string }) => (
+  <Drawing id={id} name={nameOfLaunchpad(id)} className="size-6 shrink-0" />
+)
+
 /** Which launchpad a coin comes from. Its name appears when someone points at it. */
 export function LaunchpadIcon({ id, isTest }: { id: string; isTest: boolean }) {
   const name = nameOfLaunchpad(id)

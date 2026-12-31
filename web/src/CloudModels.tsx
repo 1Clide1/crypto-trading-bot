@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { ReactNode } from 'react'
 import type { DeskSnapshot, ProviderUsage, Settings, SignIn } from '../../shared/types.ts'
 import { ModelIcon } from './ModelIcon.tsx'
+import { Picker } from './Picker.tsx'
 import { Limits, Switch, status } from './Usage.tsx'
 import { Button, MODEL, Problem, post, useAction, useNow } from './lib.tsx'
 
@@ -81,6 +82,7 @@ function Account({ usage, signIn }: { usage: ProviderUsage; signIn: SignIn }) {
   )
 }
 
+const MODEL_SIZES = ['haiku', 'sonnet', 'opus'] as const
 const CLAUDE_CHOICES = [
   {
     key: 'claudeJudgeModel',
@@ -102,20 +104,14 @@ function ClaudeModels({ settings }: { settings: Settings }) {
     <>
       {CLAUDE_CHOICES.map(({ key, title, help, options }) => (
         <Row key={key} title={title} help={help}>
-          <select
-            id={key}
-            aria-label={title}
-            className="min-h-10 w-56 rounded-md border border-line bg-well px-2"
+          <Picker
+            title={title}
             value={settings[key]}
             disabled={busy}
-            onChange={(event) => void run(() => post('settings', { [key]: event.target.value }))}
-          >
-            {Object.entries(options).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
+            className="w-56"
+            options={MODEL_SIZES.map((size) => ({ value: size, label: options[size] }))}
+            onPick={(picked) => void run(() => post('settings', { [key]: picked }))}
+          />
         </Row>
       ))}
       <Problem>{error}</Problem>

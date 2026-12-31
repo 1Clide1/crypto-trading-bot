@@ -1,3 +1,4 @@
+import { Picker } from './Picker.tsx'
 import { useEffect, useState } from 'react'
 import type { DeskReport, DeskSnapshot, StrategyId } from '../../shared/types.ts'
 import { Button, Problem, STRATEGY, get, post, signed, tone, usd, useAction, when } from './lib.tsx'
@@ -154,21 +155,16 @@ function SwitchOn({ desk }: { desk: DeskSnapshot }) {
           : `${STRATEGY[strategy]} has ${stats.trades} finished paper trades, ${signed(stats.netPnlUsd)} in total. ${sure === null ? 'That is too few to judge.' : `It is ${sure.toFixed(0)}% certain to be profitable on average.`}`}
       </p>
       <div className="mt-4 grid gap-4 sm:grid-cols-3">
-        <label>
+        <div>
           <span className="font-medium">Strategy to follow</span>
-          <select
-            id="live-strategy"
+          <Picker
+            title="Strategy to follow"
             value={strategy}
-            onChange={(event) => setStrategy(event.target.value as StrategyId)}
-            className={`${FIELD} mt-1`}
-          >
-            {desk.strategies.map((entry) => (
-              <option key={entry.id} value={entry.id}>
-                {STRATEGY[entry.id]}
-              </option>
-            ))}
-          </select>
-        </label>
+            onPick={setStrategy}
+            className="mt-1 min-h-10 w-full"
+            options={desk.strategies.map(({ id }) => ({ value: id, label: STRATEGY[id] }))}
+          />
+        </div>
         <label>
           <span className="font-medium">Each trade, in dollars</span>
           <input

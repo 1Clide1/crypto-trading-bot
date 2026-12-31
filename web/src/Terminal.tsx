@@ -11,7 +11,8 @@ import {
 import type { CapGroup } from '../../shared/coinRules.ts'
 import { CHART_RANGES, RANGE_NAMES } from '../../shared/chartRanges.ts'
 import { CoinIcon } from './CoinIcon.tsx'
-import { LaunchpadIcon } from './LaunchpadIcon.tsx'
+import { LaunchpadIcon, LaunchpadMark } from './LaunchpadIcon.tsx'
+import { Picker } from './Picker.tsx'
 import { nameOfLaunchpad } from '../../shared/launchpads.ts'
 import { paysHolders, rewardYearPct } from '../../shared/market.ts'
 import type { CoinEarnings } from '../../shared/market.ts'
@@ -123,18 +124,22 @@ function Row({ coin, act }: { coin: FeedCoin; act: Act }) {
         type="button"
         data-target={`coin:${coin.mint}`}
         onClick={() => act('open', coin.mint)}
-        className="grid min-h-18 w-full grid-cols-[2rem_minmax(0,1fr)_5.2rem_4.2rem] items-center gap-x-4 border-t border-line px-5 py-1.5 text-left hover:bg-well md:grid-cols-[3rem_minmax(0,2.6fr)_repeat(4,minmax(0,0.8fr))_minmax(0,1.1fr)]"
+        className="grid min-h-18 w-full grid-cols-[1.6rem_minmax(0,1fr)_4.6rem_3.4rem] items-center gap-x-2 border-t border-line px-3 py-1.5 text-left hover:bg-well md:grid-cols-[3rem_minmax(0,2.6fr)_repeat(4,minmax(0,0.8fr))_minmax(0,1.1fr)] md:gap-x-4 md:px-5"
       >
         <b
           className={`text-lg leading-none ${coin.status === 'done' || coin.status === 'small' ? 'text-soft' : ''}`}
         >
           {Math.round(coin.priority)}
         </b>
-        <span className="flex min-w-0 items-center gap-3">
-          <CoinIcon icon={coin.icon} symbol={coin.symbol} />
+        <span className="flex min-w-0 items-center gap-2 md:gap-3">
+          <CoinIcon icon={coin.icon} symbol={coin.symbol} className="size-6 md:size-9" />
           <span className="min-w-0 flex-1">
             <span className="flex flex-wrap items-center gap-x-2">
-              {coin.launchpadId && <LaunchpadIcon id={coin.launchpadId} isTest={coin.isTest} />}
+              {coin.launchpadId && (
+                <span className="flex max-md:hidden">
+                  <LaunchpadIcon id={coin.launchpadId} isTest={coin.isTest} />
+                </span>
+              )}
               <b className="max-w-full truncate text-[15px] leading-tight" title={coin.name}>
                 {coin.symbol}
               </b>
@@ -164,7 +169,7 @@ function Row({ coin, act }: { coin: FeedCoin; act: Act }) {
               )}
               {paysHolders(coin) && (
                 <b
-                  className="shrink-0 rounded-full bg-mint px-2 text-[13px] leading-tight text-on-fill"
+                  className="shrink-0 rounded-full bg-mint px-2 text-[13px] leading-tight text-on-fill max-md:hidden"
                   title={`${coin.earnings!.name}: ${describeEarnings(coin.earnings, coin.mcapUsd)}`}
                 >
                   Pays holders back
@@ -381,21 +386,22 @@ function Feed({ desk, act }: { desk: DeskSnapshot; act: Act }) {
             </button>
           ))}
         </div>
-        <select
-          aria-label="Launchpad"
+        <Picker
+          title="Launchpad"
           value={launchpad}
-          onChange={(event) => setLaunchpad(event.target.value)}
-          className="ml-auto min-h-9 rounded-full bg-well px-3 text-[14px]"
-        >
-          <option value="">All launchpads</option>
-          {launchpads.map((id) => (
-            <option key={id} value={id}>
-              {nameOfLaunchpad(id)}
-            </option>
-          ))}
-        </select>
+          onPick={setLaunchpad}
+          className="ml-auto"
+          options={[
+            { value: '', label: 'All launchpads' },
+            ...launchpads.map((id) => ({
+              value: id,
+              label: nameOfLaunchpad(id),
+              icon: <LaunchpadMark id={id} />,
+            })),
+          ]}
+        />
       </div>
-      <div className="grid grid-cols-[2rem_minmax(0,1fr)_5.2rem_4.2rem] gap-x-4 px-5 pt-3 pb-1 text-[13px] text-soft md:grid-cols-[3rem_minmax(0,2.6fr)_repeat(4,minmax(0,0.8fr))_minmax(0,1.1fr)]">
+      <div className="grid grid-cols-[1.6rem_minmax(0,1fr)_4.6rem_3.4rem] gap-x-2 px-3 pt-3 pb-1 text-[13px] text-soft md:grid-cols-[3rem_minmax(0,2.6fr)_repeat(4,minmax(0,0.8fr))_minmax(0,1.1fr)] md:gap-x-4 md:px-5">
         <span>
           <span className="max-md:hidden">Priority</span>
         </span>
