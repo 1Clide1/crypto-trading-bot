@@ -1137,3 +1137,11 @@ export interface DeskSnapshot {
   lastScanAt: number | null
   nextScanAt: number | null
 }
+
+export interface DeskHistory {
+  prices: { at: number; btc: number | null; sol: number | null }[]
+  sources: { name: string; last: number | null }[]
+  refused: { source: string; count: number; last: number }[]
+  gaps: { from: number; to: number }[]
+  wallets: { number: number; graded: number; up: number }[]
+}

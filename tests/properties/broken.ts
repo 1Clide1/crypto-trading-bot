@@ -24,6 +24,13 @@ const broken = (rule: string, file: string, from: string, to: string, test: stri
 /** Each entry breaks one rule. A test that still passes does not protect that rule. */
 export const BROKEN: Broken[] = [
   broken(
+    'The paper chart never counts a refill as profit',
+    'web/src/results.ts',
+    'prior - pool.startUsd',
+    'prior',
+    'deskHistory',
+  ),
+  broken(
     'Results are after costs',
     'server/engine/paper.ts',
     'realizedUsd: position.realizedUsd + netUsd',

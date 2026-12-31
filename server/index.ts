@@ -901,6 +901,17 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       return void req.on('close', () => clients.delete(res))
     }
     if (req.method === 'GET' && name === 'analytics') return json(res, 200, desk.analytics())
+    if (req.method === 'GET' && name === 'desk-history')
+      return json(res, 200, await store.deskHistory())
+    if (req.method === 'GET' && name === 'decision-history') {
+      const offset = z.coerce.number().int().nonnegative().parse(url.searchParams.get('offset'))
+      const decisions = store.decisions()
+      const end = Math.max(0, decisions.length - offset)
+      return json(res, 200, {
+        rows: decisions.slice(Math.max(0, end - 20), end).reverse(),
+        more: end > 20,
+      })
+    }
     if (req.method === 'GET' && name === 'local/search')
       return json(
         res,

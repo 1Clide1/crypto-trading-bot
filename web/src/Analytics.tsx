@@ -1,7 +1,7 @@
 import { RULES } from '../../shared/playbook.ts'
-import { LineSeries, createChart, createSeriesMarkers } from 'lightweight-charts'
-import type { UTCTimestamp } from 'lightweight-charts'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
+import { Briefings, Health, PoolChart, WalletResults } from './History.tsx'
+import { splitLaunchpads } from './results.ts'
 import type { ReactNode } from 'react'
 import { LOOK_REASONS, ENOUGH_LOOKS, resultsOf, upShareOf } from '../../shared/looks.ts'
 import type { LookResult } from '../../shared/looks.ts'
@@ -14,7 +14,7 @@ import { LONG_WIN_RATE, SURE_PCT, WIN_RATE, describeProfit } from '../../shared/
 import type {
   DeskReport,
   DeskSnapshot,
-  EquityPoint,
+  DeskHistory,
   GroupRecord,
   ModelJob,
   ModelScore,
@@ -22,13 +22,12 @@ import type {
   PickedBy,
   Projection,
   StrategyId,
-  StrategySwitch,
   TargetRecord,
   TestResult,
   TestStage,
   Trade,
 } from '../../shared/types.ts'
-import { LINE, LookBars, ModelBars, ResultBars, TargetLines } from './Charts.tsx'
+import { LookBars, ModelBars, ResultBars, TargetLines } from './Charts.tsx'
 import { TEST_STAGES } from '../../shared/types.ts'
 import { Periods } from './Periods.tsx'
 import { Button, EXIT, MODEL, STRATEGY, get, pct, share, signed, tone, usd, when } from './lib.tsx'
@@ -44,60 +43,6 @@ interface Backtest {
     avgPnlPct: number
     netPnlUsd: number
   }[]
-}
-
-/** The pool over time, with every change of strategy and every refill marked. */
-function EquityChart({
-  points,
-  switches,
-  theme,
-}: {
-  points: EquityPoint[]
-  switches: StrategySwitch[]
-  theme: string
-}) {
-  const box = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (!box.current) return
-    const css = getComputedStyle(document.documentElement)
-    const color = (name: string) => css.getPropertyValue(name).trim()
-    const chart = createChart(box.current, {
-      autoSize: true,
-      layout: {
-        background: { color: 'transparent' },
-        textColor: color('--c-soft'),
-        fontFamily: 'Archivo Variable',
-      },
-      grid: { vertLines: { visible: false }, horzLines: { color: color('--c-line') } },
-      rightPriceScale: { borderVisible: false },
-      timeScale: { borderVisible: false, timeVisible: true },
-    })
-    const secondOf = (at: number) =>
-      (Math.floor(at / 1000) - new Date(at).getTimezoneOffset() * 60) as UTCTimestamp
-    const series = chart.addSeries(LineSeries, {
-      color: theme === 'dark' ? LINE.scalp.dark : LINE.scalp.light,
-      lineWidth: 2,
-      priceLineVisible: false,
-    })
-    const bySecond = new Map(points.map(({ at, equityUsd }) => [secondOf(at), equityUsd]))
-    series.setData([...bySecond].map(([time, value]) => ({ time, value })))
-    createSeriesMarkers(
-      series,
-      switches
-        .filter(({ at }) => at >= (points[0]?.at ?? 0))
-        .toReversed()
-        .map(({ at, to, trigger }) => ({
-          time: secondOf(at),
-          position: 'aboveBar' as const,
-          shape: trigger === 'refill' ? ('square' as const) : ('circle' as const),
-          color: color(trigger === 'refill' ? '--pink' : '--sky'),
-          text: trigger === 'refill' ? 'New $100' : STRATEGY[to],
-        })),
-    )
-    chart.timeScale().fitContent()
-    return () => chart.remove()
-  }, [points, switches, theme])
-  return <div ref={box} className="h-72 w-full" />
 }
 
 function Table({ head, rows }: { head: string[]; rows: { key: string; cells: ReactNode[] }[] }) {
@@ -521,12 +466,34 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
   const isLocal = (model: string) => localModels.has(model)
   const [tests, setTests] = useState<TestResult[]>([])
   const [failed, setFailed] = useState(false)
+  const [history, setHistory] = useState<DeskHistory | null>(null)
   const latest = desk.trades[0]?.id
   useEffect(() => {
-    const load = () => void get<DeskReport>('analytics').then(setReport, () => setFailed(true))
+    const session = { active: true }
+    const load = () => {
+      void get<DeskReport>('analytics').then(
+        (data) => {
+          if (session.active) setReport(data)
+        },
+        () => {
+          if (session.active) setFailed(true)
+        },
+      )
+      void get<DeskHistory | null>('desk-history').then(
+        (data) => {
+          if (session.active) setHistory(data)
+        },
+        () => {
+          if (session.active) setHistory(null)
+        },
+      )
+    }
     load()
     const timer = setInterval(load, 30_000)
-    return () => clearInterval(timer)
+    return () => {
+      session.active = false
+      clearInterval(timer)
+    }
   }, [latest])
   useEffect(() => {
     void get<TestResult[]>('tests').then(setTests, () => null)
@@ -537,12 +504,54 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
 
   if (!report)
     return <p className="text-soft">{failed ? 'Analytics could not be loaded.' : 'Loading.'}</p>
+  const pads = splitLaunchpads(desk.originRecord.launchpads, desk.launchpads)
   const readiness = report.readiness
   const passed = readiness.checks.filter((check) => check.passed).length
   return (
     <div>
       <h2 className="text-2xl leading-tight font-semibold">{headline(report)}</h2>
       <Totals report={report} />
+      <Section title="Paper pool and holding BTC or SOL">
+        <PoolChart desk={desk} points={report.equity} history={history} theme={theme} />
+      </Section>
+      <Section
+        title="Trade outcomes and projections"
+        note="Latest finished paper trades. Low, average and high come from similar coins before entry. Actual returns include costs."
+      >
+        {desk.trades.length ? (
+          <Table
+            head={['Coin', 'Entry', 'Low', 'Average', 'High', 'Actual', 'Outcome', 'Exit']}
+            rows={desk.trades.map((trade) => ({
+              key: trade.id,
+              cells: [
+                trade.symbol,
+                trade.pickedBy === 'user'
+                  ? 'By hand'
+                  : STRATEGY[trade.strategy] + (isByTheRules(trade) ? '' : ' · near'),
+                ...(['lowPct', 'middlePct', 'highPct'] as const).map((field) =>
+                  trade.projection ? pct(trade.projection[field], 2) : 'Unknown',
+                ),
+                <b key="actual" className={tone(trade.pnlUsd)}>
+                  {pct(trade.pnlPct, 2)}
+                </b>,
+                trade.pnlUsd > 0 ? 'Worked' : trade.pnlUsd < 0 ? 'Failed' : 'Even',
+                EXIT[trade.exitReason],
+              ],
+            }))}
+          />
+        ) : (
+          <p className="text-soft">Waiting for a finished paper trade.</p>
+        )}
+      </Section>
+      <Section
+        title="Decision briefings"
+        note="Open a decision to see the exact text saved for each answer."
+      >
+        <Briefings latest={desk.decisions[0]?.id} />
+      </Section>
+      <Section title="Data health">
+        <Health desk={desk} history={history} />
+      </Section>
       <Section
         title="Results over time"
         note="By the hour, day, month and year a trade ended in, in your own time. All time holds every trade, also of strategies that were replaced. Backtests are never mixed in."
@@ -563,7 +572,7 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
         )}
       </Section>
       {desk.trades.length > 0 && (
-        <Section title="Every trade" note="How much each one made or lost, after costs.">
+        <Section title="Recent trades" note="How much each one made or lost, after costs.">
           <ResultBars trades={desk.trades} />
         </Section>
       )}
@@ -691,10 +700,29 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
         title="Does it matter where a coin comes from?"
         note="The same followed coins, split by launchpad and by how much linked wallets hold. Coins above your limit are never bought, but they are still followed, to see whether that rule helps."
       >
-        <Table
-          head={['Launchpad', 'Coins', 'Made money', 'Average', 'Being followed']}
-          rows={desk.originRecord.launchpads.map(groupRow)}
-        />
+        <p className="mb-2 text-soft">
+          Grouped by current access, oldest launchpads first. A change of access moves the whole
+          history.
+        </p>
+        {(
+          [
+            ['Full', pads.full],
+            ['Watch only (test)', pads.test],
+            ['Off or unknown', pads.other],
+          ] as const
+        ).map(([name, rows]) => (
+          <div key={name} className="mt-3">
+            <h4 className="font-semibold">{name}</h4>
+            {rows.length ? (
+              <Table
+                head={['Launchpad', 'Coins', 'Made money', 'Average', 'Being followed']}
+                rows={rows.map(groupRow)}
+              />
+            ) : (
+              <p className="text-soft">No results yet.</p>
+            )}
+          </div>
+        ))}
         <div className="mt-4">
           <Table
             head={['Held by linked wallets', 'Coins', 'Made money', 'Average', 'Being followed']}
@@ -713,6 +741,12 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
             rows={desk.originRecord.newListings.map(groupRow)}
           />
         </div>
+      </Section>
+      <Section
+        title="Coins bought by tracked wallets"
+        note="Wallets are numbered in the order added. Counts distinct coins followed within 15 minutes of seeing a buy, graded by whether they rose 10% before falling 10%."
+      >
+        <WalletResults history={history} />
       </Section>
       <Section
         title="If results stay the same"
@@ -761,11 +795,6 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
           />
         )}
       </Section>
-      {report.equity.length > 1 && (
-        <Section title="Paper balance over time">
-          <EquityChart points={report.equity} switches={desk.switches} theme={theme} />
-        </Section>
-      )}
       <Section
         title="Does the feed put the right coins first?"
         note="What each listed coin would have made one hour later, bought or not, after the expected cost of trading. The order works if Ready does best and the rest does worst. Below about 100 coins, a difference is mostly luck."

@@ -1,4 +1,5 @@
 import { walletResults } from './db/wallets.ts'
+import { deskHistory } from './db/deskHistory.ts'
 import type { TrackedWallet, WalletTrade } from '../shared/wallets.ts'
 import { randomUUID } from 'node:crypto'
 import { MIN_MCAP_USD } from '../shared/coinRules.ts'
@@ -545,6 +546,11 @@ export class Store {
   }
   async walletResults(): Promise<Map<string, { graded: number; up: number }>> {
     return this.#database ? walletResults(this.#database) : new Map()
+  }
+  async deskHistory() {
+    return this.#database
+      ? deskHistory(this.#database, this.pools()[0]?.startedAt ?? Date.now())
+      : null
   }
   earnings(): ReadonlyMap<string, CoinEarnings> {
     return this.#memory.earnings
