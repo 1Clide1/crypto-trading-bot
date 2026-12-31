@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
+import { stripVTControlCharacters } from 'node:util'
 import type { Plugin } from 'vite'
 
 interface Broken {
@@ -756,6 +757,29 @@ export const BROKEN: Broken[] = [
     ``,
     'fifthReview',
   ),
+  broken(
+    'A safety report that was not read blocks a buy',
+    'server/engine/funnel.ts',
+    `if (coin.rugRisks === null)`,
+    `if (false as boolean)`,
+    'sixthReview',
+  ),
+  broken(
+    'A group that cannot be read is not left out',
+    'server/engine/bundlers.ts',
+    `    if (!Array.isArray(nodes)) throw unreadable()
+`,
+    `    if (!Array.isArray(nodes)) return []
+`,
+    'sixthReview',
+  ),
+  broken(
+    'A listing that comes back is not new',
+    'server/listings.ts',
+    `on: [...listed, ...gone] }`,
+    `on: listed }`,
+    'sixthReview',
+  ),
 ]
 
 /** Breaks the rule numbered BREAK while the file is loaded. Nothing on disk changes. */
@@ -785,8 +809,12 @@ function check({ rule, file, from, test }: Broken, index: number): Promise<strin
       stream.on('data', (part: Buffer) => output.push(part.toString()))
     run.on('close', (code) => {
       // A crash while loading also fails, but proves nothing about the rule.
-      const didNotice = code !== 0 && /AssertionError/.test(output.join(''))
-      resolve(didNotice ? null : `${rule}: broken in ${file}, and ${test} did not notice`)
+      const said = output.join('')
+      const problem = !/Tests\s+\S*\d/.test(stripVTControlCharacters(said))
+        ? `${test} did not run, so nothing is known`
+        : `broken in ${file}, and ${test} did not notice`
+      const didNotice = code !== 0 && said.includes('AssertionError')
+      resolve(didNotice ? null : `${rule}: ${problem}`)
     })
   })
 }
