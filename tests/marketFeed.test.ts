@@ -80,6 +80,13 @@ describe('LiveMarketFeed', () => {
     await feed.refresh()
     expect(feed.current.error).toMatch(/busy/)
   })
+  it('drops a coin whose newest price puts it under $1M', async () => {
+    const { feed, coins, prices } = setup()
+    coins.mockResolvedValue([{ ...coinAt(1), mcapUsd: 1_010_000 }])
+    prices.mockResolvedValue(new Map([['M', 0.95]]))
+    await feed.refresh()
+    expect(feed.current).toMatchObject({ error: null, coins: [] })
+  })
   it('stays quiet when nobody needs it', async () => {
     const { feed, coins } = setup(false)
     await feed.refresh()

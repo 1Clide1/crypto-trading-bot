@@ -481,7 +481,7 @@ export interface FeedCoin {
   /** What linked wallets hold together. null: not checked yet. */
   bundledPct: number | null
   /** About what buying and selling costs. An estimate until a live quote is asked for. */
-  aboutCostPct: number
+  aboutCostPct: number | null
   liquidityUsd: number
   buys: number
   sells: number

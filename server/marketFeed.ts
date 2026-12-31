@@ -1,4 +1,5 @@
-import type { Candidate, MarketFeed, RankedCoin } from '../shared/types.ts'
+import { MIN_MCAP_USD, atPrice } from '../shared/coinRules.ts'
+import type { Candidate, FeedCoin, MarketFeed, RankedCoin } from '../shared/types.ts'
 
 const REFRESH_MS = 8_000
 const SHOWN = 40
@@ -8,7 +9,7 @@ interface FeedDeps {
   /** null = nothing new for now; the last prices stay, with their age. */
   prices: (mints: string[]) => Promise<Map<string, number> | null>
   rank: (coins: Candidate[]) => RankedCoin[]
-  aboutCostPct: (coin: Candidate) => number
+  aboutCostPct: (coin: Candidate) => number | null
   onRanked: (ranked: RankedCoin[]) => void
   /** False while neither the user nor an agent is looking. */
   isNeeded: () => boolean
@@ -33,6 +34,10 @@ export class LiveMarketFeed {
     if (this.#timer) clearInterval(this.#timer)
   }
 
+  /** Leaves out the coins that do not fit, without waiting for the next refresh. */
+  show(isWanted: (coin: FeedCoin) => boolean) {
+    this.current = { ...this.current, coins: this.current.coins.filter(isWanted) }
+  }
   async refresh() {
     const isFresh = Date.now() - this.#askedAt < REFRESH_MS - 500
     if (this.#busy || isFresh || !this.#deps.isNeeded()) return
@@ -41,6 +46,9 @@ export class LiveMarketFeed {
     const before = new Map(this.current.coins.map((coin) => [coin.mint, coin.priceUsd]))
     try {
       const listed = this.#deps.rank(await this.#deps.coins()).slice(0, SHOWN)
+      // Coins that may no longer be shown leave at once, with or without new prices.
+      const isListed = new Set(listed.map(({ coin }) => coin.mint))
+      this.show(({ mint }) => isListed.has(mint))
       const isFirst = !this.current.coins.length
       const mints = listed.map(({ coin }) => coin.mint)
       const prices = await this.#deps.prices(mints).catch((error: unknown) => {
@@ -49,10 +57,12 @@ export class LiveMarketFeed {
         throw error
       })
       if (!prices && !isFirst) return
-      const ranked = listed.map((entry) => ({
-        ...entry,
-        coin: { ...entry.coin, priceUsd: prices?.get(entry.coin.mint) ?? entry.coin.priceUsd },
-      }))
+      const ranked = listed
+        .map((entry) => ({
+          ...entry,
+          coin: atPrice(entry.coin, prices?.get(entry.coin.mint) ?? entry.coin.priceUsd),
+        }))
+        .filter(({ coin }) => !(coin.mcapUsd < MIN_MCAP_USD))
       this.#deps.onRanked(ranked)
       this.current = {
         at: Date.now(),

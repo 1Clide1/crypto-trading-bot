@@ -6,6 +6,13 @@ export const MIN_MCAP_USD = 1_000_000
 export const JOIN_MCAP_USD = 1.05 * MIN_MCAP_USD
 
 type Coin = Pick<Candidate, 'launchpadId' | 'mcapUsd'>
+/** The same coin at a newer price. Its market cap moves along, so the minimum still counts. */
+export const atPrice = (coin: Candidate, priceUsd: number): Candidate => ({
+  ...coin,
+  priceUsd,
+  mcapUsd: coin.mcapUsd * (priceUsd / coin.priceUsd),
+})
+
 type Rules = Pick<Settings, 'launchpads'>
 
 /** Off for a launchpad nobody switched on, and for a coin whose origin is not known. */
