@@ -375,8 +375,8 @@ export const BROKEN: Broken[] = [
   broken(
     'No coin under $1M is used',
     'shared/coinRules.ts',
-    `if (!(coin.mcapUsd >= MIN_MCAP_USD)) return 'worth less than $1,000,000'`,
-    ``,
+    `  coin.mcapUsd >= MIN_MCAP_USD ? whyNotShown(coin, rules)`,
+    `  coin.mcapUsd ? whyNotShown(coin, rules)`,
     'tests/launchpadRules',
   ),
   broken(
@@ -389,8 +389,8 @@ export const BROKEN: Broken[] = [
   broken(
     'Test coins never use the pool',
     'shared/coinRules.ts',
-    `(accessOf(coin, rules) === 'full' ? null : 'its launchpad is only being tested')`,
-    `null`,
+    `(accessOf(coin, rules) !== 'full'`,
+    `((false as boolean)`,
     'tests/launchpadRules',
   ),
   broken(
@@ -418,8 +418,8 @@ export const BROKEN: Broken[] = [
   broken(
     'A coin joins the feed a little above the minimum',
     'server/engine/priority.ts',
-    `!shown.has(coin.mint) && coin.mcapUsd < JOIN_MCAP_USD`,
-    `false`,
+    `isJoining ? JOIN_MCAP_USD : MIN_MCAP_USD`,
+    `isJoining ? MIN_MCAP_USD : MIN_MCAP_USD`,
     'tests/launchpadRules',
   ),
   broken(

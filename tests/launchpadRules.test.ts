@@ -368,7 +368,7 @@ describe('coins that are worth $1M about an hour after they are made', () => {
   it('are not judged, followed or bought while that is not checked, but are shown', async () => {
     const coin = candidate({ earlyRise: 'unchecked' })
     const settings = settingsWith('full')
-    expect(whyNotBuyable(coin, settings)).toMatch(/not checked/)
+    expect(whyNotBuyable(coin, settings)).toBe('how fast it rose at first is not checked yet')
     expect(factCheck(coin, settings, NOON)).toMatchObject({ check: 'early-rise' })
     expect(rankCoins([coin], settings, nothing, NOON)).toHaveLength(1)
     const world = new DeskWorld()
