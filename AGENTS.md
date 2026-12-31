@@ -29,9 +29,19 @@
 - The code reviewer thread tests rules with made-up cases (`tests/properties`) and watches the running app. It judges the code only when asked, once every commit of a batch is made and ready to push. It does not judge work in progress.
 - One request names one commit. The answer is APPROVED or NOT APPROVED with what must change. After fixes, only the changes and what they touch are checked again. If a batch is still not approved after two rounds, the user is told and decides.
 - Nothing is pushed to GitHub until the code reviewer has approved that exact commit. What it finds is fixed first, with a test that failed before the fix.
+- After the reviewer has approved a batch, the main thread brings README.md up to date: what the app does, how it works and how to run it, with pictures and GIFs of the real app where they help. That commit may only change documents and pictures, so it needs no second review.
 - Work happens on `learning-loop`. A finished, approved step goes to `main` with a version number and a tag.
 - Commits are small: one file, or the few files that only work together.
 - The repository is private and GitHub Actions stays switched off.
+
+## Records
+
+- Everything the app saves goes through `server/store.ts`. Nothing else may open the database; ESLint refuses it.
+- Saving checks the record (`server/db/records.ts`), writes it to a small local file and returns at once. PostgreSQL gets it moments later and checks it again. Stops never wait for the database; new buys do.
+- A record that fails a check goes to `data_issues` with the reason. It is never used, guessed or quietly repaired.
+- Migrations in `server/db/migrations` are numbered and run once. Never edit one that is on `main`: add the next.
+- Starting again never deletes trades or lessons.
+- Passwords are in `database.local.json`, which git ignores. Never print or copy it.
 
 ## Design sources
 
