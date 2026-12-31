@@ -30,6 +30,7 @@ The user's message of 30 December 2026, as sent. What they changed afterwards co
   - Both halves count. A strategy can win nine small trades and lose it all on the tenth, so a high win rate alone proves nothing.
   - Never reach it by loosening a stop, holding losing trades longer or taking tiny profits. The loop is judged on profit after costs, not on the win rate.
   - Show the win rate, how many trades it rests on and how sure it is. "Not there yet" is an honest answer, however long it lasts.
+- **Testing hours: 8 hours a day.** The app runs with the agents for up to 8 hours a day, so it fits the weekly usage of one model. Uptime is measured against those hours, not the whole day. Coin prices may be recorded outside them, because that uses no model. Day trades are closed before the hours end; swing and hold trades stay open and catch up from candles.
 - **The worst stay out.** Strategies with the worst profitability rating are not in the active rotation. They keep running in the background and can return with better results.
 - A separate code reviewer thread writes property tests and reports problems.
 
