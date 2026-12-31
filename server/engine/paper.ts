@@ -13,7 +13,7 @@ import { strategyById } from './strategies.ts'
 
 /** An older price says nothing about what a sale would bring now. */
 export const STALE_MS = 60_000
-/** After this long without any price, the coin is taken to be worth nothing. */
+/** After asking this long without any price, the coin is taken to be worth nothing. */
 export const WRITE_OFF_MS = 24 * 60 * 60_000
 
 export function buy(order: {
@@ -71,8 +71,24 @@ export function buy(order: {
   return { position, fill }
 }
 
-export function mark(position: Position, tick: PriceTick): Position {
-  if (tick.mint !== position.mint || tick.at < position.lastPriceAt) return position
+/** A pool that seems this empty at once, while the price holds, has to say so twice. */
+const DRAINED = 0.1
+
+/** The app asked and got no price. */
+export const withoutPrice = (position: Position, askedForMs: number): Position => ({
+  ...position,
+  silentMs: (position.silentMs ?? 0) + askedForMs,
+})
+
+export function mark(old: Position, tick: PriceTick): Position {
+  if (tick.mint !== old.mint || tick.at < old.lastPriceAt) return old
+  const position = { ...old }
+  delete position.silentMs
+  delete position.doubtsLiquidity
+  const seemsDrained =
+    tick.liquidityUsd !== null && tick.liquidityUsd < position.liquidityUsd * DRAINED
+  const doesPriceHold = tick.priceUsd > position.lastPrice / 2
+  const isDoubtful = seemsDrained && doesPriceHold && !old.doubtsLiquidity
   const peak = Math.max(position.peakPrice, tick.priceUsd)
   return {
     ...position,
@@ -82,7 +98,8 @@ export function mark(position: Position, tick: PriceTick): Position {
     ...(position.lowPrice === undefined
       ? {}
       : { lowPrice: Math.min(position.lowPrice, tick.priceUsd) }),
-    liquidityUsd: tick.liquidityUsd ?? position.liquidityUsd,
+    liquidityUsd: isDoubtful ? position.liquidityUsd : (tick.liquidityUsd ?? position.liquidityUsd),
+    ...(isDoubtful ? { doubtsLiquidity: true } : {}),
   }
 }
 
@@ -104,14 +121,13 @@ export function exit(position: Position, settings: Settings, now: number): ExitD
   if (!(position.tokensRemaining > 0)) return null
 
   // Selling at an old price would invent a result, so it waits for a real one.
-  const silentMs = now - position.lastPriceAt
-  if (silentMs >= WRITE_OFF_MS)
+  if ((position.silentMs ?? 0) >= WRITE_OFF_MS)
     return {
       sellFraction: 1,
       reason: 'stale-data',
       detail: 'no price for a whole day, so it counts as worth nothing',
     }
-  if (silentMs >= STALE_MS) return null
+  if (now - position.lastPriceAt >= STALE_MS) return null
 
   const plan = strategyById(position.strategy).exit
   const stopPct = Math.min(plan.stopPct, settings.hardStopPct)
@@ -200,8 +216,11 @@ export function sell(
   const { price, impactPct } = sellFillPrice(position.lastPrice, midNotional, position.liquidityUsd)
   const isWrittenOff = decision.reason === 'stale-data'
   const grossUsd = isWrittenOff ? 0 : tokensSold * price
+  // A sale can bring nothing, but never less: nobody pays to sell a worthless coin.
   const fee =
-    tokensSold > 0 && !isWrittenOff ? feeUsd(grossUsd, settings.feePct, settings.fixedFeeUsd) : 0
+    tokensSold > 0 && !isWrittenOff
+      ? Math.min(grossUsd, feeUsd(grossUsd, settings.feePct, settings.fixedFeeUsd))
+      : 0
   const netUsd = grossUsd - fee
 
   const fill: Fill = {

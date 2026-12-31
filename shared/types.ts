@@ -126,6 +126,10 @@ export interface Position {
   lowPrice?: number
   lastPrice: number
   lastPriceAt: number
+  /** How long the app has asked for a price without getting one. Time it was off does not count. */
+  silentMs?: number
+  /** The last reading said the pool was nearly empty. Believed only when the next one agrees. */
+  doubtsLiquidity?: true
   takeProfitsHit: number
   liquidityUsd: number
   /** Combined judge probability at entry, 0..1; null if judges did not run. */
