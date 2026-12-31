@@ -118,6 +118,27 @@ describe('findings of the third review', () => {
     world.desk.readHistory()
     expect(world.desk.settings.launchpads['pump-fun']).toBe('off')
   })
+  it('starting again does not reset settings that could not be read yet', async () => {
+    const chosen = { ...DEFAULT_SETTINGS, hardStopPct: 7, trialStartedAt: NOON }
+    const first = await openStore()
+    first.store.savePool(pool())
+    first.store.saveSettings(chosen)
+    await first.store.settle()
+    const { store, trouble } = await openStore(true)
+    const world = new DeskWorld()
+    world.store = store
+    world.crash()
+    try {
+      world.desk.resetPaper()
+    } catch {
+      // Refusing it while nothing was read yet is right as well.
+    }
+    trouble.isAway = false
+    await store.settle()
+    world.desk.readHistory()
+    const again = await openStore()
+    expect(again.store.settings().hardStopPct).toBe(7)
+  })
   it('the Launchpads tab shows the results of its coins', () => {
     const clock = { now: NOON }
     const tryouts = new Tryouts({

@@ -939,6 +939,7 @@ export class Desk {
     this.#deps.onChange?.()
   }
   resetPaper() {
+    if (this.#hasGuessedBalances) throw new Error(SETTINGS_UNKNOWN)
     if (this.running || this.positions.length)
       throw new Error('Stop the desk and close open positions first.')
     this.#deps.store.startAgain(this.#now())

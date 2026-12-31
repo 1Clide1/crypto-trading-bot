@@ -1623,6 +1623,13 @@ export const BROKEN: Broken[] = [
     'twentiethReview',
   ),
   broken(
+    'Starting again does not write over settings that were not read yet',
+    'server/desk.ts',
+    'resetPaper() {\n    if (this.#hasGuessedBalances) throw new Error(SETTINGS_UNKNOWN)',
+    'resetPaper() {',
+    'thirdReview',
+  ),
+  broken(
     'Starting again ends the trial',
     'server/desk.ts',
     '{ ...this.settings, trialStartedAt: null }',
