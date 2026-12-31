@@ -39,6 +39,8 @@ import type { CandleRecord, HistoryNeed } from './db/candles.ts'
 import { examResults, saveExam } from './db/exams.ts'
 import type { ExamResult } from '../shared/exams.ts'
 import { improvements } from './db/improvements.ts'
+import { labInfos, modelIdeas, saveIdeas } from './db/labIdeas.ts'
+import type { LabInfo, ModelIdea } from './agents/ideas.ts'
 import { resultVersions, saveVersion } from './db/resultVersions.ts'
 import type { VersionResults } from '../shared/resultVersions.ts'
 import { testResults, testedAt } from './db/labResults.ts'
@@ -755,6 +757,16 @@ export class Store {
   }
   async improvements(): Promise<Improvement[]> {
     return this.#database ? improvements(this.#database) : []
+  }
+  async labInfos(): Promise<LabInfo[]> {
+    return this.#database ? labInfos(this.#database) : []
+  }
+  /** The newest ideas of a model, and when it was asked. null: never. */
+  async modelIdeas(): Promise<{ at: number; ideas: ModelIdea[] } | null> {
+    return this.#database ? modelIdeas(this.#database) : null
+  }
+  async saveIdeas(own: ModelIdea[], now: number): Promise<void> {
+    if (this.#database) await saveIdeas(this.#database, own, now)
   }
   async testResults(): Promise<TestResult[]> {
     return this.#database ? testResults(this.#database) : []

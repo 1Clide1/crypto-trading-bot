@@ -131,7 +131,6 @@ export type TradeStyle = 'day' | 'swing' | 'hold'
 export interface Adopted {
   strategy: StrategyId
   exit: ExitPlan
-  /** Results from before this moment were made with another way of selling. */
   since: number
   why: string
 }
@@ -768,6 +767,8 @@ export interface Tryout {
   endPct?: number | null
   /** A model picked it out of the feed by itself. Missing: the rule of the strategy wanted it. */
   pick?: PickInfo
+  /** How it is sold, when the learning loop had changed that. Missing: as its author wrote it. */
+  exitPlan?: ExitPlan
 }
 export interface PickInfo {
   provider: ProviderId
@@ -852,7 +853,7 @@ export interface FeedPick {
 /** How one part of the feed did after an hour, with the expected cost of trading taken off. */
 /** What a model is asked to do. */
 export type ModelJob =
-  'judge' | 'check' | 'feed' | 'strategy' | 'screen' | 'pick' | 'test' | 'trial'
+  'judge' | 'check' | 'feed' | 'strategy' | 'screen' | 'pick' | 'ideas' | 'test' | 'trial'
 /** How models did on exactly the same questions. */
 export interface TrialScore {
   model: string

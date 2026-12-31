@@ -203,8 +203,11 @@ describe('an empty pool', () => {
   it('never gives a number twice, also after the user started again', async () => {
     const world = worldWorth(10)
     await world.tick()
+    world.desk.updateSettings({ ...world.desk.settings, trialStartedAt: 5 })
     world.desk.resetPaper()
     expect(world.desk.pool.number).toBe(3)
+    // Its trades are gone, so a report about it would tell something that did not happen.
+    expect(world.store.settings().trialStartedAt).toBeNull()
     expect(world.desk.snapshot()).toMatchObject({ pools: [{ number: 3 }], trades: [] })
   })
 })

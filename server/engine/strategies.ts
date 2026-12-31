@@ -102,6 +102,15 @@ export const withAdopted = (adopted: Adopted[]): StrategyInfo[] =>
 export const ownPlan = ({ exit, changed }: StrategyInfo): Pick<Position, 'exitPlan'> =>
   changed ? { exitPlan: exit } : {}
 
+const wayOf = ({ stopPct, takeProfits, trail, maxHoldMinutes }: ExitPlan) =>
+  JSON.stringify([
+    ...[stopPct, takeProfits.map(({ atPct, sellFraction }) => [atPct, sellFraction])],
+    ...[trail && [trail.armPct, trail.trailPct], maxHoldMinutes],
+  ])
+/** Whether a coin was followed with the way of selling that its strategy has now. */
+export const isSoldAsNow = (exitPlan: ExitPlan | undefined, { exit, changed }: StrategyInfo) =>
+  changed ? exitPlan !== undefined && wayOf(exitPlan) === wayOf(exit) : exitPlan === undefined
+
 /** For the size of a buy. Always the author's stop, because a closer one would allow a larger buy. */
 export function cappedStopPct(id: StrategyId, settings: Settings): number {
   return Math.min(strategyById(id).exit.stopPct, settings.hardStopPct)

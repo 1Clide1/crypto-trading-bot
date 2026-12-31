@@ -69,6 +69,11 @@ export function reportHtml({ trial, version, trades, groups, changes }: ReportFa
     ['Of the pool', percent(trial.netPct)],
     ['Finished trades', String(trial.trades)],
     ['Won', percent(trial.wonPct, 0)],
+    ['By the rules', `${money(trial.byTheRules.netUsd)} in ${trial.byTheRules.trades}`],
+    [
+      'Still open',
+      trial.open.trades ? `${trial.open.trades}, ${money(trial.open.gainUsd)}` : 'none',
+    ],
     ['Money ran out', trial.refills === 0 ? 'never' : `${trial.refills} times`],
     ['App was running', percent(trial.uptimePct, 0)],
   ]
@@ -78,6 +83,7 @@ export function reportHtml({ trial, version, trades, groups, changes }: ReportFa
 <p class="soft">${phase}. ${day(trial.startedAt)} to ${day(trial.until)}, version ${safe(version)}.</p>
 <div class="verdict"><b>${TITLES[verdict]}</b>${safe(why)}</div>
 <div class="numbers">${numbers.map(([name, value]) => `<div>${name}<b>${value}</b></div>`).join('')}</div>
+<p class="soft">The result is what the pool made with every finished trade of the desk. By the rules: only coins that met every rule. Still open: not in the result, with what they would add if sold now.</p>
 ${groups
   .map(
     ({ title, rows }) =>

@@ -1,4 +1,4 @@
-import { ownPlan } from './engine/strategies.ts'
+import { isSoldAsNow, ownPlan, planOf } from './engine/strategies.ts'
 import { pickBar } from '../shared/pickBar.ts'
 import type { PickInfo, PickSummary } from '../shared/types.ts'
 import { chanceOdds, questionOf } from '../shared/tradeQuestion.ts'
@@ -164,6 +164,7 @@ export class Tryouts {
       now,
       id,
     })
+    const way = ownPlan(engine.strategies.find(({ id: own }) => own === strategy)!)
     const tryout: Tryout = {
       id,
       strategy,
@@ -173,8 +174,9 @@ export class Tryouts {
       status: 'open',
       position: {
         ...{ ...position, roundTripPct: 2 * feePct },
-        ...ownPlan(engine.strategies.find(({ id: own }) => own === strategy)!),
+        ...way,
       },
+      ...way,
       resultPct: null,
       upFirst: 'pending',
       launchpad: coin.launchpadId,
@@ -214,7 +216,7 @@ export class Tryouts {
         tryout.upFirst =
           gain >= 10 ? 'yes' : gain <= -10 ? 'no' : age >= HOUR ? 'neither' : 'pending'
       if (tryout.endPct === null) {
-        const { stopPct, maxHoldMinutes } = this.#planOf(tryout.strategy)
+        const { stopPct, maxHoldMinutes } = this.#planOf(tryout)
         tryout.peakPct = Math.max(tryout.peakPct ?? 0, gain)
         if (gain <= -stopPct || age >= maxHoldMinutes * 60_000) tryout.endPct = gain
       }
@@ -231,8 +233,8 @@ export class Tryouts {
       else this.#deps.store.saveTryout(tryout)
     }
   }
-  #planOf(strategy: StrategyId) {
-    const { exit } = this.#deps.engine.strategies.find(({ id }) => id === strategy)!
+  #planOf(tryout: Tryout) {
+    const exit = planOf(tryout)
     return { ...exit, stopPct: Math.min(exit.stopPct, this.#deps.settings().hardStopPct) }
   }
 
@@ -242,7 +244,7 @@ export class Tryouts {
     const { feePct, fixedFeeUsd } = settings
     const costPct = 2 * (feePct + (fixedFeeUsd / usualBuyUsd(settings)) * 100)
     return this.#deps.engine.strategies.map(({ id }) => {
-      const paths = this.all.flatMap(({ strategy, peakPct = 0, endPct }) =>
+      const paths = this.inUse.flatMap(({ strategy, peakPct = 0, endPct }) =>
         strategy === id && typeof endPct === 'number' ? [{ peakPct, endPct }] : [],
       )
       return {
@@ -309,10 +311,8 @@ export class Tryouts {
 
   /** What was followed with the way of selling that is in use now. */
   get inUse(): Tryout[] {
-    const since = new Map(
-      this.#deps.engine.strategies.map(({ id, changed }) => [id, changed?.since ?? 0]),
-    )
-    return this.all.filter(({ strategy, at }) => at >= (since.get(strategy) ?? 0))
+    const now = new Map(this.#deps.engine.strategies.map((info) => [info.id, info]))
+    return this.all.filter(({ strategy, exitPlan }) => isSoldAsNow(exitPlan, now.get(strategy)!))
   }
   get record(): StrategyRecord[] {
     return this.#deps.engine.strategies.map(({ id }) => this.#recordOf(id))

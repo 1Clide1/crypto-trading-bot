@@ -1,6 +1,6 @@
 import { leastWinRate } from './profit.ts'
-import { isByTheRules } from './types.ts'
-import type { PoolSummary, Trade } from './types.ts'
+import { isByTheRules, isDeskTrade } from './types.ts'
+import type { PoolSummary, Position, Trade } from './types.ts'
 
 const DAY_MS = 24 * 60 * 60_000
 /** A week on paper, then a week in which the user may let real money copy the trades. */
@@ -29,6 +29,7 @@ export function reportDue(startedAt: number | null, now: number): number | null 
 export interface TrialFacts {
   startedAt: number
   until: number
+  /** Every trade the pool paid for and finished, also on coins that only nearly met the rules. */
   trades: number
   wonPct: number | null
   /** After costs, and never with a refill counted as profit. */
@@ -37,25 +38,46 @@ export interface TrialFacts {
   refills: number
   /** null: unknown. Then it is never called good enough. */
   uptimePct: number | null
+  /** The part of it on coins that met every rule. */
+  byTheRules: { trades: number; netUsd: number }
+  /** Not finished yet, so not in the result. gainUsd: what they would add if sold now. */
+  open: { trades: number; gainUsd: number }
 }
+type OpenTrade = Pick<Position, 'openedAt' | 'pickedBy' | 'costUsd' | 'realizedUsd'> & {
+  worthUsd: number
+}
+const sumOf = (trades: Pick<Trade, 'pnlUsd'>[]) =>
+  trades.reduce((total, { pnlUsd }) => total + pnlUsd, 0)
 
-/** What the pool made since the trial began. Trades by hand and near fits are left out. */
+/** What the pool made since the trial began. Only trades by hand are left out. */
 export function trialFacts(
   { startedAt, until }: Pick<TrialFacts, 'startedAt' | 'until'>,
   all: Trade[],
   pools: Pick<PoolSummary, 'startedAt' | 'startUsd'>[],
-  uptimePct: number | null,
+  { uptimePct, open }: { uptimePct: number | null; open: OpenTrade[] },
 ): TrialFacts {
   const own = all.filter(
-    (trade) => isByTheRules(trade) && trade.openedAt >= startedAt && trade.closedAt <= until,
+    (trade) => isDeskTrade(trade) && trade.openedAt >= startedAt && trade.closedAt <= until,
   )
-  const netUsd = own.reduce((total, { pnlUsd }) => total + pnlUsd, 0)
+  const netUsd = sumOf(own)
+  const byTheRules = own.filter(isByTheRules)
+  const waiting = open.filter((trade) => isDeskTrade(trade) && trade.openedAt >= startedAt)
   const inUse = pools.findLast((pool) => pool.startedAt <= startedAt) ?? pools[0]
   return {
     ...{ startedAt, until, trades: own.length, netUsd, uptimePct },
     wonPct: own.length ? (own.filter(({ pnlUsd }) => pnlUsd > 0).length / own.length) * 100 : null,
     netPct: inUse ? (netUsd / inUse.startUsd) * 100 : 0,
-    refills: pools.filter((pool) => pool.startedAt > startedAt && pool.startedAt <= until).length,
+    // The first pool there is refilled nothing: the user began with it.
+    refills: pools.slice(1).filter((pool) => pool.startedAt > startedAt && pool.startedAt <= until)
+      .length,
+    byTheRules: { trades: byTheRules.length, netUsd: sumOf(byTheRules) },
+    open: {
+      trades: waiting.length,
+      gainUsd: waiting.reduce(
+        (total, { worthUsd, realizedUsd, costUsd }) => total + worthUsd + realizedUsd - costUsd,
+        0,
+      ),
+    },
   }
 }
 

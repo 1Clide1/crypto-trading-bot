@@ -14,7 +14,7 @@ import { randomFrom } from './engine/lab.ts'
 import { JOBS } from '../shared/exams.ts'
 import type { ExamResult } from '../shared/exams.ts'
 import { saveExam } from './db/exams.ts'
-import { describeExam, sitExam } from './exam.ts'
+import { describeExam, saysNothing, sitExam } from './exam.ts'
 import { LocalEngine, canShare, fitsCard, readCard } from './local/engine.ts'
 import { findLocalModels } from './local/library.ts'
 import { OWN_FOLDER } from './local/locals.ts'
@@ -269,7 +269,8 @@ if (import.meta.main) {
   ) => {
     for (const job of JOBS) {
       const result = await sitExam(ask, model, job, { questions: Number(each), together })
-      await keepExam(provider, result)
+      if (saysNothing(result)) console.info('Too few answers came, so this one is not kept.')
+      else await keepExam(provider, result)
       await saveCalls(calls.splice(0))
       console.info(describeExam(result))
     }

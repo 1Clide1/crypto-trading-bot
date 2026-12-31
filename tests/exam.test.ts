@@ -12,7 +12,7 @@ import { JOBS, hasPassed, markOf, mayDo } from '../shared/exams.ts'
 import type { ExamJob, ExamResult } from '../shared/exams.ts'
 import { autoChoice, bestLocal } from '../shared/localModels.ts'
 import type { LocalModel } from '../shared/localModels.ts'
-import { canShare, launchArgs } from '../server/local/engine.ts'
+import { UnusableAnswer, canShare, launchArgs } from '../server/local/engine.ts'
 import type { LocalFile } from '../server/local/library.ts'
 import { MemoryDatabase } from './memoryDatabase.ts'
 import { explainForm, withShortTexts } from '../server/local/question.ts'
@@ -213,9 +213,39 @@ describe('the exam the app gives by itself', () => {
     const { saved, round } = setup({ ask: () => Promise.reject(new BusyComputer('No room.')) })
     await round()
     expect(saved).toEqual([])
-    const late = setup({ ask: () => Promise.reject(new Error('late')) })
-    await late.round()
-    expect(late.saved).toMatchObject([{ unusable: 20, right: 0 }])
+  })
+  it('gives a job that was failed another chance after a day', async () => {
+    const { saved, clock, round } = setup()
+    while (saved.length < JOBS.length) await round()
+    clock.now += 23 * 60 * 60_000
+    await round()
+    expect(saved).toHaveLength(JOBS.length)
+    clock.now += 2 * 60 * 60_000
+    await round()
+    expect(saved).toHaveLength(JOBS.length + 1)
+  })
+  it('keeps an exam with unreadable answers, but not one without answers', async () => {
+    const bad = () => Promise.reject(new UnusableAnswer('It did not finish.'))
+    const unreadable = setup({ ask: bad })
+    await unreadable.round()
+    expect(unreadable.saved).toMatchObject([{ unusable: 20, right: 0 }])
+    const failingFirst = (count: number) => {
+      const asked = { count: 0 }
+      return () =>
+        asked.count++ < count ? Promise.reject(new Error('HTTP 503')) : Promise.resolve(reply({}))
+    }
+    const few = setup({ ask: failingFirst(2) })
+    await few.round()
+    expect(few.saved).toHaveLength(1)
+    const many = setup({ ask: failingFirst(3) })
+    await many.round()
+    expect(many.saved).toEqual([])
+    // Not tried again at once, and it is tried again once the trouble may be over.
+    await many.round()
+    expect(many.saved).toEqual([])
+    many.clock.now += 31 * 60_000
+    await many.round()
+    expect(many.saved).toHaveLength(1)
   })
 })
 

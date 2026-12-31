@@ -20,7 +20,7 @@ export interface ExamResult {
 /** With fewer answers, a mark says more about luck. */
 export const ENOUGH_ANSWERS = 20
 const LEAST_RIGHT = 0.7
-const MOST_UNUSABLE = 0.1
+export const MOST_UNUSABLE = 0.1
 export const hasPassed = ({ asked, right, unusable }: ExamResult): boolean =>
   right >= asked * LEAST_RIGHT && unusable <= asked * MOST_UNUSABLE
 

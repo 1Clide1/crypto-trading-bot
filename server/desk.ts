@@ -944,6 +944,9 @@ export class Desk {
     this.#deps.store.startAgain(this.#now())
     this.#bought = new Set()
     this.pool = this.#openPool('start')
+    // The trades the trial was about are gone from here, so a report about it would be wrong.
+    this.settings = { ...this.settings, trialStartedAt: null }
+    this.#deps.store.saveSettings(this.settings)
     this.say('desk', 'info', 'Started again with a new pool. Earlier trades and lessons are kept.')
   }
 

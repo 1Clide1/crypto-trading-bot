@@ -140,4 +140,27 @@ describe('in the database', () => {
     expect(again.positions()[0]!.exitPlan).toEqual(CLOSER)
     await again.close()
   })
+  it('stays with a coin that is followed, so it counts for that way of selling only', async () => {
+    const connect = () =>
+      new Store(':memory:', {
+        ...{ database: postgres.connect().database, strategies: STRATEGIES },
+      })
+    const store = connect()
+    await store.open()
+    const followed = (id: string) => ({
+      ...{ id, strategy: 'scalp' as const, mint: 'CoinB', at: NOON, priceUsd: 1, resultPct: 2 },
+      ...{ status: 'done' as const, position: null, upFirst: 'yes' as const },
+    })
+    store.saveTryout({ ...followed('changed'), exitPlan: CLOSER })
+    store.saveTryout(followed('as-written'))
+    await store.settle()
+    await store.close()
+    const again = connect()
+    await again.open()
+    const plans = new Map(again.tryouts().map(({ id, exitPlan }) => [id, exitPlan]))
+    expect(plans.get('changed')).toEqual(CLOSER)
+    expect(plans.has('as-written')).toBe(true)
+    expect(plans.get('as-written')).toBeUndefined()
+    await again.close()
+  })
 })

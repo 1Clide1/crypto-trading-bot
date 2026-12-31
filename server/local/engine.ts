@@ -509,11 +509,14 @@ export class LocalEngine {
   }
 }
 
+/** The model did answer, but with nothing that can be read. An engine in trouble is no such thing. */
+export class UnusableAnswer extends Error {}
+
 export function readReply(answer: unknown, model: string): Reply {
   const record = asRecord(answer)
   const [choice] = Array.isArray(record?.['choices']) ? record['choices'] : []
   const text = str(asRecord(asRecord(choice)?.['message'])?.['content'])
-  if (text === null) throw new Error('the local model gave no answer')
+  if (text === null) throw new UnusableAnswer('the local model gave no answer')
   const usage = asRecord(record?.['usage'])
   const [tokensIn, tokensOut] = [num(usage?.['prompt_tokens']), num(usage?.['completion_tokens'])]
   const value = parse(text)
@@ -529,6 +532,6 @@ function parse(text: string): unknown {
   try {
     return JSON.parse(text) as unknown
   } catch {
-    throw new Error('the local model did not finish its answer')
+    throw new UnusableAnswer('the local model did not finish its answer')
   }
 }

@@ -1,12 +1,15 @@
-import { ENOUGH_ANSWERS, JOBS } from '../shared/exams.ts'
+import { ENOUGH_ANSWERS, JOBS, hasPassed } from '../shared/exams.ts'
 import type { ExamJob, ExamResult } from '../shared/exams.ts'
 import type { Ask, Reply } from './agents/judges.ts'
-import { sitExam } from './exam.ts'
-import { BusyComputer } from './local/cost.ts'
+import { saysNothing, sitExam } from './exam.ts'
 
 const PAUSE_MS = 60_000
+/** After an exam without answers, because what disturbed it may take a while. */
+const TROUBLE_MS = 30 * PAUSE_MS
 /** Prompts and the app change, so what a model could do a month ago is asked again. */
 const VALID_MS = 30 * 24 * 60 * 60_000
+/** A job that a model failed is closed to it, so it gets another chance soon. */
+const FAILED_VALID_MS = 24 * 60 * 60_000
 
 interface ExamDeps {
   /** The model that works, and how many jobs it gets at once. null: none is on. */
@@ -36,12 +39,15 @@ export class LocalExam {
 
   /** The first job of which nobody knows whether the model can do it. */
   #open(id: string, results: ExamResult[]): ExamJob | undefined {
-    const since = this.#now() - VALID_MS
+    const now = this.#now()
     return JOBS.find(
       (job) =>
         !results.some(
           (own) =>
-            own.model === id && own.job === job && own.asked >= ENOUGH_ANSWERS && own.at >= since,
+            own.model === id &&
+            own.job === job &&
+            own.asked >= ENOUGH_ANSWERS &&
+            now - own.at <= (hasPassed(own) ? VALID_MS : FAILED_VALID_MS),
         ),
     )
   }
@@ -52,23 +58,17 @@ export class LocalExam {
     const job = this.#open(model.id, known)
     if (!job) return
     this.sitting = job
-    const state = { wasBusy: false }
+    const state = { wasDisturbed: false }
     try {
-      const result = await sitExam(
-        (request) =>
-          ask(request).catch((error: unknown) => {
-            if (error instanceof BusyComputer) state.wasBusy = true
-            throw error
-          }),
-        model.id,
-        job,
-        { questions: ENOUGH_ANSWERS, together: model.seats },
-      )
-      // That the computer had no room says nothing about the model.
-      if (!state.wasBusy && chosen()?.id === model.id) await save(result)
+      const result = await sitExam(ask, model.id, job, {
+        questions: ENOUGH_ANSWERS,
+        together: model.seats,
+      })
+      state.wasDisturbed = saysNothing(result)
+      if (!state.wasDisturbed && chosen()?.id === model.id) await save(result)
     } finally {
       this.sitting = null
-      this.#restsUntil = this.#now() + (state.wasBusy ? 10 : 1) * PAUSE_MS
+      this.#restsUntil = this.#now() + (state.wasDisturbed ? TROUBLE_MS : PAUSE_MS)
     }
   }
 }

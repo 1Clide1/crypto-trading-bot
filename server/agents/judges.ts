@@ -58,6 +58,7 @@ const TOPICS = {
   feed: 'the feed',
   strategy: 'the next strategy',
   screen: 'the next move',
+  ideas: 'how to sell better',
 } as const satisfies Partial<Record<ModelJob, string>>
 interface Subject {
   symbol: string
@@ -360,7 +361,9 @@ const BRIEFED_EVERY = 2
 const MOST_USED_FOR_TRIALS = 75
 
 /** Judging needs the stronger model; searching and sorting does not. */
-const DEMANDING: ReadonlySet<ModelJob> = new Set(['judge', 'check', 'strategy', 'trial'])
+const DEMANDING: ReadonlySet<ModelJob> = new Set([
+  ...(['judge', 'check', 'strategy', 'ideas', 'trial'] as const),
+])
 const modelFor = (provider: ProviderId, job: ModelJob, settings: Settings): string =>
   provider === 'local'
     ? (settings.localModel ?? 'none')
@@ -491,7 +494,7 @@ export class Judges {
   ): Promise<ModelIdea[] | null> {
     const provider = leadOf(this.#ableTo('ideas', settings))
     if (!provider) return null
-    const value = await this.#consult(provider, 'strategy', settings, {
+    const value = await this.#consult(provider, 'ideas', settings, {
       ...{ system: IDEAS_PROMPT, schema: IDEAS_SCHEMA },
       prompt: ideasRequest(strategies, tests),
     })

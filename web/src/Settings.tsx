@@ -423,7 +423,7 @@ function Trading({ desk }: { desk: DeskSnapshot }) {
         <h3 className="text-lg font-semibold">Start again</h3>
         <p className="max-w-prose text-soft">
           Ends this pool and starts a new one. Earlier trades and everything the app learned are
-          kept.
+          kept.{desk.settings.trialStartedAt !== null && ' The trial that is running ends as well.'}
         </p>
         <div className="mt-2 flex flex-wrap gap-2">
           <Button

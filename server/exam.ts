@@ -1,3 +1,4 @@
+import { MOST_UNUSABLE } from '../shared/exams.ts'
 import type { ExamJob, ExamResult } from '../shared/exams.ts'
 import { USUAL_QUESTION } from '../shared/tradeQuestion.ts'
 import { DEFAULT_SETTINGS } from '../shared/types.ts'
@@ -15,6 +16,7 @@ import {
   systemPrompt,
 } from './agents/judges.ts'
 import type { Ask, Reply } from './agents/judges.ts'
+import { UnusableAnswer } from './local/engine.ts'
 import { pilotPrompt, pilotRequest, pilotSchema, readCommand } from './agents/pilot.ts'
 import type { PilotView } from './agents/pilot.ts'
 import { TUNING_PROMPT, TUNING_SCHEMA, readTuning, tuningRequest } from './agents/tuning.ts'
@@ -216,19 +218,30 @@ const placeAt = (values: number[], share: number) =>
     Math.min(values.length - 1, Math.floor(values.length * share))
   ] ?? null
 
+export interface SatExam extends ExamResult {
+  /** How often no answer came at all: an error or a timeout, not a wrong or unreadable answer. */
+  silent: number
+}
+/** With more than a few questions without an answer, an exam says nothing about the model. */
+export const saysNothing = ({ silent, asked }: SatExam): boolean => silent > asked * MOST_UNUSABLE
+
 /** Asks every question of one job, some at the same time, and counts what was right. */
 export async function sitExam(
   ask: (request: Ask) => Promise<Reply>,
   model: string,
   job: ExamJob,
   { questions, together }: { questions: number; together: number },
-): Promise<ExamResult> {
+): Promise<SatExam> {
   const waiting = Array.from({ length: questions }, (_, index) => index + 1)
   const done = { right: 0, unusable: 0, example: null as string | null }
   const times: number[] = []
+  const silent = { count: 0 }
   const timed: AskModel = async (request) => {
     const at = performance.now()
-    const reply = await ask({ ...request, model, timeoutMs: 45_000 })
+    const reply = await ask({ ...request, model, timeoutMs: 45_000 }).catch((error: unknown) => {
+      if (!(error instanceof UnusableAnswer)) silent.count++
+      throw error
+    })
     times.push(performance.now() - at - (reply.loadMs ?? 0))
     return reply
   }
@@ -248,7 +261,7 @@ export async function sitExam(
   await Promise.all(Array.from({ length: together }, work))
   return {
     ...{ model, job, together, asked: questions, ...done, at: Date.now() },
-    ...{ usualMs: placeAt(times, 0.5), slowMs: placeAt(times, 0.9) },
+    ...{ usualMs: placeAt(times, 0.5), slowMs: placeAt(times, 0.9), silent: silent.count },
   }
 }
 

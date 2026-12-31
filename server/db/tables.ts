@@ -373,6 +373,7 @@ export interface Tables {
     position: Json
     unknown_fields: Generated<string[]>
     pick: Json
+    exit_plan: Json
   }
   feed_picks: {
     id: string

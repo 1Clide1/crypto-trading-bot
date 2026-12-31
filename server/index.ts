@@ -18,7 +18,7 @@ import { listReports, makeReport, reportFile } from './report.ts'
 import { resultsNow } from '../shared/resultVersions.ts'
 import { describeMove, nextJudge } from '../shared/modelAdvice.ts'
 import type { ModelPair } from '../shared/modelAdvice.ts'
-import { DEFAULT_SETTINGS, isByTheRules } from '../shared/types.ts'
+import { DEFAULT_SETTINGS, isByTheRules, isDeskTrade } from '../shared/types.ts'
 import type {
   Candidate,
   DeskSnapshot,
@@ -31,7 +31,6 @@ import { notProven } from './engine/analytics.ts'
 import { engine } from './engine/index.ts'
 import { withAdopted } from './engine/strategies.ts'
 import { LocalExam } from './localExam.ts'
-import { labInfos, modelIdeas, saveIdeas } from './db/labIdeas.ts'
 import { adoptedNow } from './lab.ts'
 import { Store } from './store.ts'
 import { databaseConfig, openDatabase } from './db/connect.ts'
@@ -491,15 +490,16 @@ async function writeReport(): Promise<void> {
   try {
     const until = Date.now()
     const trades = store.trades()
-    const trial = trialFacts(
-      { startedAt, until },
-      trades,
-      desk.snapshot().pools,
-      await store.uptimePct(startedAt, until),
-    )
+    const trial = trialFacts({ startedAt, until }, trades, desk.snapshot().pools, {
+      uptimePct: await store.uptimePct(startedAt, until),
+      open: desk.positions.map((position) => ({
+        ...position,
+        worthUsd: engine.liquidationValue(position, desk.settings),
+      })),
+    })
     await makeReport({
       ...{ trial, version, groups: resultsNow(tryouts.record, tryouts.origins, nameOfStrategy) },
-      trades: trades.filter((trade) => isByTheRules(trade) && trade.openedAt >= startedAt),
+      trades: trades.filter((trade) => isDeskTrade(trade) && trade.openedAt >= startedAt),
       changes: await store.improvements(),
     })
   } finally {
@@ -513,8 +513,13 @@ async function writeDueReport() {
   if (due === null || report.isBusy || now - report.triedAt < 60 * 60_000) return
   report.triedAt = now
   const since = desk.settings.trialStartedAt! + due * 24 * 60 * 60_000
-  if ((await listReports()).some(({ name, at }) => name.endsWith('.pdf') && at >= since)) return
-  await writeReport()
+  if ((await listReports()).some(({ at }) => at >= since)) return
+  try {
+    await writeReport()
+  } catch (failure) {
+    const why = failure instanceof Error ? failure.message : 'Unknown reason.'
+    return desk.say('desk', 'warn', `The report of day ${due} has no PDF. ${why}`)
+  }
   desk.say('desk', 'info', `The report of day ${due} is ready. See Settings, Analytics.`)
 }
 const systemCheck: SystemCheck = new SystemCheck({
@@ -571,14 +576,14 @@ async function askForIdeas() {
   const now = Date.now()
   if (now - asked.lookedAt < 60 * 60_000 || !database || !store.health.isUp || !desk.running) return
   asked.lookedAt = now
-  const before = await modelIdeas(database)
+  const before = await store.modelIdeas()
   if (before && now - before.at < 24 * 60 * 60_000) return
   const tests = await store.testResults()
   const known = new Set(tests.filter(({ trades }) => trades > 0).map(({ strategy }) => strategy))
-  const infos = (await labInfos(database)).filter(({ name }) => known.has(name))
+  const infos = (await store.labInfos()).filter(({ name }) => known.has(name))
   if (!infos.length) return
   const ideas = await judges.suggestExits(infos, tests, desk.settings)
-  if (ideas) await saveIdeas(database, ideas, now)
+  if (ideas) await store.saveIdeas(ideas, now)
 }
 /**
  * Every strategy is tested again once a day. In a process of its own, because it calculates for a

@@ -182,6 +182,7 @@ function lookRow(result: LookResult) {
 const JOBS: Record<ModelJob, string> = {
   judge: 'Judges coins',
   check: 'Second opinion',
+  ideas: 'Suggests better selling',
   feed: 'Runs the feed',
   strategy: 'Chooses a strategy',
   screen: 'Works the screen',

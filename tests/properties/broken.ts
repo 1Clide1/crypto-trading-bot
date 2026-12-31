@@ -1608,6 +1608,41 @@ export const BROKEN: Broken[] = [
     'trades >= ENOUGH_TRADES && netUsd <= -50',
     'tests/trial',
   ),
+  broken(
+    'The report counts what the pool lost on coins that nearly met the rules',
+    'shared/trial.ts',
+    'isDeskTrade(trade) && trade.openedAt >= startedAt &&',
+    'isByTheRules(trade) && trade.openedAt >= startedAt &&',
+    'twentiethReview',
+  ),
+  broken(
+    'Starting again is no refill',
+    'shared/trial.ts',
+    '.slice(1)',
+    '.slice(0)',
+    'twentiethReview',
+  ),
+  broken(
+    'Starting again ends the trial',
+    'server/desk.ts',
+    '{ ...this.settings, trialStartedAt: null }',
+    '{ ...this.settings }',
+    'tests/pool',
+  ),
+  broken(
+    'An exam without answers is not kept',
+    'server/localExam.ts',
+    'if (!state.wasDisturbed && ',
+    'if (',
+    'twentiethReview',
+  ),
+  broken(
+    'Results of a change that was undone no longer count',
+    'server/engine/strategies.ts',
+    ': exitPlan === undefined',
+    ': true',
+    'twentiethReview',
+  ),
 ]
 
 /** Breaks the rule numbered BREAK while the file is loaded. Nothing on disk changes. */

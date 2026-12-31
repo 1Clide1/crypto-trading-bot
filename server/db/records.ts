@@ -378,6 +378,7 @@ export const SCHEMAS: { [Name in Kind]: z.ZodType<Records[Name]> } = {
         among: z.number().int().positive(),
       })
       .optional(),
+    exitPlan: exitPlan.optional(),
   }),
   live: z.looseObject({
     address: text.nullable(),
@@ -990,6 +991,7 @@ export const WRITERS: { [Name in Kind]: (trx: Write, record: Records[Name]) => P
         at: on(record.at),
         price_usd: record.priceUsd,
         pick: record.pick ? json(record.pick) : null,
+        exit_plan: record.exitPlan ? json(record.exitPlan) : null,
         ...row,
       })
       .onConflict((conflict) => conflict.column('id').doUpdateSet(row))

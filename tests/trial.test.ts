@@ -16,7 +16,8 @@ const DAY = 24 * 60 * 60_000
 const START = Date.UTC(2027, 0, 10)
 const facts = (over: Partial<TrialFacts> = {}): TrialFacts => ({
   ...{ startedAt: START, until: START + 14 * DAY, trades: 60, wonPct: 58, netUsd: 8, netPct: 8 },
-  ...{ refills: 0, uptimePct: 97, ...over },
+  ...{ refills: 0, uptimePct: 97, byTheRules: { trades: 60, netUsd: 8 } },
+  ...{ open: { trades: 0, gainUsd: 0 }, ...over },
 })
 
 describe('the trial', () => {
@@ -30,23 +31,36 @@ describe('the trial', () => {
     ).toEqual([null, null, 7, 7, 14, 21, 28])
     expect(reportDue(null, START)).toBeNull()
   })
-  it('counts only trades by the rules that were opened and closed in it', () => {
+  it('counts what the pool paid for, opened and closed in it, and tells apart what met the rules', () => {
     const trade = (over: Partial<Trade>) =>
       ({ pnlUsd: 1, openedAt: START + 1, closedAt: START + 2, ...over }) as Trade
     const trades = [
-      ...[trade({}), trade({ pnlUsd: -3 }), trade({ openedAt: START - 1, pnlUsd: 50 })],
+      ...[
+        trade({}),
+        trade({ fitPct: 90, pnlUsd: -4 }),
+        trade({ pnlUsd: -3 }),
+        trade({ openedAt: START - 1, pnlUsd: 50 }),
+      ],
       ...[
         trade({ pickedBy: 'user', pnlUsd: 50 }),
         trade({ closedAt: START + 90 * DAY, pnlUsd: 50 }),
       ],
     ]
+    const waiting = (over: Pick<Partial<Trade>, 'pickedBy'>) => ({
+      ...{ openedAt: START + 3, costUsd: 10, realizedUsd: 4, worthUsd: 4.5, ...over },
+    })
     const pools = [
       { startedAt: START - DAY, startUsd: 100 },
       { startedAt: START + DAY, startUsd: 100 },
     ]
     expect(
-      trialFacts({ startedAt: START, until: START + 14 * DAY }, trades, pools, 95),
-    ).toMatchObject({ trades: 2, wonPct: 50, netUsd: -2, netPct: -2, refills: 1 })
+      trialFacts({ startedAt: START, until: START + 14 * DAY }, trades, pools, {
+        ...{ uptimePct: 95, open: [waiting({}), waiting({ pickedBy: 'user' })] },
+      }),
+    ).toMatchObject({
+      ...{ trades: 3, netUsd: -6, netPct: -6, refills: 1, open: { trades: 1, gainUsd: -1.5 } },
+      byTheRules: { trades: 2, netUsd: -2 },
+    })
   })
 })
 

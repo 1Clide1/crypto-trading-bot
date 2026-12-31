@@ -221,7 +221,10 @@ export function isRegretted(after: LabTrade[], before: LabTrade[], needed: numbe
   return averageOf(after) <= averageOf(before)
 }
 
-/** Whether it surely won on prices nobody had when it was found. Only then may the desk use it. */
+/**
+ * Whether it won, 95% sure, on prices nobody had when it was found. Only then may the desk use it.
+ * This is asked again every day, so luck gets more than one chance. `isRegretted` undoes that later.
+ */
 export function isProvenBetter(after: LabTrade[], before: LabTrade[], needed: number): boolean {
   if (after.length < needed || before.length < needed) return false
   return (surelyBetterBy(after, before) ?? 0) > 0

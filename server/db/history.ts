@@ -484,6 +484,7 @@ export async function readHistory(db: Database, callsSince: number): Promise<His
         ...measured('peakPct', maybe(row.peak_pct)),
         ...measured('endPct', maybe(row.end_pct)),
         ...known('pick', row.pick as Tryout['pick'] | null),
+        ...known('exitPlan', row.exit_plan as Tryout['exitPlan'] | null),
       }
     }),
     calls: calls.map((row) => ({
