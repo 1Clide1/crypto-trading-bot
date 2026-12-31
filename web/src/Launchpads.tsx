@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { DeskSnapshot, LaunchpadAccess, LaunchpadRow } from '../../shared/types.ts'
+import { LaunchpadName } from './LaunchpadIcon.tsx'
 import { Button, Problem, pct, post, share, tone, useAction } from './lib.tsx'
 
 const ACCESS: Record<LaunchpadAccess, string> = { off: 'Off', test: 'Test', full: 'Full' }
@@ -23,7 +24,7 @@ function Row({ row }: { row: LaunchpadRow }) {
     <li className="border-t border-line py-3">
       <div className="grid items-center gap-x-6 gap-y-2 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_auto]">
         <div className="min-w-0">
-          <b className="text-[15px]">{row.name}</b>
+          <LaunchpadName id={row.id} name={row.name} />
           <p className="text-[13px] text-soft">
             {row.stillActive === null
               ? 'Not known whether it is still active'

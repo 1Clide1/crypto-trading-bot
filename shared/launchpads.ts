@@ -3,6 +3,8 @@ import type { LaunchpadAccess } from './types.ts'
 export type Launchpad = {
   id: string
   name: string
+  /** Another name it is or was known by, shown when someone points at the name. */
+  alsoKnownAs?: string
   /** Exact Jupiter token `launchpad` string, or null when that string was not confirmed. */
   jupiterLabel: string | null
   /** ISO date, or null when the first release day could not be confirmed. */
@@ -26,7 +28,8 @@ export const LAUNCHPADS: Launchpad[] = [
   },
   {
     id: 'moonshot',
-    name: 'Moonshot (now Moonit)',
+    name: 'Moonit',
+    alsoKnownAs: 'First called Moonshot',
     jupiterLabel: 'moonshot',
     firstRelease: '2024-06-24',
     dateNote: 'DEX Screener launched Moonshot on this day. Later renamed Moonit.',
@@ -37,7 +40,8 @@ export const LAUNCHPADS: Launchpad[] = [
   },
   {
     id: 'believe',
-    name: 'Believe (first called Clout)',
+    name: 'Believe',
+    alsoKnownAs: 'First called Clout',
     jupiterLabel: 'Believe',
     firstRelease: null,
     dateNote: 'January 2025 is reported, but sources disagree on the day.',
@@ -57,7 +61,8 @@ export const LAUNCHPADS: Launchpad[] = [
   },
   {
     id: 'letsbonk',
-    name: 'Bonk (letsbonk.fun)',
+    name: 'Bonk',
+    alsoKnownAs: 'Also known as letsbonk.fun',
     jupiterLabel: 'letsbonk.fun',
     firstRelease: '2025-04-25',
     dateNote: 'letsbonk.fun announced the launch on this day.',
@@ -68,7 +73,8 @@ export const LAUNCHPADS: Launchpad[] = [
   },
   {
     id: 'met-dbc',
-    name: 'Meteora bonding curve',
+    name: 'Meteora',
+    alsoKnownAs: 'Its bonding curve, also known as DBC',
     jupiterLabel: 'met-dbc',
     firstRelease: null,
     dateNote: 'Meteora says DBC launched in April 2025. The day is not confirmed.',
@@ -160,12 +166,22 @@ export const LAUNCHPADS: Launchpad[] = [
   },
 ]
 
+/** Labels that are another name of a launchpad above. */
+const SAME: Record<string, string> = { moonit: 'moonshot' }
+/** Labels that are no launchpad: Raydium's own is LaunchLab, and nothing is known about this one. */
+const NOT_ONE = new Set(['Raydium'])
+
 /** Jupiter's label as our own name for the launchpad. A label we do not know yet gets its own. */
 export function idForLabel(label: string | null): string | null {
-  if (!label) return null
+  if (!label || NOT_ONE.has(label)) return null
+  if (SAME[label]) return SAME[label]
   const known = LAUNCHPADS.find(({ jupiterLabel }) => jupiterLabel === label)
   return known?.id ?? `new:${label.slice(0, 40)}`
 }
+
+/** Saved under a label that has no place of its own in the list any more. */
+export const isGone = (id: string): boolean =>
+  id.startsWith('new:') && idForLabel(id.slice('new:'.length)) !== id
 
 /** By our own id, or by Jupiter's label, which older records hold. */
 export const nameOfLaunchpad = (saved: string): string =>

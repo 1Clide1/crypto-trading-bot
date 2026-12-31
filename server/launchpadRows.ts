@@ -1,5 +1,5 @@
 import { MIN_MCAP_USD } from '../shared/coinRules.ts'
-import { LAUNCHPADS, sortLaunchpads } from '../shared/launchpads.ts'
+import { LAUNCHPADS, isGone, sortLaunchpads } from '../shared/launchpads.ts'
 import type { Launchpad } from '../shared/launchpads.ts'
 import type { Candidate, GroupRecord, LaunchpadRow, Settings } from '../shared/types.ts'
 
@@ -25,7 +25,7 @@ export function launchpadRows(
     ...coins.flatMap(({ launchpadId }) => launchpadId ?? []),
     ...Object.keys(settings.launchpads),
   ]
-  const added = [...new Set(met)].filter((id) => !known.has(id)).map(newlySeen)
+  const added = [...new Set(met)].filter((id) => !known.has(id) && !isGone(id)).map(newlySeen)
   return sortLaunchpads([...LAUNCHPADS, ...added]).map((entry) => {
     const record = records.find(({ label }) => label === entry.name)
     return {

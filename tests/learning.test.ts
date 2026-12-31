@@ -136,7 +136,7 @@ describe('Tryouts', () => {
     const { launchpads, bundles } = tryouts.origins
     expect(launchpads).toMatchObject([
       { label: 'pump.fun', measured: 1 },
-      { label: 'Bonk (letsbonk.fun)', measured: 0, avgPct: null, following: 1 },
+      { label: 'Bonk', measured: 0, avgPct: null, following: 1 },
     ])
     expect(bundles.map(({ label, measured }) => [label, measured])).toEqual([
       ['over 25%', 1],
