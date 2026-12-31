@@ -704,6 +704,8 @@ export const WRITERS: { [Name in Kind]: (trx: Write, record: Records[Name]) => P
         early_checked_at: on(record.checkedAt),
       })
       .where('mint', '=', record.mint)
+      // Once a scam, always a scam.
+      .where('early_rise', 'is distinct from', 'jumped')
       .execute()
   },
   origin: async (trx, record) => {

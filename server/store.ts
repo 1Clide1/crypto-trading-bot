@@ -146,7 +146,7 @@ export class Store {
       this.#merge('tryout', history.tryouts)
       this.#merge('call', history.calls)
       this.#merge('origin', history.origins)
-      this.#merge('earlyRise', history.earlyRises)
+      this.#mergeEarlyRises(history.earlyRises)
       this.#setHealth(true, null)
       return true
     } catch (error) {
@@ -167,6 +167,10 @@ export class Store {
   /** False until the real balances are known. Until then nothing may be written over them. */
   get knowsBalances(): boolean {
     return !this.#database || this.#isUp || this.#memory.account.size > 0
+  }
+  /** False while earlier records may exist that could not be read yet. */
+  get hasReadHistory(): boolean {
+    return !this.#database || this.#isUp
   }
   /** Buying needs the whole record: a coin is bought only once, and every trade must be saved. */
   get canBuy(): boolean {
@@ -193,6 +197,12 @@ export class Store {
     memory.clear()
     for (const record of records) memory.set(idOf[kind](record), record)
     for (const [id, record] of recent) memory.set(id, record)
+  }
+  /** Whatever else is known, a coin that was once found to be a scam stays one. */
+  #mergeEarlyRises(records: EarlyRiseRecord[]) {
+    this.#merge('earlyRise', records)
+    for (const record of records)
+      if (record.verdict === 'jumped') this.#memory.earlyRise.set(record.mint, record)
   }
 
   #save<Name extends Kind>(kind: Name, record: Records[Name]) {
@@ -419,6 +429,7 @@ export class Store {
     return this.#memory.earlyRise
   }
   saveEarlyRise(record: EarlyRiseRecord) {
+    if (this.#memory.earlyRise.get(record.mint)?.verdict === 'jumped') return
     this.#save('earlyRise', record)
   }
   origins(): ReadonlyMap<string, CoinOrigin> {
