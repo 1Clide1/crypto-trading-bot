@@ -13,7 +13,7 @@ What was asked for, and where it stands. The plan itself is in [LEARNING_LOOP.md
 | 4    | Wallet tracker                              | Built with the user's own list. Results of following them are being measured                                                 |
 | 5    | One pool, switching, longer trades          | Pool, switching and catching up after a pause built. Longer trades run in the lab every day, without money, until one passes |
 | 6    | Prove the strategies: backtests, blind test | Backtests and the blind test built, v0.8.0. Waiting for enough candles                                                       |
-| 7    | Briefings for the agents                    | Not started                                                                                                                  |
+| 7    | Briefings for the agents                    | Built for judging coins, and tested against the same question without it. Saving each briefing with its decision is not      |
 | 8    | Agents and models                           | Not started                                                                                                                  |
 | 9    | Projections before each trade               | A projection of the balance exists. The rest is not started                                                                  |
 | 10   | The live desk                               | Pool, agents around the feed and fast charts built. Rest to do                                                               |
@@ -67,6 +67,7 @@ What was asked for, and where it stands. The plan itself is in [LEARNING_LOOP.md
 | Trading ideas from two videos                                              | Built as three candidates in the lab. They need five-minute prices, which are still being collected                   |
 | Stops and targets that were passed while the app was off                   | Built: found in the candles of that time, sold at the price of then                                                   |
 | Cloud models in a tidy list: providers left, details right                 | Built                                                                                                                 |
+| Models read what the desk measured before each question                    | Built, with a test of whether it helps. Choosing a strategy and the feed get results already                          |
 | Splash screen and guided first start with a character                      | Not started. Comes last                                                                                               |
 | Hourly, daily, monthly, yearly and all-time tests: back, blind and future  | Results per period, backtests and blind test at three lengths built, v0.8.0. The future test for longer trades is not |
 | More strategies with evidence that they work                               | Not started, step 6                                                                                                   |

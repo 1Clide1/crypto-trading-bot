@@ -236,6 +236,14 @@ const JOBS: Record<ModelJob, string> = {
   test: 'Connection test',
   trial: 'Compared with others',
 }
+/** Whether it helps a model to read the desk's own results before a question. */
+function describeBriefing({ score, isUsed }: DeskSnapshot['briefing']): string {
+  const about = 'Before each question a model reads what this desk has measured so far.'
+  if (!score || score.withError === null || score.withoutError === null)
+    return `${about} Whether that helps is being tested: no result yet.`
+  const [withIt, without] = [score.withError.toFixed(3), score.withoutError.toFixed(3)]
+  return `${about} On ${score.graded} coins its error was ${withIt} with it and ${without} without. ${isUsed ? 'It is in use.' : 'It made answers worse, so it is off.'}`
+}
 const ENOUGH_GRADES = 20
 const isJob = (job: string): job is ModelJob => Object.hasOwn(JOBS, job)
 const seconds = (ms: number | null) => (ms === null ? 'none yet' : `${(ms / 1000).toFixed(1)} s`)
@@ -823,6 +831,7 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
         ) : (
           <p className="text-soft">Appears after the first comparison.</p>
         )}
+        <p className="mt-3 max-w-prose text-[13px] text-soft">{describeBriefing(desk.briefing)}</p>
       </Section>
       <Section
         title="What each model costs, and how well it works"

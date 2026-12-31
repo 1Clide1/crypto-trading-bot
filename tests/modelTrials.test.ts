@@ -92,6 +92,40 @@ describe('grading models', () => {
   }, 60_000)
   afterAll(() => postgres.stop())
 
+  it('compares one model with itself, with and without the results of the desk', async () => {
+    const { database } = postgres.connect()
+    const store = new Store(':memory:', { database })
+    await store.open()
+    const answer = (mint: string, model: string, pUpFirst: number) =>
+      store.saveTrial({
+        ...{ mint, at: NOON, provider: 'claude', model, pUpFirst },
+        ...{ latencyMs: 1, costUsd: null, error: null, isLater: false },
+      })
+    for (const mint of ['Up', 'Down', 'OnlyPlain']) {
+      store.saveLook({ mint, symbol: mint, at: NOON, reason: 'trial', priceUsd: 1 })
+      answer(mint, 'claude-sonnet-9', 0.5)
+      if (mint !== 'OnlyPlain')
+        answer(mint, 'claude-sonnet-9 with briefing', mint === 'Up' ? 0.9 : 0.1)
+    }
+    store.saveTrial({
+      ...{ mint: 'Up', at: NOON, provider: 'claude', model: 'sonnet', pUpFirst: null },
+      ...{ latencyMs: 1, costUsd: null, error: 'late', isLater: false },
+    })
+    await store.settle()
+    await postgres.run(
+      `update coin_looks set outcome = case mint when 'Down' then 'down' else 'up' end`,
+    )
+    const score = (await store.briefingScore())!
+    expect(score.graded).toBe(2)
+    expect(score.withError).toBeCloseTo(0.01)
+    expect(score.withoutError).toBeCloseTo(0.25)
+    // It is no model of its own, and a failure still gets the name of the plain model.
+    expect((await store.trialScores()).map(({ model, asked }) => [model, asked])).toEqual([
+      ['claude-sonnet-9', 4],
+    ])
+    await store.close()
+    await postgres.run('truncate coin_looks, model_trials cascade')
+  })
   it('counts only questions that all of them answered, on coins that moved', async () => {
     const { database } = postgres.connect()
     const store = new Store(':memory:', { database })

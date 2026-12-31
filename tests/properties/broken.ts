@@ -277,6 +277,13 @@ export const BROKEN: Broken[] = [
     'thirteenthReview',
   ),
   broken(
+    'A briefing never tells a result that rests on too few coins',
+    'server/agents/briefing.ts',
+    `count < RULES.enoughCoins || avgPct === null`,
+    `avgPct === null`,
+    'tests/briefing',
+  ),
+  broken(
     'No buy with more slippage than allowed',
     'server/desk.ts',
     `return slippagePct > maxSlippagePct`,

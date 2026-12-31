@@ -1,5 +1,8 @@
 import { modelName } from './localModels.ts'
 
+/** Added to a model's name when it also got the desk's own results. */
+export const BRIEFED = ' with briefing'
+
 const FAMILIES = ['claude', 'grok', 'qwen', 'gemma', 'jan', 'ornith', 'inkling'] as const
 export type ModelFamily = (typeof FAMILIES)[number] | 'other'
 /** Who a model belongs to, by how its name begins. */

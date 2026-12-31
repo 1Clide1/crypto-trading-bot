@@ -55,7 +55,7 @@ const listedBand = (count: number | null): (typeof LISTED)[number] =>
           : 'none'
 const NEW_DAYS = 7
 const NEWS = ['new listing this week', 'no new listing', 'unknown'] as const
-const bandOf = (share: number | null): (typeof BANDS)[number] =>
+export const bandOf = (share: number | null): (typeof BANDS)[number] =>
   share === null ? 'unknown' : share < 10 ? 'under 10%' : share <= 25 ? '10% to 25%' : 'over 25%'
 
 function summaryOf(label: string, own: Tryout[]): GroupRecord {

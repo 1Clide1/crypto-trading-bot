@@ -8,7 +8,9 @@ import { extname, join, normalize, sep } from 'node:path'
 import { json as readJson } from 'node:stream/consumers'
 import { z } from 'zod'
 import { MIN_MCAP_USD, whyNotBuyable, whyNotShown } from '../shared/coinRules.ts'
-import { describeLooks } from '../shared/looks.ts'
+import { nameOfLaunchpad } from '../shared/launchpads.ts'
+import { LOOK_REASONS, describeLooks } from '../shared/looks.ts'
+import type { LookReason } from '../shared/looks.ts'
 import { DEFAULT_SETTINGS } from '../shared/types.ts'
 import type { Candidate, Settings } from '../shared/types.ts'
 import { notProven } from './engine/analytics.ts'
@@ -20,6 +22,7 @@ import { APP_DATABASE } from './db/setup.ts'
 import { whatWeThinkOf } from './engine/funnel.ts'
 import { priceGuard } from './engine/priceGuard.ts'
 import { UsageTracker } from './agents/usage.ts'
+import { briefingOf, isBriefingWorse } from './agents/briefing.ts'
 import { Judges } from './agents/judges.ts'
 import { closeClaude } from './agents/claude.ts'
 import { closeGrok } from './agents/grok.ts'
@@ -44,7 +47,7 @@ import { MarketWatch } from './marketWatch.ts'
 import { Origins } from './origins.ts'
 import { PickRecord } from './pickRecord.ts'
 import { PriceLog } from './priceLog.ts'
-import { Tryouts } from './tryouts.ts'
+import { Tryouts, bandOf } from './tryouts.ts'
 import { Terminal } from './terminal.ts'
 import { WalletWatch } from './walletWatch.ts'
 import { WalletChannels } from './walletChannels.ts'
@@ -243,6 +246,36 @@ const desk: Desk = new Desk({
   tryouts,
   costPct: roundTripCostPct,
   compare: (...question) => judges.compare(...question),
+  isBriefingUsed: () => !isBriefingWorse(trials.briefing),
+  briefing:
+    (coin, { pct, trades, limitPct }) =>
+    (_provider, model) => {
+      const { launchpads, bundles } = tryouts.origins
+      const pad = coin.launchpadId === null ? 'unknown' : nameOfLaunchpad(coin.launchpadId)
+      const band = bandOf(coin.bundledPct)
+      const reason = whatWeThinkOf(coin, desk.settings, Date.now())
+      const lookFor = (wanted: LookReason) => looks.results.find((look) => look.reason === wanted)
+      return briefingOf({
+        pool: { ...{ strategy: desk.pool.strategy, failedPct: pct, trades, limitPct } },
+        strategies: tryouts.record,
+        groups: [
+          { name: `Coins from ${pad}`, record: launchpads.find(({ label }) => label === pad) },
+          {
+            name: `Coins with ${band} held by linked wallets`,
+            record: bundles.find(({ label }) => label === band),
+          },
+        ],
+        looks: [
+          ...(reason
+            ? [{ name: `Like this one: ${LOOK_REASONS[reason].label}`, result: lookFor(reason) }]
+            : []),
+          { name: 'Bought by tracked traders', result: lookFor('wallets') },
+        ],
+        own: trials.scores.find(
+          (score) => score.model === model || score.model.includes(`-${model}-`),
+        ),
+      })
+    },
   terminal,
   engine: { ...engine, fetchUniverse: market.universe, enrich },
   store,
@@ -561,6 +594,7 @@ const snapshot = () => ({
   lookResults: looks.results,
   mood: marketWatch.mood,
   trialScores: trials.scores,
+  briefing: { score: trials.briefing, isUsed: !isBriefingWorse(trials.briefing) },
   saved: saved.rows,
   database: store.health,
   launchpads: pads.rows,

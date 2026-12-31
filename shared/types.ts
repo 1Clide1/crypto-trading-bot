@@ -785,6 +785,12 @@ export interface TrialScore {
   /** What the best cloud model scored on the same questions. null: it is that model, or none took part. */
   rivalError: number | null
 }
+/** The same model on the same questions, once with what the desk has measured and once without. */
+export interface BriefingScore {
+  graded: number
+  withError: number | null
+  withoutError: number | null
+}
 /** How well one model does one job. */
 export interface ModelScore {
   provider: string
@@ -996,6 +1002,7 @@ export interface DeskSnapshot {
   /** What became of coins the desk wanted, and of those it passed over. */
   lookResults: LookResult[]
   trialScores: TrialScore[]
+  briefing: { score: BriefingScore | null; isUsed: boolean }
   saved: SavedCoinRow[]
   /** null: not read yet. */
   mood: MarketMood | null

@@ -58,7 +58,7 @@ import { priorityOf, rankCoins } from './engine/priority.ts'
 import { STALE_MS, withoutPrice } from './engine/paper.ts'
 import { priceGuard } from './engine/priceGuard.ts'
 import { projectBalance } from './projection.ts'
-import type { Judges } from './agents/judges.ts'
+import type { Background, Judges } from './agents/judges.ts'
 import type { Terminal } from './terminal.ts'
 import type { LiveBroker } from './live/broker.ts'
 import type { Tryouts } from './tryouts.ts'
@@ -107,6 +107,10 @@ export interface DeskDeps {
   engine: Engine
   store: Store
   usage: UsageTracker
+  /** What the desk has measured itself, for a question about this coin. */
+  briefing?: (coin: Candidate, failure: DeskSnapshot['failure']) => Background['briefing']
+  /** False once enough answers show that it does not help. */
+  isBriefingUsed?: () => boolean
   judges: Pick<Judges, 'judge' | 'prepare' | 'activity' | 'tune' | 'steer' | 'chooseStrategy'>
   /** Asks several models the same, to find out which is best. */
   compare?: Judges['compare']
@@ -284,8 +288,17 @@ export class Desk {
   /** The same question to several models. Nothing is traded on it. */
   async compareModels(coin: Candidate, onAsked: (prompt: string) => void) {
     const mood = this.#deps.mood?.() ?? null
-    const background = { wantedBy: [], record: this.#record(), mood }
+    const background = {
+      ...{ wantedBy: [], record: this.#record(), mood },
+      briefing: this.#deps.briefing?.(coin, this.#failure()),
+    }
     return (await this.#deps.compare?.(coin, this.settings, background, onAsked)) ?? []
+  }
+  #failure(): DeskSnapshot['failure'] {
+    return {
+      ...failureRate(this.pool, this.#deps.store.trades()),
+      limitPct: failureLimitPct(this.#infoOf(this.pool.strategy), this.#usualCostPct()),
+    }
   }
   #whyNext(name: string, id: StrategyId) {
     return describeRating(
@@ -1049,6 +1062,9 @@ export class Desk {
       judges.judge(before, settings, {
         ...{ wantedBy, record: this.#record(), mood: this.#deps.mood?.() ?? null },
         ...(isNear ? { fitPct } : {}),
+        ...(this.#deps.isBriefingUsed?.()
+          ? { briefing: this.#deps.briefing?.(before, this.#failure()) }
+          : {}),
       }),
       this.#deps.costPct?.(before.mint, sizeUsd) ?? null,
     ])
@@ -1554,6 +1570,7 @@ export class Desk {
     | 'lookResults'
     | 'mood'
     | 'trialScores'
+    | 'briefing'
     | 'saved'
     | 'local'
     | 'database'
@@ -1581,10 +1598,7 @@ export class Desk {
       pool: this.pool,
       pools: this.#summaries(),
       switches: store.strategySwitches().toReversed(),
-      failure: {
-        ...failureRate(this.pool, store.trades()),
-        limitPct: failureLimitPct(this.#infoOf(this.pool.strategy), this.#usualCostPct()),
-      },
+      failure: this.#failure(),
       positions: this.positions,
       candidates: this.#candidates,
       rejections: this.#rejections,

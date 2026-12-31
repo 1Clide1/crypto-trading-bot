@@ -1,4 +1,4 @@
-import type { TrialScore } from '../shared/types.ts'
+import type { BriefingScore, TrialScore } from '../shared/types.ts'
 import type { TrialAnswer, TrialQuestion } from './agents/judges.ts'
 import type { CoinLooks } from './coinLooks.ts'
 import type { Store } from './store.ts'
@@ -21,7 +21,10 @@ interface Exam {
   done: () => Promise<void>
 }
 interface TrialDeps {
-  store: Pick<Store, 'saveTrial' | 'saveQuestion' | 'openQuestions' | 'trialScores' | 'health'>
+  store: Pick<
+    Store,
+    'saveTrial' | 'saveQuestion' | 'openQuestions' | 'trialScores' | 'briefingScore' | 'health'
+  >
   looks: Pick<CoinLooks, 'startTrial'>
   /** What is on the feed now, best first. */
   coins: () => Pick<RankedCoin, 'coin' | 'status'>[]
@@ -38,6 +41,8 @@ interface TrialDeps {
  */
 export class ModelTrials {
   scores: TrialScore[] = []
+  /** Whether the desk's own results help. null: not read yet. */
+  briefing: BriefingScore | null = null
   #deps: TrialDeps
   #askedAt = 0
   #readAt = 0
@@ -57,6 +62,7 @@ export class ModelTrials {
       if (now - this.#readAt >= REFRESH_MS) {
         this.#readAt = now
         this.scores = await store.trialScores()
+        this.briefing = await store.briefingScore()
       } else if (isOn()) {
         if (now - this.#askedAt >= EVERY_MS && (await this.#ask(now))) return
         if (now - this.#examAt >= EXAM_EVERY_MS) await this.#sitExam(now)

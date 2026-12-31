@@ -13,6 +13,7 @@ import type {
 } from '../../shared/types.ts'
 import { isAtLeast, listedOn, newestListingDays } from '../../shared/coinRules.ts'
 import type { MarketMood } from '../../shared/market.ts'
+import { BRIEFED } from '../../shared/modelNames.ts'
 import { RULES } from '../../shared/playbook.ts'
 import type { SDKAgent } from '@cursor/sdk'
 import type { UsageTracker } from './usage.ts'
@@ -52,6 +53,7 @@ const TOPICS = {
 interface Subject {
   symbol: string
   prompt: string
+  briefing?: Background['briefing']
 }
 const PRACTICE_COIN: Subject = {
   symbol: 'a practice coin',
@@ -232,6 +234,8 @@ export interface Background {
   mood?: MarketMood | null
   /** Under 100: the coin only nearly meets the rules. */
   fitPct?: number
+  /** What the desk has measured itself, for the model that is asked. null: it does not help. */
+  briefing?: ((provider: ProviderId, model: string) => string | null) | undefined
 }
 const NO_BACKGROUND: Background = { wantedBy: [], record: [] }
 
@@ -251,6 +255,10 @@ export function judgeRequest(
     starting_odds: Number(averageOdds(matching.length ? matching : record).toFixed(2)),
   })}`
 }
+
+/** The desk's own results come first, and the question last. */
+const withBriefing = (prompt: string, briefing: string | null | undefined) =>
+  briefing ? `${briefing}\n\n${prompt}` : prompt
 
 export function parseAnswer(
   reply: unknown,
@@ -298,6 +306,8 @@ const RIVALS: Record<ProviderId, string[]> = { claude: ['haiku', 'sonnet'], grok
 /** Costs several times as much, so it takes part in every fourth comparison. */
 const COSTLY_RIVAL = 'opus'
 const COSTLY_EVERY = 4
+/** Every other comparison shows as well whether the desk's own results help the model that decides. */
+const BRIEFED_EVERY = 2
 /** Above this, what is left of a limit is kept for trading. */
 const MOST_USED_FOR_TRIALS = 75
 
@@ -514,7 +524,8 @@ export class Judges {
     const { active } = this.#usage.routing(settings)
     const lead = leadOf(active)
     if (!lead) return { answers: [], failures: [] }
-    const subject = { symbol: coin.symbol, prompt: judgeRequest(coin, background) }
+    const { briefing } = background
+    const subject = { symbol: coin.symbol, prompt: judgeRequest(coin, background), briefing }
     const chosen = SEATS.slice(0, settings.agentsPerProvider)
     const helper = helperOf(active)
     const checking =
@@ -563,6 +574,9 @@ export class Judges {
     this.#compared++
     const prompt = judgeRequest(coin, background)
     onAsked(prompt)
+    const [first] = models
+    const briefing = first && background.briefing?.(first.provider, first.model)
+    const isBriefedTurn = this.#compared % BRIEFED_EVERY === 0
     // One after another: only one fits on the graphics card.
     const one = locals.reduce<Promise<(TrialAnswer | null)[]>>(
       async (before, model) => [...(await before), await this.#try('local', model, prompt)],
@@ -570,6 +584,9 @@ export class Judges {
     )
     const answers = await Promise.all([
       ...models.map(({ provider, model }) => this.#try(provider, model, prompt)),
+      ...(first && briefing && isBriefedTurn
+        ? [this.#tryBriefed(first, withBriefing(prompt, briefing))]
+        : []),
       one,
     ])
     return answers.flat().filter((answer) => answer !== null)
@@ -577,6 +594,10 @@ export class Judges {
   /** A question the other models had before. Only for models on this computer, which cost no limit. */
   answerLater(model: string, prompt: string): Promise<TrialAnswer | null> {
     return this.#try('local', model, prompt)
+  }
+  async #tryBriefed({ provider, model }: { provider: ProviderId; model: string }, prompt: string) {
+    const answer = await this.#try(provider, model, prompt)
+    return answer && { ...answer, model: `${answer.model}${BRIEFED}` }
   }
   /** null: this computer was too busy, which says nothing about the model. */
   async #try(provider: ProviderId, model: string, prompt: string): Promise<TrialAnswer | null> {
@@ -633,7 +654,7 @@ export class Judges {
   async #askOne(
     provider: ProviderId,
     seat: Seat,
-    { symbol, prompt }: Subject,
+    { symbol, prompt, briefing }: Subject,
     settings: Settings,
     job: ModelJob,
   ): Promise<JudgeAnswer | JudgeFailure> {
@@ -641,7 +662,7 @@ export class Judges {
     const model = modelFor(provider, job, settings)
     const ask: Ask = {
       system: systemPrompt(seat.focus),
-      prompt,
+      prompt: withBriefing(prompt, briefing?.(provider, model)),
       model,
       timeoutMs: 45_000,
       schema: ANSWER_SCHEMA,

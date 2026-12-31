@@ -1,5 +1,6 @@
 import { sql } from 'kysely'
-import type { ModelScore, TrialScore } from '../../shared/types.ts'
+import { BRIEFED } from '../../shared/modelNames.ts'
+import type { BriefingScore, ModelScore, TrialScore } from '../../shared/types.ts'
 import type { TrialQuestion } from '../agents/judges.ts'
 import type { Database } from './connect.ts'
 
@@ -12,6 +13,7 @@ const named = (table: string) =>
     select asked.provider, asked.model, (
       select answered.model from ${table} as answered
       where answered.provider = asked.provider and answered.model like '%-' || asked.model || '-%'
+        and answered.model not like '%${BRIEFED}'
       order by answered.at desc limit 1
     ) as full_model
     from (select distinct provider, model from ${table}) as asked
@@ -82,7 +84,7 @@ export async function trialScores(database: Database): Promise<TrialScore[]> {
         power(p_up_first - (coin_looks.outcome = 'up')::int, 2) as error
       from named join coin_looks on coin_looks.mint = named.mint and coin_looks.at = named.at
         and coin_looks.reason = 'trial' and coin_looks.outcome in ('up', 'down')
-      where named.error is null
+      where named.error is null and full_model not like ${`%${BRIEFED}`}
     ), best_cloud as (
       -- The cloud model with the most graded answers, and the better one of two.
       select full_model from graded where provider <> 'local'
@@ -108,8 +110,24 @@ export async function trialScores(database: Database): Promise<TrialScore[]> {
       max(grades.error) as error, coalesce(max(grades.shared), 0)::int as shared,
       max(grades.shared_error) as "sharedError", max(grades.rival_error) as "rivalError"
     from named left join grades on grades.full_model = named.full_model
+    where named.full_model not like ${`%${BRIEFED}`}
     group by named.full_model order by named.full_model`.execute(database)
   return rows
+}
+
+/** Whether the desk's own results help a model: the same questions, with and without them. */
+export async function briefingScore(database: Database): Promise<BriefingScore> {
+  const { rows } = await sql<BriefingScore>`
+    select count(*)::int as graded,
+      avg(power(briefed.p_up_first - (look.outcome = 'up')::int, 2))::float8 as "withError",
+      avg(power(plain.p_up_first - (look.outcome = 'up')::int, 2))::float8 as "withoutError"
+    from model_trials as briefed
+    join model_trials as plain on plain.mint = briefed.mint and plain.at = briefed.at
+      and plain.provider = briefed.provider and briefed.model = plain.model || ${BRIEFED}
+    join coin_looks as look on look.mint = briefed.mint and look.at = briefed.at
+      and look.reason = 'trial' and look.outcome in ('up', 'down')
+    where briefed.error is null and plain.error is null`.execute(database)
+  return rows[0]!
 }
 
 /** Questions whose answer is known by now and that this model was never asked, the newest first. */
