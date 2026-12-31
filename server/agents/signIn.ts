@@ -82,14 +82,17 @@ export class SignIns {
     const before = usage.isConfigured(provider)
     const { ok, error } = await this.#methods[provider].isSignedIn()
     usage.setConfigured(provider, ok, error)
-    if (ok === before) return
-    this.#deps.onChange()
-    if (!ok) {
-      this.#update(provider, { check: null })
-      return announce(provider, false, `${NAME[provider]} was signed out.`)
+    if (ok !== before) {
+      this.#deps.onChange()
+      if (!ok) {
+        this.#update(provider, { check: null })
+        return announce(provider, false, `${NAME[provider]} was signed out.`)
+      }
+      announce(provider, true, `${NAME[provider]} is signed in.`)
     }
-    announce(provider, true, `${NAME[provider]} is signed in.`)
-    await this.test(provider)
+    // A model that is switched off is not asked anything, until it is switched on.
+    const isOn = this.#deps.settings().providers[provider]
+    if (ok && isOn && this.state[provider].check === null) await this.test(provider)
   }
 
   /** Being signed in is not proof that it works, so ask it something. */

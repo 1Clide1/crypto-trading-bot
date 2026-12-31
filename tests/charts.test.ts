@@ -78,6 +78,22 @@ describe('opening a coin', () => {
     await opening
     expect(terminal.state).toMatchObject({ page: 'feed', coin: null })
   })
+  it('asks less and less often for candles that do not exist', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: NOON })
+    const bars = vi.fn(async (): Promise<Bar[]> => [])
+    const terminal = new Terminal({
+      ...{ rows: () => [], coin: async () => candidate(), bars, mayAct: () => true },
+      onChange: vi.fn(),
+    })
+    await terminal.showCoin('A')
+    // Ten minutes, looked at every second.
+    for (const second of Array(600).keys()) {
+      vi.setSystemTime(NOON + second * 1000)
+      await terminal.refreshCoin()
+    }
+    vi.useRealTimers()
+    expect(bars.mock.calls.length).toBeLessThan(10)
+  })
   it('goes back to the feed when the coin may not be shown after all', async () => {
     const { facts, bars, terminal } = setup()
     const opening = terminal.showCoin('A')

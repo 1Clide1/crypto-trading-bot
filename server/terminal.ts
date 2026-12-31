@@ -5,8 +5,9 @@ const ROWS_IN_VIEW = 12
 /** Long enough for a person watching to see the pointer arrive before the page changes. */
 const GESTURE_MS = 900
 const BARS_MAX_AGE_MS = 30_000
-/** An empty chart is tried again sooner. */
+/** An empty chart is tried again soon, and then less and less often. */
 const BARS_MISSING_MS = 4_000
+const BARS_SELDOM_MS = 5 * 60_000
 
 interface TerminalDeps {
   rows: () => FeedCoin[]
@@ -30,6 +31,8 @@ const dollars = (value: number) => `$${Math.round(value).toLocaleString('en-US')
 export class Terminal {
   state: TerminalState = { page: 'feed', scroll: 0, coin: null, pointer: null }
   #deps: TerminalDeps
+  /** How often in a row the open coin had no candles. */
+  #misses = 0
   /** Replaced whenever another page is asked for. */
   #turn = Symbol()
   constructor(deps: TerminalDeps) {
@@ -82,6 +85,7 @@ export class Terminal {
   async showCoin(mint: string): Promise<string | null> {
     const turn = Symbol()
     this.#turn = turn
+    this.#misses = 0
     // Someone may go back, or open another coin, while this one loads.
     const isWanted = () => this.#turn === turn
     const known = this.#deps.known?.(mint) ?? null
@@ -115,12 +119,17 @@ export class Terminal {
   /** Keeps the open coin's chart moving. */
   async refreshCoin() {
     const open = this.state.coin
-    if (!open || Date.now() - open.barsAt < (open.bars.length ? BARS_MAX_AGE_MS : BARS_MISSING_MS))
-      return
+    if (!open) return
+    const maxAgeMs = open.bars.length
+      ? BARS_MAX_AGE_MS
+      : Math.min(BARS_SELDOM_MS, BARS_MISSING_MS * 2 ** this.#misses)
+    if (Date.now() - open.barsAt < maxAgeMs) return
     this.state = { ...this.state, coin: { ...open, barsAt: Date.now() } }
     const bars = await this.#deps.bars(open.details.mint, open.details.pairAddress)
     const current = this.state.coin
-    if (current?.details.mint !== open.details.mint || !bars.length) return
+    if (current?.details.mint !== open.details.mint) return
+    this.#misses = bars.length ? 0 : this.#misses + 1
+    if (!bars.length) return
     this.#update({ coin: { ...current, bars } })
   }
 }
