@@ -178,7 +178,7 @@ create table briefings (
   id text primary key,
   at timestamptz not null,
   role text not null,
-  provider text check (provider in ('claude', 'grok')),
+  provider text check (provider in ('claude', 'grok', 'gemini', 'openai')),
   tokens integer check (tokens >= 0),
   content text not null
 );
@@ -219,7 +219,7 @@ create index decisions_at on decisions (at);
 create table model_answers (
   decision_id text not null references decisions on delete cascade,
   place integer not null check (place >= 0),
-  provider text not null check (provider in ('claude', 'grok')),
+  provider text not null check (provider in ('claude', 'grok', 'gemini', 'openai')),
   seat text not null,
   model text,
   briefing_id text references briefings,
@@ -380,7 +380,7 @@ create table system_checks (
 create table usage_calls (
   id text primary key,
   at timestamptz not null,
-  provider text not null check (provider in ('claude', 'grok')),
+  provider text not null check (provider in ('claude', 'grok', 'gemini', 'openai')),
   tokens integer not null check (tokens >= 0),
   latency_ms integer not null check (latency_ms >= 0),
   is_ok boolean not null

@@ -33,6 +33,7 @@ export interface Records {
   pick: FeedPick
   tryout: Tryout
   live: LiveLedger
+  uptime: { startedAt: number; lastSeenAt: number; endReason: string | null }
   /** Closes the current balances so new ones can start. Nothing is deleted. */
   restart: { at: number }
 }
@@ -228,6 +229,11 @@ export const SCHEMAS: { [Name in Kind]: z.ZodType<Records[Name]> } = {
     holdings: z.array(z.unknown()),
     trades: z.array(z.unknown()),
   }) as never,
+  uptime: z
+    .strictObject({ startedAt: time, lastSeenAt: time, endReason: text.nullable() })
+    .refine(({ startedAt, lastSeenAt }) => lastSeenAt >= startedAt, {
+      error: 'It was last seen before it started.',
+    }),
   restart: z.strictObject({ at: time }),
 }
 
@@ -242,6 +248,7 @@ export const idOf: { [Name in Kind]: (record: Records[Name]) => string } = {
   pick: (record) => `${record.group}:${record.mint}:${record.at}`,
   tryout: (record) => record.id,
   live: () => 'ledger',
+  uptime: (record) => String(record.startedAt),
   restart: (record) => String(record.at),
 }
 
@@ -551,6 +558,14 @@ export const WRITERS: { [Name in Kind]: (trx: Write, record: Records[Name]) => P
       .insertInto('live_ledgers')
       .values({ id: 'ledger', ...row })
       .onConflict((conflict) => conflict.column('id').doUpdateSet(row))
+      .execute()
+  },
+  uptime: async (trx, record) => {
+    const row = { last_seen_at: on(record.lastSeenAt), end_reason: record.endReason }
+    await trx
+      .insertInto('uptime')
+      .values({ started_at: on(record.startedAt), ...row })
+      .onConflict((conflict) => conflict.column('started_at').doUpdateSet(row))
       .execute()
   },
   restart: async (trx, record) => {
