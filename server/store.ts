@@ -17,10 +17,13 @@ import type {
   Trade,
   Tryout,
 } from '../shared/types.ts'
+import { isLookReason } from '../shared/looks.ts'
+import type { CoinLook, LookResult } from '../shared/looks.ts'
 import type { Transaction } from 'kysely'
 import type { Database } from './db/connect.ts'
 import type { Tables } from './db/tables.ts'
 import { readHistory } from './db/history.ts'
+import { lookResults, settleLooks } from './db/looks.ts'
 import { LocalQueue } from './db/localQueue.ts'
 import type { Waiting } from './db/localQueue.ts'
 import { RefusedRecord, SCHEMAS, WRITERS, idOf, versionOf } from './db/records.ts'
@@ -83,6 +86,7 @@ const emptyMemory = (): Kept => ({
   earlyRise: new Map(),
   bundlerCheck: new Map(),
   listing: new Map(),
+  look: new Map(),
   price: new Map(),
   restart: new Map(),
 })
@@ -478,6 +482,28 @@ export class Store {
   }
   saveListings(found: CoinListings) {
     this.#save('listing', found)
+  }
+  /** Only kept in the database, which works out what became of the coin. */
+  saveLook(look: CoinLook) {
+    this.#save('look', look)
+    this.#memory.look.clear()
+  }
+  async looksSince(since: number): Promise<Pick<CoinLook, 'mint' | 'reason' | 'at'>[]> {
+    if (!this.#database) return []
+    const rows = await this.#database
+      .selectFrom('coin_looks')
+      .select(['mint', 'reason', 'at'])
+      .where('at', '>=', new Date(since))
+      .orderBy('at')
+      .execute()
+    return rows.flatMap(({ mint, reason, at }) =>
+      isLookReason(reason) ? [{ mint, reason, at: at.getTime() }] : [],
+    )
+  }
+  async settleLooks(now: number): Promise<LookResult[]> {
+    if (!this.#database) return []
+    await settleLooks(this.#database, now)
+    return lookResults(this.#database)
   }
   /** The latest scan of each coin. */
   bundlerChecks(): ReadonlyMap<string, BundlerCheck> {

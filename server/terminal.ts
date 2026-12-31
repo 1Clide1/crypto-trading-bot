@@ -1,4 +1,6 @@
-import type { Bar, Candidate, FeedCoin, TerminalState } from '../shared/types.ts'
+import type { Bar, Candidate, EarlyRise, FeedCoin, TerminalState } from '../shared/types.ts'
+import { LOOK_REASONS } from '../shared/looks.ts'
+import type { LookReason } from '../shared/looks.ts'
 import type { PageView } from './agents/pilot.ts'
 
 const ROWS_IN_VIEW = 12
@@ -15,12 +17,22 @@ interface TerminalDeps {
   bars: (mint: string, pool: string | null) => Promise<Bar[]>
   /** What is known without asking anyone, so the page can open at once. */
   known?: (mint: string) => { details: Candidate; bars: Bar[] } | null
+  reasonOf?: (coin: Candidate) => LookReason | null
+  /** How often coins with the same reason rose. */
+  chanceOf?: (reason: LookReason) => string
   /** False as soon as the user takes over. */
   mayAct: () => boolean
   onChange: () => void
   gestureMs?: number
 }
 
+const FIRST_RISE: Record<EarlyRise, string> = {
+  fine: 'fine',
+  old: 'fine, it is old',
+  jumped: 'worth $1M, treated as a scam',
+  unchecked: 'not checked yet',
+}
+const opposite = (value: boolean | null) => (value === null ? 'unknown' : value ? 'no' : 'yes')
 const percent = (value: number | null) => (value === null ? 'unknown' : `${value.toFixed(1)}%`)
 const dollars = (value: number) => `$${Math.round(value).toLocaleString('en-US')}`
 
@@ -78,8 +90,12 @@ export class Terminal {
     this.#update({ scroll: Math.min(last, Math.max(0, this.state.scroll + step)) })
   }
 
+  #reasonOf = (coin: Candidate) => this.#deps.reasonOf?.(coin) ?? null
   #open(details: Candidate, bars: Bar[]) {
-    this.#update({ page: 'coin', coin: { details, bars, barsAt: Date.now() } })
+    this.#update({
+      page: 'coin',
+      coin: { details, bars, barsAt: Date.now(), reason: this.#reasonOf(details) },
+    })
   }
   /** Opens a coin's page. Returns what it shows, or null when there is no data for it. */
   async showCoin(mint: string): Promise<string | null> {
@@ -105,6 +121,7 @@ export class Terminal {
     }
     if (isWanted()) this.#open(details, bars.length ? bars : (known?.bars ?? []))
     const { mcapUsd, liquidityUsd, topHoldersPct, bundledPct, launchpad, m5, h1 } = details
+    const reason = this.#reasonOf(details)
     return [
       `market cap ${dollars(mcapUsd)}`,
       `liquidity ${dollars(liquidityUsd)}`,
@@ -113,6 +130,12 @@ export class Terminal {
       `top holders ${percent(topHoldersPct)}`,
       `held by linked wallets ${percent(bundledPct)}`,
       `launchpad ${launchpad ?? 'unknown'}`,
+      `first 90 minutes ${FIRST_RISE[details.earlyRise ?? 'unchecked']}`,
+      `more coins can be made: ${opposite(details.mintAuthorityDisabled)}`,
+      `wallets can be frozen: ${opposite(details.freezeAuthorityDisabled)}`,
+      ...(reason
+        ? [`now: ${LOOK_REASONS[reason].label}`, this.#deps.chanceOf?.(reason) ?? []].flat()
+        : []),
     ].join(', ')
   }
 

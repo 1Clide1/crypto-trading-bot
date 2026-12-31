@@ -15,6 +15,8 @@ interface LogDeps {
   coins: () => Promise<Candidate[]>
   /** The same facts for coins that are no longer in the lists. One slow request, never urgent. */
   lookUp: (mints: string[]) => Promise<Candidate[]>
+  /** Coins whose look is not over yet, whatever was thought of them. */
+  alsoFollow?: () => ReadonlySet<string>
   now?: () => number
 }
 
@@ -55,13 +57,14 @@ export class PriceLog {
           this.#lookedUp.delete(mint)
         }
       const inLists = new Map(listed.map((coin) => [coin.mint, coin]))
-      const gone = [...this.#lastSeen]
-        .filter(([mint]) => !inLists.has(mint))
-        .map(([mint]) => mint)
+      const looks = this.#deps.alsoFollow?.() ?? new Set<string>()
+      const followed = [...new Set([...this.#lastSeen.keys(), ...looks])]
+      const gone = followed
+        .filter((mint) => !inLists.has(mint))
         .toSorted((left, right) => this.#turnOf(left) - this.#turnOf(right))
         .slice(0, MOST_FOLLOWED)
-      const left = [...this.#lastSeen.keys()].flatMap((mint) => inLists.get(mint) ?? [])
-      for (const coin of left) this.#save(coin, now, shown.includes(coin))
+      for (const coin of followed.flatMap((mint) => inLists.get(mint) ?? []))
+        this.#save(coin, now, shown.includes(coin))
       if (!gone.length) return
       // When this fails, the same coins are first in line a minute later.
       for (const coin of await this.#deps.lookUp(gone)) this.#save(coin, now, false)

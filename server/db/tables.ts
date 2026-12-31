@@ -60,6 +60,14 @@ export interface Tables {
     is_new: boolean
     gone_at: Date | null
   }
+  coin_looks: {
+    mint: string
+    at: Date
+    reason: string
+    price_usd: Exact
+    outcome: Generated<string>
+    hour_pct: MaybeExact
+  }
   bundler_checks: {
     id: string
     mint: string

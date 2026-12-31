@@ -5,7 +5,15 @@ import type {
   ScoredCandidate,
   Settings,
 } from '../../shared/types.ts'
-import { isEarlyRiseKnown, whyHidden, whyNotShown } from '../../shared/coinRules.ts'
+import {
+  MIN_MCAP_USD,
+  SMALLEST_SHOWN_USD,
+  isEarlyRiseKnown,
+  whyHidden,
+  whyNotShown,
+} from '../../shared/coinRules.ts'
+import { isLookReason } from '../../shared/looks.ts'
+import type { LookReason } from '../../shared/looks.ts'
 import { RULES } from '../../shared/playbook.ts'
 import { transferCostPct } from './fills.ts'
 import { isExcludedToken } from './exclusions.ts'
@@ -256,4 +264,19 @@ export function funnel(
 
   survivors.sort((left, right) => right.score.total - left.score.total)
   return { survivors, rejections }
+}
+
+/**
+ * What the lists alone say about a coin, safety first. null for coins that are not followed at all:
+ * stablecoins and the like, and those too small to show.
+ */
+export function whatWeThinkOf(coin: Candidate, settings: Settings, now: number): LookReason | null {
+  const isFollowed = coin.priceUsd > 0 && coin.mcapUsd >= SMALLEST_SHOWN_USD
+  if (!isFollowed || isExcludedToken(coin)) return null
+  if (coin.earlyRise === 'jumped') return 'scam'
+  const problem = shownFacts(coin, settings, now)
+  if (!problem && coin.mcapUsd < MIN_MCAP_USD) return 'small'
+  const check = (problem ?? funnel([coin], settings, new Set(), now).rejections[0])?.check
+  if (check === undefined) return 'wanted'
+  return isLookReason(check) ? check : null
 }

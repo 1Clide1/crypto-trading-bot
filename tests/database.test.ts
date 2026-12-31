@@ -154,6 +154,7 @@ describe.skipIf(!config)('the database', () => {
       '0006_bundler_groups',
       '0007_exchange_listings',
       '0008_listings_gone',
+      '0009_coin_looks',
     ])
   }, 170_000)
   beforeEach(async () => {

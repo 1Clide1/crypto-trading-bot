@@ -5,6 +5,7 @@ import { extname, join, normalize, sep } from 'node:path'
 import { json as readJson } from 'node:stream/consumers'
 import { z } from 'zod'
 import { MIN_MCAP_USD, whyNotBuyable, whyNotShown } from '../shared/coinRules.ts'
+import { describeLooks } from '../shared/looks.ts'
 import { DEFAULT_SETTINGS } from '../shared/types.ts'
 import type { Candidate, Settings } from '../shared/types.ts'
 import { notProven } from './engine/analytics.ts'
@@ -13,6 +14,7 @@ import { Store } from './store.ts'
 import { databaseConfig, openDatabase } from './db/connect.ts'
 import { lookAfterDatabase } from './db/care.ts'
 import { APP_DATABASE } from './db/setup.ts'
+import { whatWeThinkOf } from './engine/funnel.ts'
 import { priceGuard } from './engine/priceGuard.ts'
 import { UsageTracker } from './agents/usage.ts'
 import { Judges } from './agents/judges.ts'
@@ -23,6 +25,7 @@ import { fetchCoins, latestCoins, minuteBars, screenCoins, screenPrices } from '
 import { launchpadRows } from './launchpadRows.ts'
 import { BundlerScans } from './bundlerScans.ts'
 import { Charts } from './charts.ts'
+import { CoinLooks } from './coinLooks.ts'
 import { EarlyRises } from './earlyRises.ts'
 import { Listings } from './listings.ts'
 import { Origins } from './origins.ts'
@@ -104,6 +107,8 @@ const terminal: Terminal = new Terminal({
     const details = marketFeed.candidateOf(mint)
     return details && { details, bars: charts.ready(mint) ?? [] }
   },
+  reasonOf: (coin) => whatWeThinkOf(coin, desk.settings, Date.now()),
+  chanceOf: (reason) => describeLooks(looks.results.find((result) => result.reason === reason)),
   mayAct: () => desk.control === 'agents',
   // A page that opens does not wait for the next regular update.
   onChange: () => {
@@ -144,6 +149,7 @@ const desk: Desk = new Desk({
   usage,
   judges,
   coins: { byMint: market.byMint },
+  onRejected: (rejection) => looks.turnedDown(rejection),
   onChange: changed,
 })
 const signIns = new SignIns({
@@ -174,10 +180,16 @@ const marketFeed: LiveMarketFeed = new LiveMarketFeed({
   isNeeded: () => clients.size > 0 || desk.running,
   onChange: changed,
 })
+const looks = new CoinLooks({ store, settings: () => desk.settings })
 const priceLog = new PriceLog({
   store,
   settings: () => desk.settings,
-  coins: market.screen,
+  coins: async () => {
+    const coins = await market.screen()
+    looks.note(coins)
+    return coins
+  },
+  alsoFollow: () => looks.following,
   lookUp: market.byMint,
 })
 const pads = { rows: launchpadRows([], [], desk.settings), coins: [] as Candidate[], at: 0 }
@@ -291,6 +303,7 @@ setInterval(() => {
   void listings.work().catch(() => {})
   void origins.work().catch(() => {})
   void earlyRises.work().catch(() => {})
+  void looks.work().catch(() => {})
   void priceLog.work().catch(() => {})
   void refreshLaunchpads().catch(() => {})
   void picks.check()
@@ -356,6 +369,7 @@ const snapshot = () => ({
   ...desk.snapshot(),
   marketFeed: marketFeed.current,
   pickResults: picks.results,
+  lookResults: looks.results,
   database: store.health,
   launchpads: pads.rows,
   terminal: terminal.state,

@@ -12,6 +12,7 @@ import { onePool } from './migrations/0005_one_pool.ts'
 import { bundlerGroups } from './migrations/0006_bundler_groups.ts'
 import { exchangeListings } from './migrations/0007_exchange_listings.ts'
 import { listingsGone } from './migrations/0008_listings_gone.ts'
+import { coinLooks } from './migrations/0009_coin_looks.ts'
 import type { Tables } from './tables.ts'
 
 export type Database = Kysely<Tables>
@@ -69,6 +70,7 @@ export const MIGRATIONS = {
   '0006_bundler_groups': bundlerGroups,
   '0007_exchange_listings': exchangeListings,
   '0008_listings_gone': listingsGone,
+  '0009_coin_looks': coinLooks,
 }
 
 export async function migrate(

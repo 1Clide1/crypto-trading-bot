@@ -10,6 +10,7 @@ import {
 } from '../../shared/coinRules.ts'
 import type { CapGroup } from '../../shared/coinRules.ts'
 import { nameOfLaunchpad } from '../../shared/launchpads.ts'
+import { LOOK_REASONS, describeLooks } from '../../shared/looks.ts'
 import { describePlan } from '../../shared/playbook.ts'
 import type {
   Bar,
@@ -380,7 +381,7 @@ function CoinPage({
   coin: TerminalCoin
   theme: string
 }) {
-  const { details, bars } = coin
+  const { details, bars, reason } = coin
   const now = useNow()
   const live = desk.marketFeed.coins.find((entry) => entry.mint === details.mint)
   const held = desk.positions.filter((position) => position.mint === details.mint)
@@ -406,6 +407,15 @@ function CoinPage({
     ['Exchanges', describeListings(details.listings ?? null, true)],
     ['Launchpad', details.launchpadId ? nameOfLaunchpad(details.launchpadId) : 'unknown'],
     ['First 90 minutes', EARLY_RISE[details.earlyRise ?? 'unchecked']],
+    ...(reason
+      ? [
+          ['Right now', LOOK_REASONS[reason].label] as [string, string],
+          [
+            'Coins like this before',
+            describeLooks(desk.lookResults.find((result) => result.reason === reason)),
+          ] as [string, string],
+        ]
+      : []),
     ['1 hour', pct(details.h1.priceChangePct)],
     ['24 hours', pct(details.h24.priceChangePct)],
   ]

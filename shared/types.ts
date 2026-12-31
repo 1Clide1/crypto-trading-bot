@@ -4,6 +4,8 @@
  * `null` means "we could not find out". It never means zero and never means fine.
  */
 
+import type { LookReason, LookResult } from './looks.ts'
+
 export type StrategyId = 'scalp' | 'pullback' | 'runner' | 'rebound'
 export type ProviderId = 'claude' | 'grok'
 
@@ -729,6 +731,8 @@ export interface TerminalCoin {
   details: Candidate
   bars: Bar[]
   barsAt: number
+  /** What the desk thinks of it now. null: it is not followed. */
+  reason: LookReason | null
 }
 /** What the app's own trading screen shows. */
 export interface TerminalState {
@@ -874,6 +878,8 @@ export interface DeskSnapshot {
   pilotSteps: PilotStep[]
   marketFeed: MarketFeed
   pickResults: PickResult[]
+  /** What became of coins the desk wanted, and of those it passed over. */
+  lookResults: LookResult[]
   database: DatabaseHealth
   launchpads: LaunchpadRow[]
   terminal: TerminalState

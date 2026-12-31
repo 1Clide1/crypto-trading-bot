@@ -18,6 +18,8 @@ import type {
   Tryout,
 } from '../../shared/types.ts'
 import { LAUNCHPADS } from '../../shared/launchpads.ts'
+import { LOOK_REASONS } from '../../shared/looks.ts'
+import type { CoinLook, LookReason } from '../../shared/looks.ts'
 import { DEFAULT_SETTINGS } from '../../shared/types.ts'
 import type { LiveLedger } from '../live/broker.ts'
 import type { Tables } from './tables.ts'
@@ -46,6 +48,7 @@ export interface Records {
   earlyRise: EarlyRiseRecord
   bundlerCheck: BundlerCheck
   listing: CoinListings
+  look: CoinLook
   price: {
     mint: string
     symbol: string
@@ -322,6 +325,13 @@ export const SCHEMAS: { [Name in Kind]: z.ZodType<Records[Name]> } = {
       }),
     ),
   }),
+  look: z.strictObject({
+    mint: text.min(1),
+    symbol: text,
+    at: time,
+    reason: z.enum(Object.keys(LOOK_REASONS) as LookReason[]),
+    priceUsd: price,
+  }),
   bundlerCheck: z
     .strictObject({
       id: text.min(1),
@@ -405,6 +415,7 @@ export const idOf: { [Name in Kind]: (record: Records[Name]) => string } = {
   earlyRise: (record) => record.mint,
   bundlerCheck: (record) => record.id,
   listing: (record) => record.mint,
+  look: (record) => [record.reason, record.mint, record.at].join(':'),
   price: (record) => `${record.mint}:${record.at}`,
   uptime: (record) => String(record.startedAt),
   switch: (record) => `${record.launchpadId}:${record.at}`,
@@ -803,6 +814,14 @@ export const WRITERS: { [Name in Kind]: (trx: Write, record: Records[Name]) => P
           gone_at: maybeOn(goneAt),
         })),
       )
+      .execute()
+  },
+  look: async (trx, { mint, symbol, at, reason, priceUsd }) => {
+    await knowCoin(trx, mint, symbol)
+    await trx
+      .insertInto('coin_looks')
+      .values({ mint, at: on(at), reason, price_usd: priceUsd, hour_pct: null })
+      .onConflict((conflict) => conflict.doNothing())
       .execute()
   },
   bundlerCheck: async (trx, record) => {

@@ -1,6 +1,6 @@
 import type { BundlerCheck, Candidate, LaunchpadAccess, Settings } from './types.ts'
 
-/** No coin below this may be judged, followed or bought. No setting can lower it. */
+/** No coin below this may be judged, traded on paper or bought. Its price may be followed. */
 export const MIN_MCAP_USD = 1_000_000
 /** A coin joins the feed a little above the minimum, so it does not flicker around it. */
 export const JOIN_MCAP_USD = 1.05 * MIN_MCAP_USD

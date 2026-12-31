@@ -113,6 +113,8 @@ export interface DeskDeps {
   isProven?: (strategy: StrategyId) => boolean
   /** What a round trip in this coin costs right now, in percent. null = could not be priced. */
   costPct?: (mint: string, usd: number) => Promise<number | null>
+  /** Told about every coin that is turned down. */
+  onRejected?: (rejection: Rejection) => void
   now?: () => number
   onChange?: () => void
 }
@@ -1054,6 +1056,7 @@ export class Desk {
 
   #reject(rejection: Rejection) {
     this.#deps.store.bench(rejection.mint, rejection.at + rejection.benchMinutes * MIN)
+    this.#deps.onRejected?.(rejection)
     this.#rejections.unshift(rejection)
     this.#review.turnedDownBy[rejection.check] =
       (this.#review.turnedDownBy[rejection.check] ?? 0) + 1
@@ -1302,7 +1305,14 @@ export class Desk {
 
   snapshot(): Omit<
     DeskSnapshot,
-    'signIns' | 'marketFeed' | 'pickResults' | 'database' | 'launchpads' | 'terminal' | 'live'
+    | 'signIns'
+    | 'marketFeed'
+    | 'pickResults'
+    | 'lookResults'
+    | 'database'
+    | 'launchpads'
+    | 'terminal'
+    | 'live'
   > {
     const now = this.#now()
     const { usage, store, engine } = this.#deps

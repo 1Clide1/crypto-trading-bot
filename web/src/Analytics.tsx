@@ -2,6 +2,8 @@ import { LineSeries, createChart, createSeriesMarkers } from 'lightweight-charts
 import type { UTCTimestamp } from 'lightweight-charts'
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import { LOOK_REASONS, ENOUGH_LOOKS, resultsOf, upShareOf } from '../../shared/looks.ts'
+import type { LookResult } from '../../shared/looks.ts'
 import type {
   DeskReport,
   DeskSnapshot,
@@ -178,6 +180,43 @@ const groupRow = ({ label, measured, wonPct, avgPct, following }: GroupRecord) =
     following,
   ],
 })
+
+/** Coins a strategy wanted come first, to compare the others with. */
+const inOrder = (results: LookResult[]) =>
+  results.toSorted(
+    (left, right) =>
+      Number(right.reason === 'wanted') - Number(left.reason === 'wanted') ||
+      resultsOf(right) - resultsOf(left) ||
+      right.pending - left.pending,
+  )
+function lookRow(result: LookResult) {
+  const { reason, coins, down, hourPct, pending, unknown } = result
+  const { label, isSafety } = LOOK_REASONS[reason]
+  const known = resultsOf(result)
+  const upPct = upShareOf(result)
+  const soFar = `${known} of ${ENOUGH_LOOKS}`
+  return {
+    key: reason,
+    cells: [
+      <span key="reason">
+        {label}
+        {isSafety && <span className="block text-[13px] font-normal text-soft">Safety rule</span>}
+      </span>,
+      coins,
+      upPct === null ? soFar : share(upPct),
+      upPct === null ? soFar : share((down / known) * 100),
+      hourPct === null ? (
+        'none yet'
+      ) : (
+        <span key="hour" className={tone(hourPct)}>
+          {pct(hourPct, 2)}
+        </span>
+      ),
+      pending,
+      unknown,
+    ],
+  }
+}
 
 const PLACE: Record<PickGroup, string> = {
   ready: 'Ready: a strategy wanted it',
@@ -519,6 +558,27 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
             ],
           }))}
         />
+      </Section>
+      <Section
+        title="Was it right to pass on them?"
+        note="Every coin that reaches the lists is followed for four hours, wanted or not. If coins with one reason rise as often as the ones a strategy wanted, that rule may be too strict. The app only shows it: no safety rule gets looser by itself. A quick rise is not always one you could have sold into."
+      >
+        {desk.lookResults.length ? (
+          <Table
+            head={[
+              'What the desk thought',
+              'Coins',
+              'Rose 10% first',
+              'Fell 10% first',
+              'After an hour',
+              'Being followed',
+              'No price',
+            ]}
+            rows={inOrder(desk.lookResults).map(lookRow)}
+          />
+        ) : (
+          <p className="text-soft">Appears once the first coins are being followed.</p>
+        )}
       </Section>
       <Section
         title="Results by market cap"
