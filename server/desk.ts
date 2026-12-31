@@ -9,6 +9,7 @@ import type {
   DeskSnapshot,
   ExitDecision,
   FeedEvent,
+  Fill,
   JudgeAnswer,
   PickedBy,
   Position,
@@ -28,7 +29,8 @@ import { Pilot } from './agents/pilot.ts'
 import type { PilotHands } from './agents/pilot.ts'
 import type { FeedReview, SearchReview } from './agents/tuning.ts'
 import { priorityOf, rankCoins } from './engine/priority.ts'
-import { STALE_MS } from './engine/paper.ts'
+import { STALE_MS, withoutPrice } from './engine/paper.ts'
+import { priceGuard } from './engine/priceGuard.ts'
 import { projectBalance } from './projection.ts'
 import type { Judges } from './agents/judges.ts'
 import type { Terminal } from './terminal.ts'
@@ -57,6 +59,10 @@ const NETWORK_FEE_USD = 0.005
 /** Solana keeps about this much for every new coin a wallet holds. */
 const COIN_DEPOSIT_USD = 0.05
 const FRESH_PRICE_MS = 10_000
+/** Always has a price, so an answer without it means the source is down, not the coin. */
+const HEARTBEAT = 'So11111111111111111111111111111111111111112'
+/** One failed round counts for at most this much silence, however long ago the last one was. */
+const ROUND_MS = 10_000
 const OUTCOME_WINDOW = 60 * MIN
 const money = (amount: number) => `${amount < 0 ? '-' : '+'}$${Math.abs(amount).toFixed(2)}`
 const midnight = (now: number) => {
@@ -121,6 +127,7 @@ export class Desk {
   #quoted = new Map<string, number>()
   /** Sales that were decided while there was no usable price. */
   #waitingSales = new Map<string, ExitDecision>()
+  #askedAt = 0
   #deps: DeskDeps
   #now: () => number
   #mode: DeskMode = 'idle'
@@ -142,6 +149,8 @@ export class Desk {
   #lastPendingPrice = 0
   #lastEquityAt = 0
   #day: number
+  /** True while the real balances could not be read. Nothing is bought or saved over them. */
+  #hasGuessedBalances: boolean
   #routeDetail = ''
   #warned = new Set<string>()
 
@@ -158,11 +167,13 @@ export class Desk {
     this.#now = deps.now ?? Date.now
     this.settings = deps.store.settings()
     this.positions = deps.store.positions()
+    this.#hasGuessedBalances = !deps.store.knowsBalances
     const saved = deps.store.accounts()
     this.accounts = deps.engine.strategies.map(
       (strategy) =>
         saved.find((account) => account.strategy === strategy.id) ?? this.#openAccount(strategy.id),
     )
+    this.#rememberPrices()
     this.#bought = new Set([...this.positions, ...deps.store.trades()].map((entry) => entry.mint))
     this.#pending = deps.store.decisions().filter((decision) => decision.resolvedAt === null)
     this.#day = midnight(this.#now())
@@ -176,6 +187,10 @@ export class Desk {
       )
   }
 
+  /** The first price after a restart is compared with the last one from before it. */
+  #rememberPrices() {
+    for (const { mint, lastPrice } of this.positions) priceGuard.remember(mint, lastPrice)
+  }
   #openAccount(strategy: StrategyId): Account {
     const bank = this.settings.bankPerStrategyUsd
     const account = {
@@ -186,7 +201,8 @@ export class Desk {
       dayStartedAt: midnight(this.#now()),
       equityUsd: bank,
     }
-    this.#deps.store.saveAccount(account)
+    // Balances that could not be read yet are not replaced by new ones.
+    if (this.#deps.store.knowsBalances) this.#deps.store.saveAccount(account)
     return account
   }
   /** The daily loss limit counts from midnight, also when the app was closed at midnight. */
@@ -233,7 +249,19 @@ export class Desk {
   }
   /** Takes in the history once the database has it. Until then nothing is bought. */
   readHistory() {
-    const { store } = this.#deps
+    const { store, engine } = this.#deps
+    if (this.#hasGuessedBalances) {
+      this.#hasGuessedBalances = false
+      this.settings = store.settings()
+      this.positions = store.positions()
+      const saved = store.accounts()
+      this.accounts = engine.strategies.map(
+        ({ id }) => saved.find(({ strategy }) => strategy === id) ?? this.#openAccount(id),
+      )
+      for (const { mint } of this.positions) this.#bought.add(mint)
+      this.#rememberPrices()
+      this.#startDay()
+    }
     for (const { mint } of store.trades()) this.#bought.add(mint)
     const known = new Set(this.#pending.map(({ id }) => id))
     this.#pending.push(
@@ -902,6 +930,7 @@ export class Desk {
     if (!isPractice && checkedBy.size > 1 && coin.bundledPct !== null)
       void this.#deps.live?.paperBought(position)
     this.#deps.store.savePosition(position)
+    this.#saveCost(position, 'buy', fill)
     this.#account(strategy, (account) => ({
       ...account,
       cashUsd: account.cashUsd - position.costUsd,
@@ -918,6 +947,8 @@ export class Desk {
     if (this.#now() - position.lastPriceAt >= STALE_MS && exit.reason !== 'stale-data') {
       if (this.#waitingSales.has(position.id)) return
       this.#waitingSales.set(position.id, exit)
+      // A real coin is sold at a real quote, so it does not wait for a price on paper.
+      void this.#deps.live?.paperSold(position.id, exit.sellFraction, exit.sellFraction >= 1)
       return this.say(
         'broker',
         'warn',
@@ -933,6 +964,7 @@ export class Desk {
       this.#now(),
     )
     void this.#deps.live?.paperSold(position.id, exit.sellFraction, sale.trade !== null)
+    this.#saveCost(position, 'sell', sale.fill)
     this.#account(position.strategy, (account) => ({
       ...account,
       cashUsd: account.cashUsd + sale.fill.netUsd,
@@ -966,10 +998,15 @@ export class Desk {
     }
     this.#revalue()
   }
+  #saveCost({ id, roundTripPct }: Position, side: Fill['side'], { feeUsd, impactPct, at }: Fill) {
+    const isEstimate = roundTripPct === undefined
+    this.#deps.store.saveCost({ tradeId: id, at, side, feeUsd, impactPct, isEstimate })
+  }
   #account(id: StrategyId, change: (account: Account) => Account) {
     this.accounts = this.accounts.map((account) =>
       account.strategy === id ? change(account) : account,
     )
+    if (this.#hasGuessedBalances) return
     this.#deps.store.saveAccount(this.accounts.find((account) => account.strategy === id)!)
   }
   #revalue() {
@@ -1009,14 +1046,19 @@ export class Desk {
         this.#lastPendingPrice = now
       }
       if (mints.size) {
+        if (this.positions.length) mints.add(HEARTBEAT)
         const ticks = await this.#deps.engine.fetchPrices([...mints]).catch(() => [] as PriceTick[])
+        const askedForMs = ticks.length ? Math.min(ROUND_MS, now - this.#askedAt) : 0
+        this.#askedAt = now
         const at = new Map(ticks.map((tick) => [tick.mint, tick]))
         for (const id of this.positions.map((position) => position.id)) {
           // Re-read: the user may have closed it while prices were loading.
           const position = this.positions.find((position) => position.id === id)
           if (!position) continue
           const tick = at.get(position.mint)
-          const marked = tick ? this.#deps.engine.mark(position, tick) : position
+          const marked = tick
+            ? this.#deps.engine.mark(position, tick)
+            : withoutPrice(position, askedForMs)
           this.positions = this.positions.map((position) =>
             position.id === id ? marked : position,
           )

@@ -199,6 +199,37 @@ describe('desk', () => {
     expect(store.decisions()[0]!.action).toBe('skip')
     expect(store.benched(NOON).has('M')).toBe(true)
   })
+  it('keeps the real balances when they could not be read at the start', async () => {
+    const { store, usage, engine } = setup()
+    const known = vi.spyOn(store, 'knowsBalances', 'get').mockReturnValue(false)
+    const save = vi.spyOn(store, 'saveAccount')
+    const saved = {
+      strategy: 'scalp' as const,
+      startUsd: 100,
+      cashUsd: 40,
+      dayStartEquityUsd: 40,
+      equityUsd: 40,
+    }
+    const accounts = vi.spyOn(store, 'accounts').mockReturnValue([])
+    const desk = new Desk({
+      engine,
+      store,
+      usage,
+      coins: { byMint: async () => [] },
+      terminal: setup().terminal,
+      judges: { judge: vi.fn(), tune: vi.fn(), steer: vi.fn(), prepare: vi.fn(), activity: [] },
+      now: () => NOON,
+    })
+    open.push(desk)
+    await desk.priceTick()
+    expect(save).not.toHaveBeenCalled()
+    known.mockReturnValue(true)
+    accounts.mockReturnValue([saved])
+    desk.readHistory()
+    expect(desk.accounts.find(({ strategy }) => strategy === 'scalp')).toMatchObject({
+      cashUsd: 40,
+    })
+  })
   it('buys nothing while the database is away, and still runs stops', async () => {
     const { desk, store, market } = await bought()
     vi.spyOn(store, 'canBuy', 'get').mockReturnValue(false)
