@@ -2,9 +2,11 @@ import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest'
 import {
   MOST_VERSIONS,
   finishBlindTurn,
+  fixedSince,
   moveOnWhenUsedUp,
   saveResult,
   takeBlindTurn,
+  testResults,
 } from '../server/db/labResults.ts'
 import type { LabVersion } from '../server/db/labResults.ts'
 import type { Judgement } from '../server/engine/lab.ts'
@@ -29,7 +31,7 @@ const version = (id = 'one'): LabVersion => ({
 })
 const result = (over: Partial<Judgement> = {}): Judgement => ({
   ...{ trades: 60, coins: 20, averagePct: 4, wonPct: 55, surelyAbovePct: 1, chancePct: 0 },
-  ...{ insteadPct: {}, hasPassed: true, why: '', months: [] },
+  ...{ insteadPct: {}, hasPassed: true, isKnown: true, why: '', months: [] },
   ...over,
 })
 const EXPECTED = { lowPct: 1, middlePct: 4, highPct: 7, trades: 60 }
@@ -94,4 +96,22 @@ it('hides newer prices once enough versions saw the old ones', async () => {
   expect(await postgres.count(`blind.candles where at = '2027-01-05'`)).toBe(1)
   expect(await postgres.count('blind.candles')).toBe(1)
   await expect(take()).resolves.toEqual({ from: NOW, to: later, lowPct: 1 })
+})
+it('shows the latest test of the newest version, and knows when prices became new to it', async () => {
+  const { database } = await setup([true, false], 'old')
+  await postgres.run(`update strategy_versions set created_at = '2026-01-01'`)
+  const newest = version('new')
+  await saveResult(database, newest, 'backtest-1', result({ hasPassed: false, why: 'No' }), NOW)
+  await saveResult(database, newest, 'backtest-1', result({ averagePct: 9 }), NOW + 1)
+  const few = result({ trades: 2, hasPassed: false, isKnown: false })
+  await saveResult(database, newest, 'future', few, NOW)
+  const shown = await testResults(database)
+  expect(shown.map(({ stage, hasPassed, averagePct }) => [stage, hasPassed, averagePct])).toEqual([
+    ['backtest-1', true, 9],
+    // Too few trades is neither passed nor failed.
+    ['future', null, 4],
+  ])
+  expect(await fixedSince(database, 'trend@old')).toBe(Date.UTC(2026, 0, 1))
+  expect(await fixedSince(database, 'trend@new')).toBeGreaterThan(Date.UTC(2026, 0, 1))
+  expect(await fixedSince(database, 'trend@none')).toBeNull()
 })

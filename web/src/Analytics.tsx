@@ -17,9 +17,12 @@ import type {
   StrategyId,
   StrategySwitch,
   TargetRecord,
+  TestResult,
+  TestStage,
   Trade,
 } from '../../shared/types.ts'
 import { LINE, LookBars, ModelBars, ResultBars, TargetLines } from './Charts.tsx'
+import { TEST_STAGES } from '../../shared/types.ts'
 import { Periods } from './Periods.tsx'
 import { Button, EXIT, MODEL, STRATEGY, get, pct, share, signed, tone, usd, when } from './lib.tsx'
 
@@ -251,6 +254,46 @@ const modelRow = ({ model, job, calls, failed, ...score }: ModelScore) => ({
   ],
 })
 
+const LENGTH: Record<TestResult['style'], string> = {
+  day: 'Hourly',
+  swing: 'Daily',
+  hold: 'Monthly',
+}
+const STAGES: Record<TestStage, string> = {
+  'backtest-1': 'Backtest 1',
+  'backtest-2': 'Backtest 2',
+  blind: 'Blind test',
+  future: 'Future test',
+}
+function Verdict({ result }: { result: TestResult | undefined }) {
+  if (!result) return <span className="text-soft">not yet</span>
+  const { hasPassed, averagePct, trades, why } = result
+  return (
+    <span title={why}>
+      <b className={hasPassed === null ? '' : hasPassed ? 'text-up' : 'text-down'}>
+        {hasPassed === null ? 'Not known yet' : hasPassed ? 'Passed' : 'Failed'}
+      </b>
+      <span className="block text-[13px] text-soft">
+        {averagePct === null ? '' : `${pct(averagePct)}, `}
+        {trades} {trades === 1 ? 'trade' : 'trades'}
+      </span>
+    </span>
+  )
+}
+const testRows = (tests: TestResult[]) =>
+  [...Map.groupBy(tests, ({ strategy }) => strategy)].map(([strategy, own]) => ({
+    key: strategy,
+    cells: [
+      <span key="name">
+        {strategy}
+        <span className="block text-[13px] font-normal text-soft">{LENGTH[own[0]!.style]}</span>
+      </span>,
+      ...TEST_STAGES.map((stage) => (
+        <Verdict key={stage} result={own.find((result) => result.stage === stage)} />
+      )),
+    ],
+  }))
+
 const PLACE: Record<PickGroup, string> = {
   ready: 'Ready: a strategy wanted it',
   top: 'Top 10, not ready',
@@ -385,6 +428,7 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
   const [report, setReport] = useState<DeskReport | null>(null)
   const [test, setTest] = useState<Backtest | null>(null)
   const [models, setModels] = useState<ModelScore[]>([])
+  const [tests, setTests] = useState<TestResult[]>([])
   const [failed, setFailed] = useState(false)
   const latest = desk.trades[0]?.id
   useEffect(() => {
@@ -394,6 +438,7 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
     return () => clearInterval(timer)
   }, [latest])
   useEffect(() => {
+    void get<TestResult[]>('tests').then(setTests, () => null)
     void get<ModelScore[]>('models').then(setModels, () => null)
     void get<Backtest | null>('backtest').then(setTest, () => null)
   }, [])
@@ -411,6 +456,19 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
         note="By the hour, day, month and year a trade ended in, in your own time. All time holds every trade, also of strategies that were replaced. Backtests are never mixed in."
       >
         <Periods />
+      </Section>
+      <Section
+        title="Tests of every strategy"
+        note="Run again once a day. Both backtests use older prices, the blind test prices that were hidden, and the future test only prices from after the rules were fixed. The future test counts most. Point at a result to see why."
+      >
+        {tests.length ? (
+          <Table
+            head={['Strategy', ...TEST_STAGES.map((stage) => STAGES[stage])]}
+            rows={testRows(tests)}
+          />
+        ) : (
+          <p className="text-soft">The first tests run ten minutes after the start.</p>
+        )}
       </Section>
       {desk.trades.length > 0 && (
         <Section title="Every trade" note="How much each one made or lost, after costs.">

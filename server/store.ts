@@ -8,6 +8,7 @@ import type {
   EquityPoint,
   ModelScore,
   TrialScore,
+  TestResult,
   BundlerCheck,
   CoinListings,
   EarlyRiseRecord,
@@ -29,6 +30,7 @@ import type { Tables } from './db/tables.ts'
 import { readHistory } from './db/history.ts'
 import { benchmarkReadAt, historiesNeeded } from './db/candles.ts'
 import type { CandleRecord, HistoryNeed } from './db/candles.ts'
+import { testResults } from './db/labResults.ts'
 import { periodResults } from './db/periods.ts'
 import type { PeriodResult } from '../shared/periods.ts'
 import { modelScores, trialScores } from './db/models.ts'
@@ -658,6 +660,9 @@ export class Store {
   }
   async trialScores(): Promise<TrialScore[]> {
     return this.#database ? trialScores(this.#database) : []
+  }
+  async testResults(): Promise<TestResult[]> {
+    return this.#database ? testResults(this.#database) : []
   }
   async periodResults(): Promise<PeriodResult[]> {
     return this.#database ? periodResults(this.#database) : []

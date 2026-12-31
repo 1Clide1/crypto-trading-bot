@@ -4,7 +4,13 @@ import { MIN_MCAP_USD } from '../shared/coinRules.ts'
 import { databaseConfig, openDatabase } from './db/connect.ts'
 import type { Database } from './db/connect.ts'
 import { readSeries } from './db/candles.ts'
-import { finishBlindTurn, moveOnWhenUsedUp, saveResult, takeBlindTurn } from './db/labResults.ts'
+import {
+  finishBlindTurn,
+  fixedSince,
+  moveOnWhenUsedUp,
+  saveResult,
+  takeBlindTurn,
+} from './db/labResults.ts'
 import type { LabVersion, Stage } from './db/labResults.ts'
 import { APP_DATABASE } from './db/setup.ts'
 import type { CandleBar } from './engine/candles.ts'
@@ -161,22 +167,22 @@ interface Group {
   lowestUsd: number
   days: number
   isOnce: boolean
-  /** Trades it needs in both backtests and in the blind test. */
-  needed: [number, number, number]
+  /** Trades it needs in both backtests, in the blind test and in the future test. */
+  needed: [number, number, number, number]
 }
 const ESTABLISHED = { lowestUsd: ESTABLISHED_MCAP_USD, days: ESTABLISHED_DAYS, isOnce: false }
 const GROUPS: Group[] = [
   {
     ...{ title: 'Hourly: trades within a day', style: 'day', strategies: DAY_STRATEGIES },
-    ...{ minutes: 5, lowestUsd: MIN_MCAP_USD, days: 0, isOnce: true, needed: [100, 50, 50] },
+    ...{ minutes: 5, lowestUsd: MIN_MCAP_USD, days: 0, isOnce: true, needed: [100, 50, 50, 200] },
   },
   {
     ...{ title: 'Daily: trades of 1 to 30 days', style: 'swing', strategies: SWING_STRATEGIES },
-    ...{ minutes: 60, needed: [50, 25, 25], ...ESTABLISHED },
+    ...{ minutes: 60, needed: [50, 25, 25, 30], ...ESTABLISHED },
   },
   {
     ...{ title: 'Monthly: holding for longer', style: 'hold', strategies: HOLD_STRATEGIES },
-    ...{ minutes: 1_440, needed: [50, 25, 25], ...ESTABLISHED },
+    ...{ minutes: 1_440, needed: [50, 25, 25, 30], ...ESTABLISHED },
   },
 ]
 
@@ -190,19 +196,24 @@ async function marketOf(database: Database, { minutes, lowestUsd, days }: Group,
     ),
   )
   const others: Series[] = all.filter(({ mint }) => BENCHMARKS.includes(mint))
-  return { coins, others, may: whileAllowed(supplyOf, lowestUsd, days) }
+  const metAt = new Map(
+    coins.flatMap(({ bars, metAt }) =>
+      metAt === null || !bars[0] ? [] : [[bars[0], metAt] as const],
+    ),
+  )
+  const may = whileAllowed(supplyOf, lowestUsd, days)
+  /** Without hindsight: a coin counts only from the moment the app had really met it. */
+  const mayOnceMet: Entry = (bars, index) =>
+    bars[index]!.t >= (metAt.get(bars[0]!) ?? Infinity) && may(bars, index)
+  return { coins, others, may, mayOnceMet }
 }
 
 const inPercent = (value: number | null) => (value === null ? 'unknown' : `${value.toFixed(2)}%`)
-function describe(found: Judgement, tradesNeeded: number): string {
+function describe(found: Judgement): string {
   const instead = Object.entries(found.insteadPct)
     .map(([name, value]) => `${name} ${inPercent(value)}`)
     .join(', ')
-  const verdict = found.hasPassed
-    ? 'NOT REJECTED'
-    : found.trades < tradesNeeded
-      ? 'not known yet'
-      : 'rejected'
+  const verdict = found.hasPassed ? 'NOT REJECTED' : !found.isKnown ? 'not known yet' : 'rejected'
   const months = found.months
     .map(({ month, trades, averagePct }) => `${month} ${inPercent(averagePct)} (${trades})`)
     .join(', ')
@@ -235,6 +246,25 @@ async function blindTest(
   const found = judge({ ...strategy, may }, coins, options, group.needed[2], others)
   return (await finishBlindTurn(database, version, turn, found, Date.now())) ? 'passed' : 'failed'
 }
+/**
+ * On prices from after its rules were fixed, and on coins the app had met by then. Nobody could have
+ * known them, so this counts most. It needs time, not another try: it runs again every day.
+ */
+async function futureTest(
+  database: Database,
+  group: Group,
+  strategy: LabStrategy,
+  version: LabVersion,
+) {
+  const from = await fixedSince(database, version.versionId)
+  if (from === null) return
+  const { coins, others, mayOnceMet } = await marketOf(database, group, true)
+  const options = { costPct: COST_PCT, isOnce: group.isOnce, period: { from, to: Infinity } }
+  const needed = group.needed[3]
+  const found = judge({ ...strategy, may: mayOnceMet }, coins, options, needed, others)
+  await saveResult(database, version, 'future', found, Date.now())
+  console.info(`${strategy.name}, future: ${describe(found)}`)
+}
 const idOf = (name: string) => `lab-${name.split(':')[0]!.toLowerCase()}`
 
 if (import.meta.main) {
@@ -258,12 +288,13 @@ if (import.meta.main) {
       const run = async (stage: Stage, period: typeof first, costPct: number, needed: number) => {
         const options = { costPct, isOnce: group.isOnce, period }
         const found = judge({ ...strategy, may }, coins, options, needed, others)
-        console.info(`${strategy.name}, ${stage}: ${describe(found, needed)}`)
+        console.info(`${strategy.name}, ${stage}: ${describe(found)}`)
         await saveResult(writing, version, stage, found, Date.now())
         return found
       }
       const one = await run('backtest-1', first, COST_PCT, group.needed[0])
       const two = await run('backtest-2', second, 1.5 * COST_PCT, group.needed[1])
+      await futureTest(writing, group, strategy, version)
       if (one.hasPassed && two.hasPassed)
         console.info(`${strategy.name}, blind: ${await blindTest(writing, group, strategy, two)}`)
     }

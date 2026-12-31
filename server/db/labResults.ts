@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import { sql } from 'kysely'
+import type { TestResult, TestStage } from '../../shared/types.ts'
 import type { Judgement } from '../engine/lab.ts'
 import type { Database } from './connect.ts'
 
-export type Stage = 'backtest-1' | 'backtest-2' | 'blind'
+export type Stage = TestStage
 export interface LabVersion {
   strategyId: string
   name: string
@@ -55,6 +56,46 @@ export interface BlindTurn {
   to: number
   /** Written down before anyone looked. The result may not be worse. */
   lowPct: number
+}
+
+/** From when on prices are new to a version: the moment its rules were first saved. */
+export async function fixedSince(database: Database, versionId: string): Promise<number | null> {
+  const row = await database
+    .selectFrom('strategy_versions')
+    .select('created_at')
+    .where('id', '=', versionId)
+    .executeTakeFirst()
+  return row?.created_at.getTime() ?? null
+}
+
+/** The latest of each test, for the newest version of every strategy in the lab. */
+export async function testResults(database: Database): Promise<TestResult[]> {
+  const { rows } = await sql<{
+    name: string
+    style: TestResult['style']
+    stage: Stage
+    at: Date
+    has_passed: boolean
+    trades: number
+    average_pct: number | null
+    is_known: boolean
+    why: string
+  }>`
+    with newest as (
+      select distinct on (strategy_id) id, strategy_id from strategy_versions
+      where created_by = 'the lab' order by strategy_id, version desc
+    )
+    select distinct on (strategies.style, strategies.name, stage) strategies.name, strategies.style,
+      stage, at, has_passed, trades, average_pct::float8,
+      coalesce((details ->> 'isKnown')::boolean, false) as is_known, details ->> 'why' as why
+    from backtests join newest on newest.id = strategy_version_id
+    join strategies on strategies.id = newest.strategy_id
+    order by strategies.style, strategies.name, stage, at desc`.execute(database)
+  return rows.map((row) => ({
+    ...{ strategy: row.name, style: row.style, stage: row.stage, at: row.at.getTime() },
+    hasPassed: row.is_known ? row.has_passed : null,
+    ...{ trades: row.trades, averagePct: row.average_pct, why: row.why },
+  }))
 }
 
 /**

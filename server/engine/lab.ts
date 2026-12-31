@@ -209,6 +209,8 @@ export interface Judgement extends LabResult {
   /** By the month a trade was bought in, oldest first, so one lucky month shows. */
   months: { month: string; trades: number; averagePct: number }[]
   hasPassed: boolean
+  /** False with too few trades: then it neither passed nor failed. */
+  isKnown: boolean
   why: string
 }
 /** Passed only with enough trades, a profit that is hardly luck, and more than random buying made. */
@@ -245,6 +247,7 @@ export function judge(
     insteadPct: instead,
     months: monthsOf(trades),
     hasPassed: problem === null,
+    isKnown: result.trades >= tradesNeeded,
     why: problem ?? 'It made money after costs, more than random buying, and hardly by luck.',
   }
 }

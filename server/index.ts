@@ -1,3 +1,5 @@
+import { spawn } from 'node:child_process'
+import type { ChildProcess } from 'node:child_process'
 import { createServer } from 'node:http'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { readFile } from 'node:fs/promises'
@@ -269,6 +271,22 @@ function onStoreChange() {
       : `The database is away (${problem}). Stops keep working; nothing new is bought.`,
   )
 }
+/**
+ * Every strategy is tested again once a day. In a process of its own, because it calculates for a
+ * while and a stop-loss must never wait for that.
+ */
+const lab = { at: 0, run: null as ChildProcess | null }
+function testStrategies() {
+  const isDue = Date.now() - lab.at >= 24 * 60 * 60_000 && Date.now() - startedAt >= 10 * 60_000
+  if (!isDue || lab.run || !database || !store.health.isUp) return
+  lab.at = Date.now()
+  lab.run = spawn(process.execPath, ['server/lab.ts'], { stdio: 'ignore', windowsHide: true })
+  lab.run.on('error', () => (lab.run = null))
+  lab.run.on('close', (code) => {
+    lab.run = null
+    if (code) desk.say('desk', 'warn', 'The daily test of the strategies did not finish.')
+  })
+}
 const MINUTE = 60_000
 const startedAt = Date.now()
 store.saveUptime(startedAt, startedAt)
@@ -352,6 +370,7 @@ setInterval(() => {
   void listings.work().catch(() => {})
   void origins.work().catch(() => {})
   void earlyRises.work().catch(() => {})
+  testStrategies()
   void refreshMet().catch(() => {})
   void looks.work().catch(() => {})
   void trials.work().catch(() => {})
@@ -575,6 +594,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       return void req.on('close', () => clients.delete(res))
     }
     if (req.method === 'GET' && name === 'analytics') return json(res, 200, desk.analytics())
+    if (req.method === 'GET' && name === 'tests') return json(res, 200, await store.testResults())
     if (req.method === 'GET' && name === 'periods')
       return json(res, 200, await store.periodResults())
     if (req.method === 'GET' && name === 'models') return json(res, 200, await store.modelScores())
@@ -630,6 +650,7 @@ async function shutdown() {
   signIns.stop()
   marketFeed.stop()
   candleLog.stop()
+  lab.run?.kill()
   await vite?.close()
   store.saveUptime(startedAt, Date.now(), 'closed')
   await store.close()

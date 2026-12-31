@@ -142,6 +142,7 @@ export async function benchmarkReadAt(
 interface SeriesRow {
   name: string
   supply: number | null
+  met_at: Date | null
   bars: [number, number, number, number, number, number | null][]
 }
 async function readOne(database: Database, id: number, isBlind: boolean): Promise<SeriesRow[]> {
@@ -153,6 +154,7 @@ async function readOne(database: Database, id: number, isBlind: boolean): Promis
     select coalesce(benchmark, mint) as name,
       (select (mcap_usd / price_usd)::float8 from prices
         where prices.mint = candle_series.mint and mcap_usd > 0 order by at desc limit 1) as supply,
+      (select first_seen_at from coins where coins.mint = candle_series.mint) as met_at,
       json_agg(json_build_array(extract(epoch from at) * 1000, open::float8, high::float8,
         low::float8, close::float8, volume_usd::float8) order by at) as bars
     from candle_series join ${from} on known.series_id = candle_series.id
@@ -166,7 +168,7 @@ export async function readSeries(
   minutes: number,
   /** Only while a version has its turn at the blind test. */
   isBlind = false,
-): Promise<(Series & { supply: number | null })[]> {
+): Promise<(Series & { supply: number | null; metAt: number | null })[]> {
   const known = await database
     .selectFrom('candle_series')
     .select('id')
@@ -178,8 +180,8 @@ export async function readSeries(
     async (before, { id }) => [...(await before), ...(await readOne(database, id, isBlind))],
     Promise.resolve([]),
   )
-  return rows.map(({ name, supply, bars }) => ({
-    ...{ mint: name, supply },
+  return rows.map(({ name, supply, met_at, bars }) => ({
+    ...{ mint: name, supply, metAt: met_at?.getTime() ?? null },
     bars: bars.map(([at, open, high, low, close, volume]) => ({
       ...{ t: at, o: open, h: high, l: low, c: close, v: volume },
     })),

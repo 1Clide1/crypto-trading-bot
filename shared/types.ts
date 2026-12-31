@@ -753,6 +753,20 @@ export interface ModelScore {
   /** From 0, always right and sure, to 1. Always saying 50% scores 0.25. */
   error: number | null
 }
+export const TEST_STAGES = ['backtest-1', 'backtest-2', 'blind', 'future'] as const
+export type TestStage = (typeof TEST_STAGES)[number]
+/** The latest result of one test of the newest version of a strategy. */
+export interface TestResult {
+  strategy: string
+  style: 'day' | 'swing' | 'hold'
+  stage: TestStage
+  at: number
+  /** null: too few trades to say. */
+  hasPassed: boolean | null
+  trades: number
+  averagePct: number | null
+  why: string
+}
 export interface PickResult {
   group: PickGroup
   known: number
