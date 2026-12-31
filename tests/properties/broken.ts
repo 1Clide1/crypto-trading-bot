@@ -761,7 +761,8 @@ export const BROKEN: Broken[] = [
     'A safety report that was not read blocks a buy',
     'server/engine/funnel.ts',
     `if (coin.rugRisks === null)`,
-    `if (false as boolean)`,
+    `if (coin.rugRisks === null) return null
+  if (coin.rugRisks === null)`,
     'sixthReview',
   ),
   broken(
