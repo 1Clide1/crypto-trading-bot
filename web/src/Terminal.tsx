@@ -154,7 +154,7 @@ function Row({ coin, act }: { coin: FeedCoin; act: Act }) {
             {!!coin.wallets?.bought && (
               <b
                 className="shrink-0 rounded-full bg-well px-2 text-[13px] leading-tight"
-                title={`${coin.wallets.bought} tracked traders bought it in 24 hours, ${coin.wallets.holding} still hold it, ${coin.wallets.selling} sold in the last hour`}
+                title={`${coin.wallets.bought} tracked traders bought it in 24 hours, ${coin.wallets.holding} still hold it (${coin.wallets.confirmed} of them proven to make money), ${coin.wallets.selling} sold in the last hour`}
               >
                 {coin.wallets.bought} {coin.wallets.bought === 1 ? 'trader' : 'traders'}
               </b>

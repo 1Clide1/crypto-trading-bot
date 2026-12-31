@@ -2,13 +2,18 @@ import { useEffect, useState } from 'react'
 import { nameOfLaunchpad } from '../../shared/launchpads.ts'
 import { WALLET_RULES } from '../../shared/wallets.ts'
 import type { WalletRow, WalletStatus } from '../../shared/wallets.ts'
-import { Button, Problem, get, post, useAction, when } from './lib.tsx'
+import { Button, Problem, get, post, signed, useAction, when } from './lib.tsx'
 
 const STATUS: Record<WalletStatus, { name: string; look: string }> = {
   on: { name: 'Counts', look: 'bg-mint text-on-fill' },
   candidate: { name: 'Being checked', look: 'bg-well' },
   off: { name: 'Off', look: 'bg-well text-soft' },
   dropped: { name: 'Left out', look: 'bg-well text-soft' },
+}
+const PROFIT: Record<WalletRow['profit']['verdict'], { name: string; look: string }> = {
+  confirmed: { name: 'Makes money, confirmed', look: 'text-up' },
+  unknown: { name: 'Not proven yet', look: 'text-soft' },
+  losing: { name: 'Loses money', look: 'text-down' },
 }
 const ORDER: WalletStatus[] = ['on', 'candidate', 'off', 'dropped']
 const REFRESH_MS = 15_000
@@ -24,6 +29,7 @@ const isRow = (value: unknown): value is Answer =>
 function Row({ row, onChange }: { row: WalletRow; onChange: () => void }) {
   const { error, busy, run } = useAction()
   const { address, label, status, note, trades30d, split, lastTradeAt, graded, up } = row
+  const { profit, sources } = row
   const isOff = status === 'off' || status === 'dropped'
   const parts = Object.entries(split).toSorted(([, left], [, right]) => right - left)
   return (
@@ -31,7 +37,8 @@ function Row({ row, onChange }: { row: WalletRow; onChange: () => void }) {
       <span className="min-w-0">
         <b className="block truncate">{label}</b>
         <span className="text-[13px] text-soft">
-          {address.slice(0, 4)}…{address.slice(-4)}
+          {address.slice(0, 4)}…{address.slice(-4)}, from{' '}
+          {sources.map((source) => (source === 'user' ? 'your list' : source)).join(' and ')}
         </span>
       </span>
       <span>
@@ -39,6 +46,11 @@ function Row({ row, onChange }: { row: WalletRow; onChange: () => void }) {
           {STATUS[status].name}
         </b>
         <span className="block text-[13px] text-soft">{note}</span>
+        <span className={`block text-[13px] ${PROFIT[profit.verdict].look}`}>
+          {PROFIT[profit.verdict].name}
+          {profit.coins > 0 &&
+            `: ${signed(profit.netUsd)} on ${profit.coins} coins, ${profit.won} won${profit.forgotten ? `, ${profit.forgotten} never sold` : ''}`}
+        </span>
       </span>
       <span className="text-[13px]">
         {trades30d} trades{lastTradeAt === null ? '' : `, last ${when(lastTradeAt)}`}
@@ -97,8 +109,15 @@ export function Wallets() {
           to the people who follow them. Only trades the wallet signed and paid for count, not coins
           that strangers send. Somebody with several wallets counts once.
         </p>
+        <p className="mt-2 max-w-prose text-soft">
+          Whether somebody makes money is worked out here from their own trades on Solana, never
+          from what a list or a channel says. Confirmed means at least 20 finished coins, half of
+          them won and a profit in total. Coins that were never sold count as lost.
+        </p>
         <p className="mt-1">
-          <b>{rows.filter(({ status }) => status === 'on').length}</b> count now, of {rows.length}.
+          <b>{rows.filter(({ profit }) => profit.verdict === 'confirmed').length}</b> confirmed to
+          make money. <b>{rows.filter(({ status }) => status === 'on').length}</b> count now, of{' '}
+          {rows.length}.
           {answer?.waiting
             ? ` ${answer.waiting.toLocaleString()} transactions still have to be read.`
             : ''}
@@ -137,7 +156,11 @@ export function Wallets() {
         {ORDER.flatMap((status) =>
           rows
             .filter((row) => row.status === status)
-            .toSorted((left, right) => right.trades30d - left.trades30d)
+            .toSorted(
+              (left, right) =>
+                Number(right.profit.verdict === 'confirmed') -
+                  Number(left.profit.verdict === 'confirmed') || right.trades30d - left.trades30d,
+            )
             .map((row) => <Row key={row.address} row={row} onChange={again} />),
         )}
       </ul>

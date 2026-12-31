@@ -1,3 +1,5 @@
+import { walletProfit } from '../shared/walletProfit.ts'
+import type { WalletProfit } from '../shared/walletProfit.ts'
 import { interestIn, judgeWallet } from '../shared/wallets.ts'
 import type { TrackedWallet, WalletInterest } from '../shared/wallets.ts'
 import type { Candidate, Settings } from '../shared/types.ts'
@@ -58,6 +60,8 @@ export class WalletWatch {
   #seen = new Set<string>()
   #launchpads = new Map<string, string | null>()
   #interest = new Map<string, WalletInterest>()
+  /** What each wallet really made, worked out together with who counts. */
+  profits = new Map<string, WalletProfit>()
   #lookedAt = 0
   #readAt = 0
   #judgedAt = 0
@@ -179,7 +183,12 @@ export class WalletWatch {
   }
   #refresh(now: number) {
     const { store } = this.#deps
-    this.#interest = interestIn(store.walletTrades(), store.wallets(), now)
+    this.#interest = interestIn(
+      store.walletTrades(),
+      store.wallets(),
+      now,
+      (wallet) => this.profits.get(wallet)?.verdict ?? 'unknown',
+    )
   }
 
   /** Who counts is decided again and again, from what each wallet really did. */
@@ -196,6 +205,7 @@ export class WalletWatch {
     const { launchpads } = settings()
     const byWallet = Map.groupBy(trades, ({ wallet }) => wallet)
     const isOn = (id: string) => launchpads[id] === 'full'
+    this.profits = new Map([...byWallet].map(([address, own]) => [address, walletProfit(own, now)]))
     const stillWaiting = new Set(this.#waiting.map(({ wallet }) => wallet))
     for (const wallet of store.wallets().values()) {
       const own = byWallet.get(wallet.address) ?? []

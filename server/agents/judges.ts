@@ -194,6 +194,7 @@ export function judgeState(coin: Candidate) {
           well_known_traders: {
             bought_in_24h: coin.wallets.bought,
             still_hold: coin.wallets.holding,
+            of_these_proven_to_make_money: coin.wallets.confirmed,
             sold_in_last_hour: coin.wallets.selling,
           },
         }

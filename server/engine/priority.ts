@@ -36,7 +36,8 @@ function walletPoints({ wallets }: Candidate): number {
   // Well-known traders can sell to the people who follow them.
   return wallets.selling > wallets.holding
     ? 0
-    : Math.min(MOST_WALLET_POINTS, wallets.holding * WALLET_POINTS)
+    : // Somebody who was found to make money counts twice.
+      Math.min(MOST_WALLET_POINTS, (wallets.holding + wallets.confirmed) * WALLET_POINTS)
 }
 /** Points for a size that day trading looks at first. */
 const FOCUS_POINTS = 5

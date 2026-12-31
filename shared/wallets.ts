@@ -1,3 +1,5 @@
+import type { WalletProfit } from './walletProfit.ts'
+
 const HOUR = 60 * 60_000
 const DAY = 24 * HOUR
 
@@ -40,6 +42,8 @@ export interface WalletRow extends Pick<
   /** Different coins it bought whose next hours are known, and how many gained 10% first. */
   graded: number
   up: number
+  profit: WalletProfit
+  sources: string[]
 }
 
 export const WALLET_RULES = {
@@ -84,10 +88,13 @@ export function parseWallets(text: string): {
     if (!ADDRESS.test(address)) skipped.count++
     else if (!found.has(address)) found.set(address, label.trim().slice(0, 60) || 'no name')
   }
-  const export_ =
-    /"(?:trackedWalletAddress|address)"\s*:\s*"([^"]+)"\s*,\s*"(?:name|label)"\s*:\s*"([^"]*)"/g
-  for (const [, address, name] of text.matchAll(export_)) add(address ?? '', name ?? '')
-  for (const line of text.replace(export_, '').split('\n')) {
+  // The programs that export such lists write the name before or after the address.
+  const entries = /\{[^{}]*\}/g
+  for (const [entry] of text.matchAll(entries)) {
+    const address = /"(?:trackedWalletAddress|address)"\s*:\s*"([^"]+)"/.exec(entry)?.[1]
+    if (address) add(address, /"(?:name|label)"\s*:\s*"([^"]*)"/.exec(entry)?.[1] ?? '')
+  }
+  for (const line of text.replace(entries, '').split('\n')) {
     const [address, ...name] = line.trim().split(/[\s,;]+/)
     if (address && (ADDRESS.test(address) || /^0x[0-9a-f]{40}$/i.test(address)))
       add(address, name.join(' '))
@@ -100,6 +107,8 @@ export function parseWallets(text: string): {
 
 /** What tracked wallets do with one coin. A clue about what is popular, never a reason to buy. */
 export interface WalletInterest {
+  /** Of those who hold it, how many were found to really make money. */
+  confirmed: number
   /** Different people who bought in the last day. */
   bought: number
   holding: number
@@ -117,9 +126,15 @@ export function interestIn(
   trades: WalletTrade[],
   wallets: ReadonlyMap<string, TrackedWallet>,
   now: number,
+  /** What is known about each wallet's own results. */
+  verdictOf: (wallet: string) => WalletProfit['verdict'] = () => 'unknown',
 ): Map<string, WalletInterest> {
   const counted = trades.filter(
-    ({ wallet, at }) => wallets.get(wallet)?.status === 'on' && now - at < RECENT_MS,
+    ({ wallet, at }) =>
+      wallets.get(wallet)?.status === 'on' &&
+      now - at < RECENT_MS &&
+      // Following someone who loses money is worse than following nobody.
+      verdictOf(wallet) !== 'losing',
   )
   return new Map(
     [...Map.groupBy(counted, ({ mint }) => mint)].flatMap(([mint, own]) => {
@@ -129,10 +144,13 @@ export function interestIn(
       const total = (list: WalletTrade[], side: WalletTrade['side']) =>
         list.filter((trade) => trade.side === side).reduce((sum, { tokens }) => sum + tokens, 0)
       const buyers = [...people.values()].filter((list) => total(list, 'buy') > 0)
+      const holders = buyers.filter((list) => total(list, 'sell') < total(list, 'buy') * (1 - DUST))
       const interest: WalletInterest = {
         bought: buyers.length,
-        holding: buyers.filter((list) => total(list, 'sell') < total(list, 'buy') * (1 - DUST))
-          .length,
+        holding: holders.length,
+        confirmed: holders.filter((list) =>
+          list.some(({ wallet }) => verdictOf(wallet) === 'confirmed'),
+        ).length,
         selling: [...people.values()].filter((list) =>
           list.some(({ side, at }) => side === 'sell' && now - at < SELLING_MS),
         ).length,

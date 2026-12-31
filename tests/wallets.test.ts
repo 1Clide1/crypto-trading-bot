@@ -190,7 +190,9 @@ describe('what they are in', () => {
   it('moves a coin up only a little, and not while they are selling', () => {
     const rank = (holding: number, selling: number) =>
       priorityOf({
-        candidate: candidate({ wallets: { bought: 5, holding, selling, lastBuyAt: NOW } }),
+        candidate: candidate({
+          wallets: { bought: 5, holding, confirmed: 0, selling, lastBuyAt: NOW },
+        }),
         ...{ score: { total: 50, parts: [] }, signals: [] },
       })
     const without = rank(0, 0)

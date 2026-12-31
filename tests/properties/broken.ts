@@ -172,6 +172,20 @@ export const BROKEN: Broken[] = [
     'tests/wallets',
   ),
   broken(
+    'Coins a trader never sold count as lost',
+    'shared/walletProfit.ts',
+    'if (!isSold && now - lastAt < FORGOTTEN_MS) return null',
+    'if (!isSold) return null',
+    'tests/walletProfit',
+  ),
+  broken(
+    'Nobody who loses money is followed',
+    'shared/wallets.ts',
+    "verdictOf(wallet) !== 'losing'",
+    '(true as boolean)',
+    'tests/walletProfit',
+  ),
+  broken(
     'Several wallets of one person count once',
     'shared/wallets.ts',
     'personOf(wallets.get(wallet)!)',

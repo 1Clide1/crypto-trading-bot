@@ -47,6 +47,8 @@ import { PriceLog } from './priceLog.ts'
 import { Tryouts } from './tryouts.ts'
 import { Terminal } from './terminal.ts'
 import { WalletWatch } from './walletWatch.ts'
+import { WalletChannels } from './walletChannels.ts'
+import { walletProfit } from '../shared/walletProfit.ts'
 import { parseWallets } from '../shared/wallets.ts'
 import type { WalletRow } from '../shared/wallets.ts'
 import { MOST_SAVED, SavedCoins } from './savedCoins.ts'
@@ -105,6 +107,25 @@ const walletWatch = new WalletWatch({
       mints.map((mint) => [mint, found.get(mint) ?? (mint.endsWith('pump') ? 'pump-fun' : null)]),
     )
   },
+})
+const MOST_WALLETS = 400
+/** New ones have to prove themselves. A wallet that is known only gets the other source added. */
+function addWallets(wallets: { address: string; label: string }[], source: string) {
+  for (const { address, label } of wallets) {
+    const known = store.wallets().get(address)
+    if (known && !known.sources.includes(source))
+      store.saveWallet({ ...known, sources: [...known.sources, source] })
+    if (known || store.wallets().size >= MOST_WALLETS) continue
+    store.saveWallet({
+      ...{ address, label, sources: [source], status: 'candidate', note: 'Not checked yet' },
+      ...{ trades30d: 0, split: {}, addedAt: Date.now(), readTo: 0 },
+    })
+  }
+}
+const walletChannels = new WalletChannels({
+  store,
+  settings: () => desk.settings,
+  add: addWallets,
 })
 const fill = (coins: Candidate[]) =>
   walletWatch.fill(
@@ -435,6 +456,7 @@ setInterval(() => {
   void looks.work().catch(() => {})
   void trials.work().catch(() => {})
   void walletWatch.work().catch(() => {})
+  void walletChannels.work().catch(() => {})
   void saved.work().catch(() => {})
   void marketWatch.work().catch(() => {})
   void candleLog.work().catch(() => {})
@@ -508,6 +530,9 @@ const settingsSchema: z.ZodType<Settings> = z
     localModel: z.string().max(200).nullable(),
     localModelAuto: z.boolean(),
     savedCoins: z.array(savedCoin).max(MOST_SAVED),
+    walletChannels: z
+      .array(z.string().regex(/^\w{4,40}$/, 'That is not the name of a Telegram channel.'))
+      .max(5),
     usageWarnPct: num(10, 97),
     usageStopPct: num(20, 98),
     grokDailyTokenBudget: num(10_000, 1e10),
@@ -645,15 +670,11 @@ const actions: Record<string, (body: Body) => unknown> = {
   'wallets/add': (body) => {
     const { wallets, skipped } = parseWallets(z.string().max(200_000).parse(body['list']))
     if (!wallets.length) throw new Error('There is no Solana address in that text.')
-    const fresh = wallets.filter(({ address }) => !store.wallets().has(address))
-    if (store.wallets().size + fresh.length > MOST_WALLETS)
+    const known = wallets.filter(({ address }) => store.wallets().has(address)).length
+    if (store.wallets().size + wallets.length - known > MOST_WALLETS)
       throw new Error(`At most ${MOST_WALLETS} wallets can be followed for free.`)
-    for (const wallet of fresh)
-      store.saveWallet({
-        ...{ ...wallet, sources: ['user'], status: 'candidate', note: 'Not checked yet' },
-        ...{ trades30d: 0, split: {}, addedAt: Date.now(), readTo: 0 },
-      })
-    return { added: fresh.length, known: wallets.length - fresh.length, skipped }
+    addWallets(wallets, 'user')
+    return { added: wallets.length - known, known, skipped }
   },
   'wallets/switch': (body) => {
     const { address, isOn } = z
@@ -689,7 +710,6 @@ const actions: Record<string, (body: Body) => unknown> = {
   'models/test': (body) => signIns.test(provider.parse(body['provider'])),
 }
 
-const MOST_WALLETS = 300
 async function walletRows(): Promise<{
   rows: WalletRow[]
   waiting: number
@@ -702,6 +722,8 @@ async function walletRows(): Promise<{
     ...{ trades30d: wallet.trades30d, split: wallet.split },
     lastTradeAt: last.get(wallet.address) ?? null,
     ...(results.get(wallet.address) ?? { graded: 0, up: 0 }),
+    profit: walletWatch.profits.get(wallet.address) ?? walletProfit([], Date.now()),
+    sources: wallet.sources,
   }))
   return { rows, waiting: walletWatch.waiting, problem: walletWatch.problem }
 }

@@ -61,6 +61,7 @@ What was asked for, and where it stands. The plan itself is in [LEARNING_LOOP.md
 | Heads-up at 80% and 90% of a limit, and work goes on after the reset       | Built                                                                                                                 |
 | Paper trades say what is held, by which strategy and what sells it         | Built                                                                                                                 |
 | The best local model works by default, named after the model               | Built                                                                                                                 |
+| Confirm which traders really make money, and find more of them             | Built: worked out from their own trades. A public Telegram channel adds more                                          |
 | Splash screen and guided first start with a character                      | Not started. Comes last                                                                                               |
 | Hourly, daily, monthly, yearly and all-time tests: back, blind and future  | Results per period, backtests and blind test at three lengths built, v0.8.0. The future test for longer trades is not |
 | More strategies with evidence that they work                               | Not started, step 6                                                                                                   |

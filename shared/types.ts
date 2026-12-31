@@ -422,6 +422,8 @@ export interface Settings {
   localModelAuto: boolean
   /** What the user keeps an eye on. */
   savedCoins: SavedCoin[]
+  /** Public Telegram channels that name the wallets of traders. */
+  walletChannels: string[]
   usageWarnPct: number
   usageStopPct: number
   grokDailyTokenBudget: number
@@ -467,6 +469,7 @@ export const DEFAULT_SETTINGS: Settings = {
   localModel: null,
   localModelAuto: true,
   savedCoins: [],
+  walletChannels: ['KOLWalletAlert'],
   usageWarnPct: 95,
   usageStopPct: 98,
   grokDailyTokenBudget: 2_000_000,
