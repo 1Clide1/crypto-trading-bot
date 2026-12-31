@@ -181,7 +181,10 @@ describe('whether a model is good enough', () => {
     writeFileSync(engine, '')
     const locals = new Locals({
       ...{ scores: () => scores, onChange: () => {}, card },
-      settings: () => ({ localEngine: engine, localFolders: [], localModel: 'bad' }),
+      settings: () => ({
+        ...{ localEngine: engine, localFolders: [], localModel: 'bad' },
+        providers: { claude: true, grok: true, local: true },
+      }),
       files: () => Promise.resolve([file('bad'), file('new'), file('huge', 20 * GIB)]),
     })
     const ready = await locals.isReady()
@@ -196,6 +199,23 @@ describe('whether a model is good enough', () => {
     // The chosen one is asked last, so it stays loaded.
     expect(locals.rivals).toEqual(['new', 'bad'])
   })
+})
+
+it('gives the graphics card back at once when it is switched off', async () => {
+  const { engine } = engineWith()
+  const providers = { claude: true, grok: false, local: true }
+  const locals = new Locals({
+    ...{ engine, scores: () => [], onChange: () => {}, card },
+    settings: () => ({ localEngine: 'x', localFolders: [], localModel: 'small', providers }),
+    files: () => Promise.resolve([file('small')]),
+  })
+  await locals.look()
+  await locals.ask({ ...request('hi'), model: 'small' })
+  await locals.look()
+  expect(engine.loaded).toBe('small')
+  providers.local = false
+  await locals.look()
+  expect(engine.loaded).toBeNull()
 })
 
 describe('who does what', () => {

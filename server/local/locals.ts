@@ -15,7 +15,7 @@ const GIB = 1024 ** 3
 /** Where this app puts what it downloads. The folders of other apps are only read. */
 export const OWN_FOLDER = path.resolve('data/models')
 
-type LocalSettings = Pick<Settings, 'localEngine' | 'localFolders' | 'localModel'>
+type LocalSettings = Pick<Settings, 'localEngine' | 'localFolders' | 'localModel' | 'providers'>
 interface LocalDeps {
   settings: () => LocalSettings
   scores: () => TrialScore[]
@@ -76,6 +76,8 @@ export class Locals {
 
   /** Looks at the folders and the graphics card. Called often, and only looks now and then. */
   async look(isForced = false): Promise<void> {
+    // Switched off: the graphics card belongs to other programs again, at once.
+    if (!this.#deps.settings().providers.local && this.#engine.loaded) await this.#engine.stop()
     if (!isForced && Date.now() - this.#lookedAt < LOOK_AGAIN_MS) return
     this.#lookedAt = Date.now()
     const { localFolders } = this.#deps.settings()
