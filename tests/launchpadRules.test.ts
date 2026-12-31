@@ -321,7 +321,13 @@ describe('coins that are worth $1M about an hour after they are made', () => {
     const rises = new EarlyRises({ store, peakUsd, now: () => clock.now })
     const seen = (ageMinutes: number | null, mcapUsd = 5e6, mint = BLANK) =>
       rises.fill([candidate({ mint, ageMinutes, mcapUsd, fetchedAt: clock.now })])[0]!.earlyRise
-    return { clock, store, peakUsd, rises, seen }
+    /** Two lists, a minute apart, that say the same. */
+    const seenTwice = (...facts: Parameters<typeof seen>) => {
+      seen(...facts)
+      clock.now += MIN
+      return seen(...facts)
+    }
+    return { clock, store, peakUsd, rises, seen, seenTwice }
   }
   it('are kept out at once, and for good once a second list says the same', () => {
     const { clock, store, seen } = setup()
@@ -345,22 +351,33 @@ describe('coins that are worth $1M about an hour after they are made', () => {
     [999_999, 'fine'],
     [null, 'unchecked'],
   ])('are found later from a peak of %s', async (peak, verdict) => {
-    const { seen, rises, peakUsd, clock } = setup(peak)
-    expect(seen(3 * 60)).toBe('unchecked')
+    const { seen, seenTwice, rises, peakUsd, clock } = setup(peak)
+    // Two looks at nearly the same moment are one reading.
+    seen(3 * 60)
+    clock.now += 10_000
+    seen(3 * 60)
+    await rises.work()
+    expect(peakUsd).not.toHaveBeenCalled()
+    expect(seenTwice(3 * 60)).toBe('unchecked')
     await rises.work()
     expect(seen(3 * 60)).toBe(verdict)
     clock.now += 15_000
     await rises.work()
     expect(peakUsd).toHaveBeenCalledTimes(1)
   })
+  it('are not checked again while the earlier answers cannot be read', () => {
+    const { seenTwice, rises, store } = setup()
+    vi.spyOn(store, 'hasReadHistory', 'get').mockReturnValue(false)
+    expect([seenTwice(300), rises.waiting]).toEqual(['unchecked', 0])
+  })
   it('cannot be checked when they are too old or their age is not known', () => {
     const { seen, rises } = setup()
     expect([seen(200 * 24 * 60), seen(null), rises.waiting]).toEqual(['old', 'unchecked', 0])
   })
   it('are checked slowly, those large enough to buy first', async () => {
-    const { seen, rises, peakUsd } = setup()
-    seen(300, 2e5, 'Small')
-    seen(300, 5e6, 'Large')
+    const { seenTwice, rises, peakUsd } = setup()
+    seenTwice(300, 2e5, 'Small')
+    seenTwice(300, 5e6, 'Large')
     await rises.work()
     await rises.work()
     expect(peakUsd.mock.calls.map(([{ mint }]) => mint)).toEqual(['Large'])
@@ -378,9 +395,12 @@ describe('coins that are worth $1M about an hour after they are made', () => {
   })
 
   /** Candles of five minutes: [minutes after it was made, close]. The coin is worth price × 1M. */
-  const peakOf = (candles: [number, number][]) => {
-    const coin = candidate({ ageMinutes: 600, fetchedAt: NOON, priceUsd: 2, mcapUsd: 2e6 })
+  const peakOf = (candles: [number, number][], leftCurveAfter?: number) => {
     const born = NOON - 600 * MIN
+    const coin = candidate({
+      ...{ ageMinutes: 600, fetchedAt: NOON, priceUsd: 2, mcapUsd: 2e6 },
+      ...(leftCurveAfter === undefined ? {} : { graduatedAt: born + leftCurveAfter * MIN }),
+    })
     const list = candles.map(([minutes, close]) => {
       const startedAt = (born + minutes * MIN) / 1000
       return [startedAt, close, close * 9, close, close, 1]
@@ -391,10 +411,14 @@ describe('coins that are worth $1M about an hour after they are made', () => {
     expect(await peakOf([[0, 0.1], [85, 0.8], [90, 7]])).toBeCloseTo(8e5) // prettier-ignore
     expect(await peakOf([[0, 0.1], [85, 1.2]])).toBeCloseTo(1.2e6) // prettier-ignore
   })
-  it('are unknown without candles, unless the pool opened later at a low price', async () => {
+  it('are unknown when the first candles are missing, unless the coin was on its curve', async () => {
     expect(await peakOf([])).toBeNull()
-    expect(await peakOf([[200, 0.05]])).toBeCloseTo(5e4)
-    expect(await peakOf([[200, 3]])).toBeNull()
+    expect(await peakOf([[200, 0.05]])).toBeNull()
+    expect(await peakOf([[60, 0.05]])).toBeNull()
+    expect(await peakOf([[200, 0.05]], 60)).toBeNull()
+    expect(await peakOf([[60, 0.05]], 60)).toBeCloseTo(5e4)
+    expect(await peakOf([[200, 0.05]], 200)).toBeCloseTo(5e4)
+    expect(await peakOf([[200, 3]], 200)).toBeNull()
   })
 })
 

@@ -50,9 +50,8 @@ const candles = (rows: [minute: number, price: number][]) => () =>
     },
   })
 
-/** Marked `fails` until each is fixed. Then remove `.fails`, and it guards the fix. */
 describe('findings of the fourth review', () => {
-  it.fails('a coin remembered as a scam stays one, also when the database is late', async () => {
+  it('a coin remembered as a scam stays one, also when the database is late', async () => {
     const coin = coinAt()
     const first = await openStore()
     first.store.saveEarlyRise({
@@ -71,7 +70,7 @@ describe('findings of the fourth review', () => {
     expect(elsewhere.store.earlyRises().get(coin.mint)!.verdict).toBe('jumped')
     expect(rises.fill([coin])[0]!.earlyRise).toBe('jumped')
   })
-  it.fails('one wrong price in a list does not clear a scam for good', async () => {
+  it('one wrong price in a list does not clear a scam for good', async () => {
     const read = candles([
       [0, 0.1],
       [30, 0.5],
@@ -83,20 +82,21 @@ describe('findings of the fourth review', () => {
     const rises = new EarlyRises({ store, now: () => clock.now, peakUsd })
     // It was worth $2.5M after half an hour. The first list has ten times its price.
     for (const priceUsd of [10, 1, 1]) {
-      rises.fill([coinAt({ mcapUsd: 5e6, priceUsd })])
+      const seenAt = { fetchedAt: clock.now, ageMinutes: (clock.now - BORN) / MINUTE }
+      rises.fill([coinAt({ mcapUsd: 5e6, priceUsd, ...seenAt })])
       await rises.work()
       clock.now += 11 * MINUTE
     }
     expect(store.earlyRises().get(candidate().mint)?.verdict).toBe('jumped')
   })
-  it.fails('missing first candles are unknown, not a coin that stayed small', async () => {
+  it('missing first candles are unknown, not a coin that stayed small', async () => {
     const read = candles([
       [180, 0.1],
       [240, 0.9],
     ])
     expect(await earlyPeakUsd(coinAt({ mcapUsd: 5e6 }), read)).toBeNull()
   })
-  it.fails('a coin that is called never bought is not bought', async () => {
+  it('a coin that is called never bought is not bought', async () => {
     const facts = { mcapUsd: 1_020_000 }
     const nothing = new Set<string>()
     const known = { held: nothing, bought: nothing, benched: nothing, shown: nothing }

@@ -523,6 +523,35 @@ export const BROKEN: Broken[] = [
   wantedBy: ['scalp'],`,
     'tests/launchpadRules',
   ),
+  broken(
+    'A scam stays a scam in the database',
+    'server/db/records.ts',
+    `      .where('early_rise', 'is distinct from', 'jumped')
+`,
+    ``,
+    'store',
+  ),
+  broken(
+    'Missing first candles are not taken for a small coin',
+    'server/engine/earlyRise.ts',
+    `if (!isWhole) return null`,
+    ``,
+    'fourthReview',
+  ),
+  broken(
+    'Nothing is checked before the history is read',
+    'server/earlyRises.ts',
+    `isDue && this.#deps.store.hasReadHistory`,
+    `isDue`,
+    'tests/launchpadRules',
+  ),
+  broken(
+    'One wrong price does not decide about a scam',
+    'server/earlyRises.ts',
+    `    return before.isConfirmed`,
+    `    return true`,
+    'tests/launchpadRules',
+  ),
 ]
 
 /** Breaks the rule numbered BREAK while the file is loaded. Nothing on disk changes. */

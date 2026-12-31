@@ -473,6 +473,19 @@ describe('desk', () => {
     await desk.scan()
     expect(funnel.mock.lastCall![1].minScore).toBe(DEFAULT_SETTINGS.minScore)
   })
+  it('leaves coins under $1M out of what the agents hear about the feed', async () => {
+    const { desk, market, tune } = setup()
+    const row = { wantedBy: [], isTest: false, priority: 1, why: '' }
+    const small = { ...coin, mint: 'Small', launchpad: 'small.fun', mcapUsd: 5e5 }
+    desk.start()
+    desk.onFeed([
+      { ...row, coin, status: 'waiting' },
+      { ...row, coin: small, status: 'small' },
+    ])
+    market.now = NOON + 20 * MIN
+    await desk.scan()
+    expect(tune.mock.lastCall![3].launchpadsNow).toEqual({ 'pump.fun': 1 })
+  })
   it('drops an agent adjustment that arrives after the user changed the filters', async () => {
     const { desk, market, tune } = setup()
     desk.start()

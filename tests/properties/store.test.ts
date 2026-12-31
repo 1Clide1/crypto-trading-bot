@@ -357,6 +357,19 @@ describe('the records', () => {
     expect(elsewhere.store.earlyRises().get('late')).toMatchObject({ symbol: 'late', ...rise })
     expect((await store.coinsSeenSince(NOON)).get('late')).toBe(NOON)
   })
+  it('of a scam are never replaced, not even by a copy that did not know', async () => {
+    const rise = { mint: 'Scam', symbol: 'S', bornAt: NOON - 9e6, peakUsd: 2e6, checkedAt: NOON }
+    const [knows, doesNot] = [await openStore(), await openStore()]
+    knows.store.saveEarlyRise({ ...rise, verdict: 'jumped' })
+    await knows.store.settle()
+    doesNot.store.saveEarlyRise({ ...rise, verdict: 'fine', peakUsd: 1 })
+    knows.store.saveEarlyRise({ ...rise, verdict: 'fine', peakUsd: 1 })
+    for (const { store } of [knows, doesNot]) await store.settle()
+    expect(await postgres.count("coins where early_rise = 'jumped' and early_peak_usd = 2e6")).toBe(
+      1,
+    )
+    expect(knows.store.earlyRises().get('Scam')!.verdict).toBe('jumped')
+  })
   it('of prices tell which coins were in the feed, and when last', async () => {
     const { store } = await openStore()
     savePrice(store, 'Left', NOON, true)
