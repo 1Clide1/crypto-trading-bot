@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto'
-import { sql } from 'kysely'
 import { DEFAULT_SETTINGS } from '../shared/types.ts'
 import type {
   Account,
@@ -17,7 +16,7 @@ import type { Database } from './db/connect.ts'
 import { readHistory } from './db/history.ts'
 import { LocalQueue } from './db/localQueue.ts'
 import type { Waiting } from './db/localQueue.ts'
-import { SCHEMAS, WRITERS, idOf, versionOf } from './db/records.ts'
+import { RefusedRecord, SCHEMAS, WRITERS, idOf, versionOf } from './db/records.ts'
 import type { Kind, Records, UsageCall } from './db/records.ts'
 import type { LiveLedger } from './live/broker.ts'
 
@@ -26,7 +25,7 @@ export type { UsageCall } from './db/records.ts'
 const BATCH = 200
 const RETRY_MS = 5_000
 /** Records others point to are saved first, when they wait together. */
-const ORDER: Kind[] = ['restart', 'settings', 'account', 'decision', 'position', 'trade']
+const ORDER: Kind[] = ['restart', 'settings', 'account', 'decision', 'position', 'trade', 'cost']
 const placeOf = (kind: string) => {
   const place = ORDER.indexOf(kind as Kind)
   return place === -1 ? ORDER.length : place
@@ -34,12 +33,15 @@ const placeOf = (kind: string) => {
 /** Kept in the local file too, because open trades need them with or without PostgreSQL. */
 const LOCAL: Kind[] = ['settings', 'account', 'position', 'live']
 
-/** Tells a bad record from a lost connection, so one bad record never holds up the others. */
-const answers = (database: Database) =>
-  sql`select 1`.execute(database).then(
-    () => true,
-    () => false,
-  )
+/**
+ * True only when the record itself is wrong: PostgreSQL's data and constraint errors, or our own
+ * checks. After anything else, such as a restart, a full disk or a timeout, it is sent again.
+ */
+const isRefusal = (error: unknown) => {
+  if (error instanceof RefusedRecord) return true
+  const { code } = error as { code?: unknown }
+  return typeof code === 'string' && /^(22|23)[0-9A-Z]{3}$|^P0001$/.test(code)
+}
 const messageOf = (error: unknown) =>
   (error instanceof Error ? error.message : 'Unknown problem').slice(0, 400)
 
@@ -56,13 +58,16 @@ const emptyMemory = (): Kept => ({
   tryout: new Map(),
   live: new Map(),
   uptime: new Map(),
+  cost: new Map(),
   restart: new Map(),
 })
 
 interface StoreOptions {
-  /** With a database, buying waits until it is connected. Tests can run without one. */
+  /** Buying waits until the database is connected. */
   database?: Database | null
   strategies?: StrategyInfo[]
+  /** False only where records do not have to last, such as in tests. */
+  needsDatabase?: boolean
 }
 
 /**
@@ -77,16 +82,21 @@ export class Store {
   /** Told when the database goes away or comes back, and when a record fails a check. */
   onChange: () => void = () => {}
   #isUp = false
+  #needsDatabase: boolean
   #problem: string | null = null
   #issues = 0
   #saving: Promise<void> | null = null
   #timer: NodeJS.Timeout | null = null
   #isClosed = false
 
-  constructor(file = 'data/local.db', { database = null, strategies = [] }: StoreOptions = {}) {
+  constructor(
+    file = 'data/local.db',
+    { database = null, strategies = [], needsDatabase = false }: StoreOptions = {},
+  ) {
     this.#local = new LocalQueue(file)
     this.#database = database
     this.#strategies = strategies
+    this.#needsDatabase = needsDatabase
     for (const kind of LOCAL)
       for (const record of this.#local.kept(kind)) this.#remember(kind, record)
   }
@@ -105,6 +115,9 @@ export class Store {
         for (const account of history.accounts) this.#remember('account', account)
         for (const position of history.positions) this.#remember('position', position)
       }
+      if (!this.#memory.settings.size && history.settings)
+        this.#remember('settings', history.settings)
+      if (!this.#memory.live.size && history.live) this.#remember('live', history.live)
       this.#merge('trade', history.trades)
       this.#merge('equity', history.equity)
       this.#merge('decision', history.decisions)
@@ -127,9 +140,13 @@ export class Store {
       problem: this.#problem,
     }
   }
+  /** False until the real balances are known. Until then nothing may be written over them. */
+  get knowsBalances(): boolean {
+    return !this.#database || this.#isUp || this.#memory.account.size > 0
+  }
   /** Buying needs the whole record: a coin is bought only once, and every trade must be saved. */
   get canBuy(): boolean {
-    return !this.#database || this.#isUp
+    return this.#database ? this.#isUp : !this.#needsDatabase
   }
 
   #setHealth(isUp: boolean, problem: string | null) {
@@ -257,7 +274,7 @@ export class Store {
           .execute()
       })
     } catch (error) {
-      if (!(await answers(database))) throw error
+      if (!isRefusal(error)) throw error
       this.#forget(waiting)
       const reason = `The database refused it: ${messageOf(error)}`
       // A note about a problem that is itself refused is kept without the part that is.
@@ -337,6 +354,11 @@ export class Store {
   }
   addTrade(trade: Trade) {
     this.#save('trade', trade)
+  }
+  /** What one buy or sale cost. Only kept in the database. */
+  saveCost(cost: Records['cost']) {
+    this.#save('cost', cost)
+    this.#memory.cost.clear()
   }
   decisions(limit?: number): Decision[] {
     return this.#list('decision', limit)

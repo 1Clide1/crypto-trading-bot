@@ -121,6 +121,14 @@ export interface Tables {
     void_reason: string | null
     story: Json
   }
+  trade_costs: {
+    trade_id: string
+    at: Date
+    side: string
+    fee_usd: Exact
+    impact_pct: MaybeExact
+    is_estimate: boolean
+  }
   background_trades: {
     id: string
     strategy_version_id: string

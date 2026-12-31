@@ -34,6 +34,15 @@ export interface Records {
   tryout: Tryout
   live: LiveLedger
   uptime: { startedAt: number; lastSeenAt: number; endReason: string | null }
+  cost: {
+    tradeId: string
+    at: number
+    side: 'buy' | 'sell'
+    feeUsd: number
+    impactPct: number
+    /** True when no live quote was available, so the usual costs were assumed. */
+    isEstimate: boolean
+  }
   /** Closes the current balances so new ones can start. Nothing is deleted. */
   restart: { at: number }
 }
@@ -79,6 +88,8 @@ const position = z.strictObject({
   pickedBy: pickedBy.optional(),
   entryMcapUsd: price.optional(),
   isPractice: z.boolean().optional(),
+  silentMs: amount.optional(),
+  doubtsLiquidity: z.literal(true).optional(),
 })
 const hasNoExtraTokens = (value: { tokens: number; tokensRemaining: number }) =>
   value.tokensRemaining <= value.tokens
@@ -234,6 +245,14 @@ export const SCHEMAS: { [Name in Kind]: z.ZodType<Records[Name]> } = {
     .refine(({ startedAt, lastSeenAt }) => lastSeenAt >= startedAt, {
       error: 'It was last seen before it started.',
     }),
+  cost: z.strictObject({
+    tradeId: text.min(1),
+    at: time,
+    side: z.enum(['buy', 'sell']),
+    feeUsd: amount,
+    impactPct: amount,
+    isEstimate: z.boolean(),
+  }),
   restart: z.strictObject({ at: time }),
 }
 
@@ -249,8 +268,12 @@ export const idOf: { [Name in Kind]: (record: Records[Name]) => string } = {
   tryout: (record) => record.id,
   live: () => 'ledger',
   uptime: (record) => String(record.startedAt),
+  cost: (record) => [record.tradeId, record.side, record.at].join(':'),
   restart: (record) => String(record.at),
 }
+
+/** One of our own checks refused the record while it was being saved. */
+export class RefusedRecord extends Error {}
 
 type Write = Transaction<Tables>
 const on = (at: number) => new Date(at)
@@ -278,7 +301,7 @@ async function bankOf(trx: Write, id: StrategyId): Promise<number> {
     .where('strategy_id', '=', id)
     .where('status', '<>', 'closed')
     .executeTakeFirst()
-  if (!bank) throw new Error(`There is no open balance for ${id}.`)
+  if (!bank) throw new RefusedRecord(`There is no open balance for ${id}.`)
   return bank.id
 }
 const isKnown = async (trx: Write, decisionId: string | null) =>
@@ -397,7 +420,12 @@ export const WRITERS: { [Name in Kind]: (trx: Write, record: Records[Name]) => P
       last_price_at: on(record.lastPriceAt),
       targets_hit: record.takeProfitsHit,
       liquidity_usd: record.liquidityUsd,
-      story: json({ icon: record.icon, pairAddress: record.pairAddress }),
+      story: json({
+        icon: record.icon,
+        pairAddress: record.pairAddress,
+        silentMs: record.silentMs,
+        doubtsLiquidity: record.doubtsLiquidity,
+      }),
     }
     await trx
       .insertInto('trades')
@@ -566,6 +594,20 @@ export const WRITERS: { [Name in Kind]: (trx: Write, record: Records[Name]) => P
       .insertInto('uptime')
       .values({ started_at: on(record.startedAt), ...row })
       .onConflict((conflict) => conflict.column('started_at').doUpdateSet(row))
+      .execute()
+  },
+  cost: async (trx, record) => {
+    await trx
+      .insertInto('trade_costs')
+      .values({
+        trade_id: record.tradeId,
+        at: on(record.at),
+        side: record.side,
+        fee_usd: record.feeUsd,
+        impact_pct: record.impactPct,
+        is_estimate: record.isEstimate,
+      })
+      .onConflict((conflict) => conflict.columns(['trade_id', 'at', 'side']).doNothing())
       .execute()
   },
   restart: async (trx, record) => {
