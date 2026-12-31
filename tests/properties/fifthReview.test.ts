@@ -47,9 +47,8 @@ const settleAll = async (store: Store) => {
   await store.settle()
 }
 
-/** Marked `fails` until each is fixed. Then remove `.fails`, and it guards the fix. */
 describe('findings of the fifth review', () => {
-  it.fails('a new pool stays open when "start again" is sent twice after a crash', async () => {
+  it('a new pool stays open when "start again" is sent twice after a crash', async () => {
     const [file, copy] = [newFile(), newFile()]
     const { store, trouble } = await openStore(file)
     store.savePool(poolNumber(1))
@@ -70,7 +69,7 @@ describe('findings of the fifth review', () => {
     const elsewhere = await openStore()
     expect(elsewhere.store.pools()).toMatchObject([{ number: 2, cashUsd: 150 }])
   })
-  it.fails('no strategy is replaced while the results so far cannot be read', async () => {
+  it('no strategy is replaced while the results so far cannot be read', async () => {
     const file = newFile()
     const first = await openStore(file)
     first.store.savePool(poolNumber(1, { cashUsd: 85, equityUsd: 85 }))
@@ -84,7 +83,7 @@ describe('findings of the fifth review', () => {
     expect(store.hasReadHistory).toBe(false)
     expect(store.strategySwitches()).toEqual([])
   })
-  it.fails('money of a sale is counted once when the app dies in the middle of it', async () => {
+  it('money of a sale is counted once when the app dies in the middle of it', async () => {
     const world = new DeskWorld()
     await world.offerOne()
     const dies = vi.spyOn(world.store, 'dropPosition').mockImplementation(() => {
@@ -99,31 +98,56 @@ describe('findings of the fifth review', () => {
     expect(world.desk.positions).toEqual([])
     expect(world.desk.pool.cashUsd).toBeCloseTo(100 + earned, 6)
   })
-  it.fails(
-    'a model that is switched off is not asked anything, also not at the start',
-    async () => {
-      const { usage } = new DeskWorld()
-      for (const provider of ['claude', 'grok'] as const) usage.setConfigured(provider, false)
-      const sayHello = vi.fn((provider: ProviderId) =>
-        Promise.resolve({ ok: true, detail: provider }),
-      )
-      const method = {
-        isSignedIn: () => Promise.resolve({ ok: true, error: null }),
-        open: () => Promise.resolve(),
-      }
-      const signIns = new SignIns({
-        usage,
-        judges: { sayHello },
-        settings: () => ({ ...DEFAULT_SETTINGS, providers: { claude: true, grok: false } }),
-        onChange: () => undefined,
-        announce: () => undefined,
-        methods: { claude: method, grok: method },
-      })
-      await signIns.refresh()
-      expect(sayHello.mock.calls.map(([provider]) => provider)).toEqual(['claude'])
-    },
-  )
-  it.fails('a trade that names no pool is not added to the one in use', async () => {
+  it('a sale that could not be saved is tried again, and pays once', async () => {
+    const world = new DeskWorld()
+    await world.offerOne()
+    const before = world.desk.pool.cashUsd
+    const fails = vi.spyOn(world.store, 'addTrade').mockImplementationOnce(() => {
+      throw new Error('The disk is full.')
+    })
+    world.prices.set('CoinA', 0.8)
+    await world.tick()
+    expect(fails).toHaveBeenCalledTimes(1)
+    expect([world.desk.pool.cashUsd, world.desk.positions.length]).toEqual([before, 1])
+    await world.tick()
+    const [trade] = world.store.trades()
+    expect(world.desk.positions).toEqual([])
+    expect(world.desk.pool.cashUsd).toBeCloseTo(100 + trade!.pnlUsd, 6)
+  })
+  it('a buy costs its money or did not happen, when the app dies in the middle of it', async () => {
+    const world = new DeskWorld()
+    const dies = vi.spyOn(world.store, 'savePool').mockImplementation(() => {
+      throw new Error('The power went out.')
+    })
+    await world.offerOne().catch(() => undefined)
+    expect(dies).toHaveBeenCalled()
+    dies.mockRestore()
+    world.crash()
+    expect(world.desk.positions).toEqual([])
+    expect(world.desk.pool.cashUsd).toBe(100)
+  })
+  it('a model that is switched off is not asked anything, also not at the start', async () => {
+    const { usage } = new DeskWorld()
+    for (const provider of ['claude', 'grok'] as const) usage.setConfigured(provider, false)
+    const sayHello = vi.fn((provider: ProviderId) =>
+      Promise.resolve({ ok: true, detail: provider }),
+    )
+    const method = {
+      isSignedIn: () => Promise.resolve({ ok: true, error: null }),
+      open: () => Promise.resolve(),
+    }
+    const signIns = new SignIns({
+      usage,
+      judges: { sayHello },
+      settings: () => ({ ...DEFAULT_SETTINGS, providers: { claude: true, grok: false } }),
+      onChange: () => undefined,
+      announce: () => undefined,
+      methods: { claude: method, grok: method },
+    })
+    await signIns.refresh()
+    expect(sayHello.mock.calls.map(([provider]) => provider)).toEqual(['claude'])
+  })
+  it('a trade that names no pool is not added to the one in use', async () => {
     const file = newFile()
     const { store } = await openStore()
     store.savePool(poolNumber(1))
@@ -144,7 +168,7 @@ describe('findings of the fifth review', () => {
     await settleAll(next.store)
     expect(await postgres.count('trades')).toBe(0)
   })
-  it.fails('a pool that can no longer buy anything counts as empty', async () => {
+  it('a pool that can no longer buy anything counts as empty', async () => {
     const world = new DeskWorld()
     world.desk.updateSettings({ ...DEFAULT_SETTINGS, maxCoinPct: 10 })
     const left = { cashUsd: 45, equityUsd: 45, dayStartEquityUsd: 45, strategyStartUsd: 45 }

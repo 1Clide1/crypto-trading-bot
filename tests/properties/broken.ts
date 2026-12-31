@@ -96,7 +96,7 @@ export const BROKEN: Broken[] = [
   broken(
     'An open trade is saved',
     'server/desk.ts',
-    "    this.#deps.store.savePosition(position)\n    this.#saveCost(position, 'buy', fill)",
+    "      this.#deps.store.savePosition(position)\n      this.#saveCost(position, 'buy', fill)",
     '',
     'desk',
   ),
@@ -334,7 +334,7 @@ export const BROKEN: Broken[] = [
   broken(
     'Unread balances are not replaced',
     'server/desk.ts',
-    `    if (!store.knowsBalances) return pool
+    `    if (!this.#knowsPool()) return pool
 `,
     ``,
     'tests/desk',
@@ -571,7 +571,7 @@ export const BROKEN: Broken[] = [
   broken(
     'Nothing is bought from an empty pool',
     'server/engine/risk.ts',
-    `if (isEmpty(pool))`,
+    `if (isEmpty(pool, settings))`,
     `if (false as boolean)`,
     'tests/engine/risk',
   ),
@@ -652,6 +652,52 @@ export const BROKEN: Broken[] = [
     `usage.configured && usage.enabled`,
     `usage.configured`,
     'tests/pool',
+  ),
+  broken(
+    'A sale is saved as one step',
+    'server/store.ts',
+    `      this.#local.together(work)
+    } finally {
+      this.#saved = null
+    }
+    for (const change of saved) change()`,
+    `      this.#local.together(work)
+    } finally {
+      this.#saved = null
+      for (const change of saved) change()
+    }`,
+    'fifthReview',
+  ),
+  broken(
+    'Starting again never closes the pool after it',
+    'server/db/records.ts',
+    `      .where('number', '<=', lastPool)
+`,
+    ``,
+    'fifthReview',
+  ),
+  broken(
+    'No strategy is replaced on unread results',
+    'server/desk.ts',
+    ` || !this.#deps.store.hasReadHistory) return`,
+    `) return`,
+    'fifthReview',
+  ),
+  broken(
+    'A model that is off gets no test question',
+    'server/agents/signIn.ts',
+    `if (ok && isOn &&`,
+    `if (ok &&`,
+    'fifthReview',
+  ),
+  broken(
+    'A trade without a pool is not paid by the one in use',
+    'server/db/records.ts',
+    `    .where('number', '=', number ?? null)
+`,
+    `    .where('status', '<>', 'closed')
+`,
+    'fifthReview',
   ),
 ]
 
