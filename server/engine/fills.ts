@@ -1,10 +1,10 @@
 /** Pessimistic paper fills: impact against the trader, feePct each side, fixedFeeUsd each side. */
 
 export function impactPct(sizeUsd: number, liquidityUsd: number): number {
-  if (!(liquidityUsd > 0) || !(sizeUsd > 0)) return 25
-  // One side of the pool is about half of reported liquidity. Cap so a bad print cannot invent a 100% fill.
-  const oneSide = liquidityUsd / 2
-  return Math.min(25, (sizeUsd / (oneSide + sizeUsd)) * 100)
+  if (!(sizeUsd > 0)) return 0
+  // One side of the pool is about half of reported liquidity, and no sale can take out more than that.
+  const oneSide = Math.max(0, liquidityUsd / 2)
+  return (sizeUsd / (oneSide + sizeUsd)) * 100
 }
 
 export function feeUsd(notionalUsd: number, feePct: number, fixedFeeUsd: number): number {
