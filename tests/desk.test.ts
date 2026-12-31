@@ -14,6 +14,7 @@ import {
   parseAnswer,
 } from '../server/agents/judges.ts'
 import { readLimits } from '../server/agents/claude.ts'
+import { limitEndsAt } from '../server/agents/grok.ts'
 import { Desk } from '../server/desk.ts'
 import type { Engine } from '../shared/engine.ts'
 import { RULES } from '../shared/playbook.ts'
@@ -665,6 +666,16 @@ describe('usage', () => {
       projectedStopAt: null,
       sustainableSeats: null,
     })
+  })
+  it('reads from Cursor’s own words when a used-up plan is back', () => {
+    const DAY = 24 * 60 * MIN
+    const ends = (message: string) => limitEndsAt(message, NOON)
+    expect(ends('Weekly usage limit reached. It resets in 6 days. Buy credits.')).toBe(
+      NOON + 6 * DAY,
+    )
+    expect(ends('Usage limit reached. Resets in 1 hour.')).toBe(NOON + 60 * MIN)
+    expect(ends('Usage limit reached.')).toBe(NOON + 30 * MIN)
+    expect(ends('no answer within 45s')).toBeNull()
   })
   it('rests a model that keeps failing', () => {
     const tracker = new UsageTracker(new Store(':memory:'))

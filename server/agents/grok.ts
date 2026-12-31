@@ -88,6 +88,17 @@ export function closeGrok() {
   waiting.clear()
 }
 
+const UNIT_MS = { minute: 60_000, hour: 60 * 60_000, day: 24 * 60 * 60_000 }
+const RETRY_MS = 30 * 60_000
+
+/** When a used-up plan can be used again, from Cursor's own words. null: it is another problem. */
+export function limitEndsAt(message: string, now: number): number | null {
+  if (!/usage limit/i.test(message)) return null
+  const [, count, unit] = /resets? in (\d+) (minute|hour|day)s?\b/i.exec(message) ?? []
+  if (!count || !unit) return now + RETRY_MS
+  return now + Number(count) * UNIT_MS[unit.toLowerCase() as keyof typeof UNIT_MS]
+}
+
 export async function askGrok(request: Ask, usage: UsageTracker): Promise<Reply> {
   const { RateLimitError } = await sdk()
   const key = `${request.model}\n${request.system}`
@@ -129,6 +140,8 @@ export async function askGrok(request: Ask, usage: UsageTracker): Promise<Reply>
           : 'usage limit reached; Cursor gave no reset time, trying again in 30 minutes',
       )
     }
+    const endsAt = limitEndsAt((error as Error).message, Date.now())
+    if (endsAt !== null) usage.reportBlocked('grok', endsAt, 'usage limit reached')
     throw error
   } finally {
     timeout.abort()
