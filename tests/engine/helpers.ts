@@ -1,3 +1,4 @@
+import type { Pool } from '../../shared/types.ts'
 import {
   DEFAULT_SETTINGS,
   type Candidate,
@@ -55,6 +56,25 @@ export function candidate(over: Partial<Candidate> = {}): Candidate {
   }
 }
 
+/** The pool in use, with Scalp in charge. */
+export const pool = (over: Partial<Pool> = {}): Pool => {
+  const usd = over.startUsd ?? 100
+  return {
+    number: 1,
+    strategy: 'scalp',
+    startUsd: usd,
+    cashUsd: usd,
+    equityUsd: usd,
+    peakUsd: usd,
+    dayStartEquityUsd: usd,
+    dayStartedAt: 1_704_100_000_000,
+    startedAt: 1_704_100_000_000,
+    endedAt: null,
+    strategySince: 1_704_100_000_000,
+    strategyStartUsd: usd,
+    ...over,
+  }
+}
 export function position(over: Partial<Position> = {}): Position {
   return {
     id: 'p1',

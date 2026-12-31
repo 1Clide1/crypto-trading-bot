@@ -1,12 +1,14 @@
 import type {
-  Account,
   Candidate,
+  Pool,
   Position,
   RiskVerdict,
   Settings,
   StrategyId,
 } from '../../shared/types.ts'
+import { RULES } from '../../shared/playbook.ts'
 import { feeUsd, impactPct } from './fills.ts'
+import { isEmpty } from './pool.ts'
 import { cappedStopPct, EXPECTED_MOVE_PCT } from './strategies.ts'
 
 function veto(veto: string, detail: string): RiskVerdict {
@@ -14,30 +16,31 @@ function veto(veto: string, detail: string): RiskVerdict {
 }
 
 export function risk(input: {
-  account: Account
+  pool: Pool
   strategy: StrategyId
   candidate: Candidate
   confidence: number
   open: Position[]
   settings: Settings
+  /** Only a strategy that passed its tests trades at full size. */
+  isProven: boolean
 }): RiskVerdict {
-  const { account, strategy, candidate, confidence, open, settings } = input
+  const { pool, strategy, candidate, confidence, open, settings, isProven } = input
 
-  if (account.strategy !== strategy) {
-    return veto('account-mismatch', `account is ${account.strategy}, request is ${strategy}`)
-  }
+  if (pool.strategy !== strategy)
+    return veto('not-active', `${pool.strategy} is trading the pool, not ${strategy}`)
+  if (isEmpty(pool)) return veto('pool-empty', `only $${pool.equityUsd.toFixed(2)} is left`)
 
   if (confidence < settings.minConfidence) {
     return veto('confidence', `confidence ${confidence.toFixed(2)} < ${settings.minConfidence}`)
   }
 
-  if (open.some((position) => position.strategy === strategy && position.tokensRemaining > 0)) {
-    return veto('one-at-a-time', `strategy ${strategy} already has an open position`)
-  }
+  if (open.length >= settings.maxOpenCoins)
+    return veto('too-many', `${open.length} trades are open already`)
 
-  const dayStart = account.dayStartEquityUsd
+  const dayStart = pool.dayStartEquityUsd
   if (dayStart > 0) {
-    const lostPct = ((dayStart - account.equityUsd) / dayStart) * 100
+    const lostPct = ((dayStart - pool.equityUsd) / dayStart) * 100
     if (lostPct >= settings.dailyLossLimitPct) {
       return veto('daily-loss', `day loss ${lostPct.toFixed(2)}% >= ${settings.dailyLossLimitPct}%`)
     }
@@ -46,18 +49,18 @@ export function risk(input: {
   const stopPct = cappedStopPct(strategy, settings)
   if (!(stopPct > 0)) return veto('stop', 'stop is not positive')
 
-  const bank = account.startUsd
-  const riskUsd = bank * (settings.riskPerTradePct / 100)
+  // From what the pool is worth now, so trades shrink after losses and grow after profits.
+  const value = pool.equityUsd
+  const riskUsd = value * (settings.riskPerTradePct / 100)
+  const wantedUsd = (riskUsd / (stopPct / 100)) * (isProven ? 1 : RULES.unprovenSize)
   const sizeUsd = Math.min(
-    riskUsd / (stopPct / 100),
-    bank * (settings.maxPositionPct / 100),
-    account.cashUsd,
+    Math.max(wantedUsd, RULES.smallestTradeUsd),
+    value * (settings.maxCoinPct / 100),
+    pool.cashUsd,
     candidate.liquidityUsd * 0.02,
   )
-
-  if (!(sizeUsd > settings.fixedFeeUsd * 2)) {
-    return veto('size', `size $${sizeUsd.toFixed(2)} cannot cover fees`)
-  }
+  if (!(sizeUsd >= RULES.smallestTradeUsd))
+    return veto('size', `$${sizeUsd.toFixed(2)} is under the smallest trade`)
 
   const buyFee = feeUsd(sizeUsd, settings.feePct, settings.fixedFeeUsd)
   const sellNotional = sizeUsd - buyFee
