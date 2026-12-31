@@ -307,7 +307,7 @@ export const BROKEN: Broken[] = [
     'server/store.ts',
     'if (!isRefusal(error)) throw error',
     '',
-    'tests/database',
+    'store',
   ),
   broken(
     'A sale never brings less than nothing',
@@ -411,8 +411,8 @@ export const BROKEN: Broken[] = [
   broken(
     'What a coin takes from transfers is part of its cost',
     'server/engine/fills.ts',
-    `2 * (coin.transferFeePct ?? 0)`,
-    `0 * (coin.transferFeePct ?? 0)`,
+    'null : 2 * coin.transferFeePct',
+    'null : 0 * coin.transferFeePct',
     'tests/launchpadRules',
   ),
   broken(
@@ -473,11 +473,9 @@ export const BROKEN: Broken[] = [
   ),
   broken(
     'A coin with an unknown transfer fee is not bought',
-    'server/desk.ts',
-    `    if (transferCostPct(coin) === null)
-      return 'What the coin takes from every transfer is not known yet, so it is not bought.'
-`,
-    ``,
+    'server/engine/fills.ts',
+    'coin.transferFeePct == null ? null',
+    'coin.transferFeePct == null ? 0',
     'thirdReview',
   ),
   broken(

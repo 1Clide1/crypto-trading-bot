@@ -63,6 +63,12 @@ const held = (id: string, lastPrice = 1) =>
     tokensRemaining: 1,
     lastPrice,
   })
+const savePrice = (store: Store, mint: string, at: number, inFeed: boolean) =>
+  store.savePrice({
+    ...{ mint, at, inFeed, mcapUsd: 2e6, symbol: mint, priceUsd: 1, liquidityUsd: 1e5 },
+    ...{ m5Pct: 1, h1Pct: 1, h24Pct: 1, buys: 1, sells: 1, buyVolumeUsd: 1, sellVolumeUsd: 1 },
+    ...{ holders: 5, topHoldersPct: 10, launchpadId: 'pump-fun' },
+  })
 const closed = (id: string, pnlUsd: number, closedAt = NOON): Trade => ({
   id,
   strategy: 'scalp',
@@ -310,28 +316,28 @@ describe('the records', () => {
     expect(store.trades().map(({ id }) => id)).toEqual(['good'])
     expect(await postgres.count("trades where id = 'bad'")).toBe(0)
   })
+  it('survive a fault that comes while the ones next to a refused one are saved', async () => {
+    const { store, trouble } = await openStore()
+    store.saveAccount(account(100))
+    await store.settle()
+    store.savePosition({ ...held('bad'), launchpadId: 'heaven' })
+    savePrice(store, 'Good', NOON, true)
+    // The refused buy comes first and stops the whole group, so the fault hits the price alone.
+    trouble.once = {
+      matches: /insert into "prices"/,
+      error: new Error('Connection terminated unexpectedly'),
+    }
+    await store.settle()
+    expect(trouble.once).toBeNull()
+    await store.settle()
+    expect([await postgres.count('prices'), await postgres.count('trades')]).toEqual([1, 0])
+  })
   it('of prices tell which coins were in the feed, and when last', async () => {
     const { store } = await openStore()
-    const seen = (mint: string, at: number, inFeed: boolean) =>
-      store.savePrice({
-        ...{
-          mint,
-          at,
-          inFeed,
-          mcapUsd: 2e6,
-          symbol: mint,
-          priceUsd: 1,
-          liquidityUsd: 1e5,
-          m5Pct: 1,
-          h1Pct: 1,
-        },
-        ...{ h24Pct: 1, buys: 1, sells: 1, buyVolumeUsd: 1, sellVolumeUsd: 1, holders: 5 },
-        ...{ topHoldersPct: 10, launchpadId: 'pump-fun' },
-      })
-    seen('Left', NOON, true)
+    savePrice(store, 'Left', NOON, true)
     // Followed after it left, and still worth over $1M.
-    seen('Left', NOON + 60_000, false)
-    seen('Old', NOON - 60_000, true)
+    savePrice(store, 'Left', NOON + 60_000, false)
+    savePrice(store, 'Old', NOON - 60_000, true)
     await store.settle()
     expect([...(await store.coinsSeenSince(NOON))]).toEqual([['Left', NOON]])
   })
