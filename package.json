@@ -1,6 +1,6 @@
 {
   "name": "trading-desk",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:long": "vitest run tests/properties --mode long --testTimeout 600000",
+    "db:setup": "node server/db/setup.ts",
     "test:broken": "node tests/properties/broken.ts",
     "backtest": "node server/engine/backtest.ts",
     "lint": "eslint .",
