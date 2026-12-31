@@ -72,7 +72,7 @@ The three X posts the user linked are inspiration, not requirements. The Jev mod
 - Data from outside is `unknown` until it is checked. Never get around the rule with a cast. `npm run check` refuses `any` in every form, and `@ts-ignore`, `@ts-expect-error` and ESLint comments that would hide it.
 - Names say what a value is or what a function does, in as few words as that takes. No one-letter names, except `x` and `y` for screen coordinates.
 - Few comments: only where the reason is not obvious from the code.
-- Formatted by Prettier, checked by ESLint. `npm run check` passes before every commit.
+- Formatted by Prettier, checked by ESLint. Types, lint, format, secrets and the tests of what changed pass before every commit.
 - Never use GitHub Actions or add workflow files. All testing runs locally.
 - No keys, sign-ins, trade history or browser profiles in git.
 
@@ -93,6 +93,7 @@ The three X posts the user linked are inspiration, not requirements. The Jev mod
 
 ## Testing and review
 
+- While building, a thread runs only the tests that cover what it changed (`npx vitest related --run <files>`), and `tests/broken.test.ts` when the text of a broken rule may have changed. The whole `npm run check` runs once for a batch, right before it goes to the code reviewer. Nothing is pushed without it.
 - Before writing or reviewing tests, read how the Blood language does it: its [testing guide](https://raw.githubusercontent.com/anomalyco/blood/v0.0.19/docs/guide/testing.md) and its [verify library](https://raw.githubusercontent.com/anomalyco/blood/v0.0.19/pkg/verify/README.md). We borrow the ideas, not the language.
 - Test a rule with made-up cases (`holds` in `tests/properties/check.ts`). A failure shrinks to its smallest case and prints how to replay it.
 - Compare a fast calculation with a slow one that is obviously right. For anything with states, visit every state that can be reached.

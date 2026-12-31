@@ -82,6 +82,9 @@ What was asked for, and where it stands. The plan itself is in [LEARNING_LOOP.md
 | Models pick coins from the whole feed, and get stricter when that is proven    | Built. Followed without money, bought on paper after the judges                                                       |
 | The feed offers as many coins as the model can compare                         | Built                                                                                                                 |
 | Splash screen and guided first start with a character                          | Not started. Comes last                                                                                               |
+| ChatGPT looks for improvements in the learning loop once it is finished        | Not started, step 12                                                                                                  |
+| Design overhaul by ChatGPT: cohesive, modern, not generic                      | Not started. Last of all, after the splash screen and the guide, which it checks as well                              |
+| Light and dark as an icon instead of a named button                            | Not started, part of the design overhaul                                                                              |
 | Hourly, daily, monthly, yearly and all-time tests: back, blind and future      | Results per period, backtests and blind test at three lengths built, v0.8.0. The future test for longer trades is not |
 | More strategies with evidence that they work                                   | Not started, step 6                                                                                                   |
 | Optional sign-in for Gemini and ChatGPT                                        | ChatGPT is being built. Google forbids other apps to use its sign-in, so Gemini would need a key                      |
