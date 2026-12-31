@@ -15,6 +15,8 @@ export default defineConfig({
   test: {
     root: here('.'),
     include: ['tests/**/*.test.ts'],
+    // Every core at once once brought this PC down.
+    maxWorkers: process.env['BREAK'] ? 1 : 4,
     // A saved copy would belong to another broken rule.
     ...(process.env['BREAK'] ? { fsModuleCache: false } : {}),
   },

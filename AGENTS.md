@@ -73,6 +73,13 @@ The three X posts the user linked are inspiration, not requirements. The Jev mod
 - A new service, key or private file is added to `tools/checkSecrets.ts` and `.gitignore` before it is used.
 - Code reads a secret in one place, keeps it in memory and never puts it in an error, a state or a record. `tests/secrets.test.ts` proves it for the wallet key and the database passwords.
 
+## Working on it
+
+- Do not stop between prompts while something that was asked for is still open. Go on with the next step while a review or a long check runs. Stop only for a suggestion that would make the request genuinely much better, or for what only the user can do.
+- `docs/PROGRESS.md` lists everything that was asked for and where it stands. Bring it up to date with every batch.
+- When the app is tested, the user can watch: open it in the preview of the thread and show pictures there, not only in a hidden browser.
+- Heavy checks run with few processes at once (`maxWorkers` in `vite.config.ts`, `AT_ONCE` in `tests/properties/broken.ts`). The PC crashed once while every core was busy.
+
 ## Testing and review
 
 - Before writing or reviewing tests, read how the Blood language does it: its [testing guide](https://raw.githubusercontent.com/anomalyco/blood/v0.0.19/docs/guide/testing.md) and its [verify library](https://raw.githubusercontent.com/anomalyco/blood/v0.0.19/pkg/verify/README.md). We borrow the ideas, not the language.
