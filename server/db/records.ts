@@ -125,6 +125,16 @@ const access = z.enum(['off', 'test', 'full'])
 const provider = z.enum(['claude', 'grok', 'openai', 'local'])
 const pickedBy = z.enum(['rule', 'agents', 'both', 'user'])
 
+export const exitPlan = z.strictObject({
+  stopPct: z.number().positive().max(100),
+  takeProfits: z.array(
+    z.strictObject({ atPct: z.number().positive(), sellFraction: z.number().positive().max(1) }),
+  ),
+  trail: z
+    .strictObject({ armPct: z.number().positive(), trailPct: z.number().positive() })
+    .nullable(),
+  maxHoldMinutes: z.number().positive(),
+})
 const projection = z.strictObject({
   targetPct: change,
   targetFirstPct: percent.nullable(),
@@ -163,6 +173,7 @@ const position = z.strictObject({
   launchpadId: text.optional(),
   isPractice: z.boolean().optional(),
   fitPct: percent.optional(),
+  exitPlan: exitPlan.optional(),
   projection: projection.optional(),
   pool: z.number().int().positive().optional(),
   silentMs: amount.optional(),
@@ -789,6 +800,7 @@ export const WRITERS: { [Name in Kind]: (trx: Write, record: Records[Name]) => P
         doubtsLiquidity: record.doubtsLiquidity,
         launchpadId: record.launchpadId,
         projection: record.projection,
+        exitPlan: record.exitPlan,
       }),
     }
     await trx

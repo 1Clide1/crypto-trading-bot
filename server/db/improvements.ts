@@ -1,21 +1,16 @@
 import { randomUUID } from 'node:crypto'
 import { sql } from 'kysely'
 import { z } from 'zod'
-import type { ExitPlan, Improvement } from '../../shared/types.ts'
+import type { Adopted, ExitPlan, Improvement } from '../../shared/types.ts'
 import type { Attempt } from '../engine/improve.ts'
 import type { Database } from './connect.ts'
+import { exitPlan } from './records.ts'
 
-const exitPlan = z.strictObject({
-  stopPct: z.number().positive().max(100),
-  takeProfits: z.array(
-    z.strictObject({ atPct: z.number().positive(), sellFraction: z.number().positive().max(1) }),
-  ),
-  trail: z
-    .strictObject({ armPct: z.number().positive(), trailPct: z.number().positive() })
-    .nullable(),
-  maxHoldMinutes: z.number().positive(),
+const change = z.looseObject({
+  ...{ root: z.string(), exit: exitPlan, before: exitPlan },
+  /** When it had also won on prices from after it. The paper pool uses it from then on. */
+  adoptedAt: z.number().optional(),
 })
-const change = z.looseObject({ exit: exitPlan, before: exitPlan })
 
 export interface Kept {
   id: string
@@ -24,6 +19,7 @@ export interface Kept {
   before: ExitPlan
   /** Prices from after this moment are new to it. */
   since: number
+  isAdopted: boolean
 }
 /** The newest change to a strategy that still holds. A strategy that was rewritten has none. */
 export async function keptChange(database: Database, root: string): Promise<Kept | null> {
@@ -35,8 +31,9 @@ export async function keptChange(database: Database, root: string): Promise<Kept
     .orderBy('at', 'desc')
     .executeTakeFirst()
   if (!row) return null
-  const { exit, before } = change.parse(row.change)
-  return { id: row.id, exit, before, since: row.at.getTime() }
+  const { exit, before, adoptedAt } = change.parse(row.change)
+  const since = row.at.getTime()
+  return { id: row.id, exit, before, since, isAdopted: adoptedAt !== undefined }
 }
 
 /** Which of these were tried before, whatever came of it. */
@@ -94,6 +91,37 @@ export async function undo(database: Database, id: string, why: string, now: num
     .where('id', '=', id)
     .where('status', '=', 'kept')
     .execute()
+}
+
+export async function adopt(database: Database, id: string, why: string, now: number) {
+  await database
+    .updateTable('improvements')
+    .set({
+      change: sql`change || jsonb_build_object('adoptedAt', ${now}::float8)`,
+      ...{ reason: why, finished_at: new Date(now) },
+    })
+    .where('id', '=', id)
+    .where('status', '=', 'kept')
+    .execute()
+}
+export interface AdoptedChange extends Omit<Adopted, 'strategy'> {
+  /** The strategy as it was written. After a rewrite the change no longer belongs to it. */
+  root: string
+}
+/** The newest change of each strategy that the paper pool may use. */
+export async function adoptedChanges(database: Database): Promise<AdoptedChange[]> {
+  const rows = await database
+    .selectFrom('improvements')
+    .select(['change', 'reason'])
+    .where('status', '=', 'kept')
+    .where(sql<boolean>`change ? 'adoptedAt'`)
+    .orderBy('at', 'desc')
+    .execute()
+  const found = rows.map(({ change: saved, reason }) => {
+    const { root, exit, adoptedAt } = change.parse(saved)
+    return { root, exit, since: adoptedAt!, why: reason ?? '' }
+  })
+  return [...new Map(found.toReversed().map((own) => [own.root, own])).values()]
 }
 
 /** The newest first, for the analytics. */

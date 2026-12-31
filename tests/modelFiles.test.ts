@@ -59,7 +59,13 @@ describe('a model that is in use', () => {
       files: () =>
         Promise.resolve([
           {
-            ...{ id: 'big', path: 'C:\\models\\1.gguf', bytes: 1, isGuessingAhead: false },
+            ...{
+              id: 'big',
+              path: 'C:\\models\\1.gguf',
+              bytes: 1,
+              isGuessingAhead: false,
+              isMixture: false,
+            },
             files: ['C:\\models\\1.gguf', 'C:\\models\\2.gguf'],
           },
         ]),

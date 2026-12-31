@@ -191,6 +191,20 @@ export interface Tables {
     amount_usd: MaybeExact
   }
   strategies: { id: string; name: string; style: string; evidence: string | null }
+  agent_exams: {
+    id: string
+    at: Date
+    provider: string
+    model: string
+    job: string
+    together: number
+    asked: number
+    right_answers: number
+    unusable: number
+    usual_ms: number | null
+    slow_ms: number | null
+    example: string | null
+  }
   improvements: {
     id: string
     at: Date

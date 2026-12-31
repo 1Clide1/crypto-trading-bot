@@ -1,3 +1,5 @@
+import { JOBS } from './exams.ts'
+import type { ExamMark } from './exams.ts'
 import type { TrialScore } from './types.ts'
 
 export interface FoundModel {
@@ -22,7 +24,9 @@ export interface LocalModel {
   id: string
   bytes: number
   /** Larger ones share the memory of the computer and are too slow for the desk. */
-  fitsCard: boolean
+  canRun: boolean
+  /** What it reached in the jobs of an agent. Missing: it was not examined yet. */
+  exam?: ExamMark
   /** How many agents it can be at once. With one, that one does everything. */
   seats: number
   verdict: LocalVerdict
@@ -120,7 +124,7 @@ export function bestLocal(
   models: LocalModel[],
   scores: TrialScore[],
 ): { id: string; why: string } | null {
-  const usable = models.filter(({ fitsCard, verdict }) => fitsCard && verdict !== 'refused')
+  const usable = models.filter(({ canRun, verdict }) => canRun && verdict !== 'refused')
   const scored = usable.flatMap(({ id }) => {
     const score = scores.find(({ model }) => model === id)
     return score?.error != null && score.graded >= LOCAL_ASKED ? [{ id, ...score }] : []
@@ -144,6 +148,21 @@ export function bestLocal(
       id: best.id,
       why: `fewest mistakes on ${best.graded} graded answers${best.slowMs === null ? '' : `, and quick: ${(best.slowMs / 1000).toFixed(1)} s`}`,
     }
+  // Until real coins have shown who is right, the exam does: every job passed, then most answers right.
+  const [able] = usable
+    .flatMap(({ id, exam }) => (exam?.taken === JOBS.length ? [{ id, ...exam }] : []))
+    .toSorted(
+      (left, right) =>
+        left.failed.length - right.failed.length ||
+        (Math.abs(left.rightPct - right.rightPct) > EXAM_MARGIN_PCT
+          ? right.rightPct - left.rightPct
+          : left.usualMs - right.usualMs),
+    )
+  if (able)
+    return {
+      id: able.id,
+      why: `it passed ${JOBS.length - able.failed.length} of the ${JOBS.length} jobs of an agent, with ${Math.round(able.rightPct)}% of its answers right`,
+    }
   // The larger one of two that can be as many agents usually knows more.
   const [start] = usable.toSorted(
     (left, right) => right.seats - left.seats || right.bytes - left.bytes,
@@ -152,6 +171,8 @@ export function bestLocal(
     ? { id: start.id, why: `the best start for this computer: up to ${start.seats} agents at once` }
     : null
 }
+/** Closer than this, two models are as good, and the quicker one is better. */
+const EXAM_MARGIN_PCT = 5
 const NOTHING: TrialScore = {
   ...{ model: '', asked: 0, failed: 0, usualMs: null, slowMs: null, costUsd: null },
   ...{ graded: 0, error: null, shared: 0, sharedError: null, rivalError: null },
@@ -169,9 +190,12 @@ export function autoChoice(
 ): string | null {
   const best = bestLocal(models, scores)?.id ?? null
   const now = models.find(({ id }) => id === chosen)
-  if (!now?.fitsCard || now.verdict === 'refused') return best
+  if (!now?.canRun || now.verdict === 'refused') return best
   const graded = scores.find(({ model }) => model === best)?.graded ?? 0
-  return graded >= LOCAL_GRADED ? best : chosen
+  if (graded >= LOCAL_GRADED) return best
+  // It cannot do every job, and another one can.
+  const isBetter = models.find(({ id }) => id === best)?.exam?.failed.length === 0
+  return now.exam?.failed.length && isBetter ? best : chosen
 }
 
 /** How strongly a file was made smaller, which is no part of a model's name. */

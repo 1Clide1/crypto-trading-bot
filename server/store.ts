@@ -35,6 +35,8 @@ import type { Tables } from './db/tables.ts'
 import { readHistory } from './db/history.ts'
 import { benchmarkReadAt, historiesNeeded } from './db/candles.ts'
 import type { CandleRecord, HistoryNeed } from './db/candles.ts'
+import { examResults } from './db/exams.ts'
+import type { ExamResult } from '../shared/exams.ts'
 import { improvements } from './db/improvements.ts'
 import { resultVersions, saveVersion } from './db/resultVersions.ts'
 import type { VersionResults } from '../shared/resultVersions.ts'
@@ -741,6 +743,9 @@ export class Store {
   }
   async resultVersions(): Promise<VersionResults[]> {
     return this.#database ? resultVersions(this.#database) : []
+  }
+  async examResults(): Promise<ExamResult[]> {
+    return this.#database ? examResults(this.#database) : []
   }
   async improvements(): Promise<Improvement[]> {
     return this.#database ? improvements(this.#database) : []

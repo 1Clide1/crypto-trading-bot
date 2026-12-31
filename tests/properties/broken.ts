@@ -1359,7 +1359,7 @@ export const BROKEN: Broken[] = [
   broken(
     'A local model never pushes another program off the graphics card',
     'server/local/engine.ts',
-    `if (bytes + ROOM_BYTES > card.freeBytes)`,
+    `if (needs + ROOM_BYTES > card.freeBytes)`,
     `if (false as boolean)`,
     'tests/localModels',
   ),
@@ -1544,6 +1544,48 @@ export const BROKEN: Broken[] = [
     '0.05 / (tried * (tried + 1))',
     '0.05',
     'tests/improve',
+  ),
+  broken(
+    'No idea of a model widens a stop',
+    'server/engine/improve.ts',
+    'next.stopPct <= original.stopPct',
+    'next.stopPct > 0',
+    'tests/ideas',
+  ),
+  broken(
+    'No idea of the loop with a wider stop gets into the pool',
+    'server/engine/strategies.ts',
+    'own && own.exit.stopPct <= info.exit.stopPct',
+    'own',
+    'tests/adopted',
+  ),
+  broken(
+    'A changed strategy never reaches an open trade',
+    'server/engine/strategies.ts',
+    '  exitPlan ?? strategyById(strategy).exit',
+    '  strategyById(strategy).exit',
+    'tests/adopted',
+  ),
+  broken(
+    'A local model does not buy while the cloud only fails for a moment',
+    'server/agents/judges.ts',
+    "(lead === 'local' && this.#isCloudBackSoon(settings))",
+    'false',
+    'tests/localModels',
+  ),
+  broken(
+    'A large model leaves 3 GB of RAM to the user',
+    'server/local/engine.ts',
+    'freeRamBytes - MEASURED.ramBytes >= USERS_RAM_BYTES',
+    'freeRamBytes >= MEASURED.ramBytes',
+    'tests/exam',
+  ),
+  broken(
+    'A local model does no job that it failed in the exam',
+    'server/agents/judges.ts',
+    'this.#local.mayDo?.(job) === false',
+    'this.#local.mayDo === null',
+    'tests/localModels',
   ),
 ]
 

@@ -1,11 +1,15 @@
 import { createHash } from 'node:crypto'
-import type { Candidate, ExitPlan, Window } from '../shared/types.ts'
+import type { Adopted, Candidate, ExitPlan, Window } from '../shared/types.ts'
 import { SURE_PCT, leastWinRate } from '../shared/profit.ts'
 import { MIN_MCAP_USD } from '../shared/coinRules.ts'
 import { databaseConfig, openDatabase } from './db/connect.ts'
 import type { Database } from './db/connect.ts'
 import { readSeries } from './db/candles.ts'
+import { modelIdeas, saveLabInfos } from './db/labIdeas.ts'
+import type { LabInfo, ModelIdea } from './agents/ideas.ts'
 import {
+  adopt,
+  adoptedChanges,
   keptChange,
   saveAttempt,
   triedBefore,
@@ -25,7 +29,7 @@ import {
 import type { LabVersion, Stage } from './db/labResults.ts'
 import { APP_DATABASE } from './db/setup.ts'
 import type { CandleBar } from './engine/candles.ts'
-import { exitIdeas, isRegretted, tryOne } from './engine/improve.ts'
+import { describeStep, exitIdeas, isProvenBetter, isRegretted, tryOne } from './engine/improve.ts'
 import type { Attempt } from './engine/improve.ts'
 import { judge, randomFrom, replay, stagesOf } from './engine/lab.ts'
 import type { Entry, Judgement, LabStrategy, Series } from './engine/lab.ts'
@@ -425,9 +429,28 @@ export async function currentOf(
   const [after, before] = [kept.exit, kept.before].map((exit) =>
     replay({ ...strategy, exit, may: mayOnceMet }, coins, options),
   )
-  if (!isRegretted(after!, before!, group.needed[3])) return { ...strategy, exit: kept.exit }
+  if (!isRegretted(after!, before!, group.needed[3])) {
+    if (!kept.isAdopted && isProvenBetter(after!, before!, group.needed[3])) {
+      const why = `Also better on ${after!.length} trades from after it was found. The desk sells this way now.`
+      await adopt(database, kept.id, why, now)
+    }
+    return { ...strategy, exit: kept.exit }
+  }
   await undo(database, kept.id, 'On prices from after the change it did worse than before.', now)
   return currentOf(database, group, strategy, { coins, mayOnceMet }, now)
+}
+
+/** What the desk may use now. Checked against the strategies as they are written today. */
+export async function adoptedNow(database: Database): Promise<Adopted[]> {
+  const changes = await adoptedChanges(database)
+  if (!changes.length) return []
+  const group = GROUPS[0]!
+  return STRATEGIES.flatMap(({ id, name }) => {
+    const strategy = DAY_STRATEGIES.find((own) => own.name === name)!
+    const root = versionOf(idOf(name), strategy, group)
+    const own = changes.find((change) => change.root === root)
+    return own ? [{ strategy: id, exit: own.exit, since: own.since, why: own.why }] : []
+  })
 }
 
 /** One new idea about when to sell, for a strategy that has enough trades to tell. */
@@ -438,11 +461,18 @@ export async function improve(
   { coins, may }: Pick<Market, 'coins' | 'may'>,
   periods: ReturnType<typeof stagesOf>,
   now: number,
+  /** Ideas of a model, held to the same limits as the ones of code. */
+  suggested: ModelIdea[] = [],
 ): Promise<Attempt | null> {
   if ((await triesSince(database, now - DAY)) >= MOST_IDEAS_A_DAY) return null
   const strategyId = idOf(original.name)
   const versionBy = (exit: ExitPlan) => versionOf(strategyId, { ...original, exit }, group)
-  const all = exitIdeas(current.exit, original.exit, group.style).map((idea) => ({
+  const theirs = suggested.filter(
+    ({ strategy, exit }) =>
+      strategy === original.name &&
+      describeStep(current.exit, original.exit, group.style, exit) !== null,
+  )
+  const all = [...theirs, ...exitIdeas(current.exit, original.exit, group.style)].map((idea) => ({
     ...{ ...idea, version: versionBy(idea.exit) },
   }))
   const before = [versionBy(original.exit), versionBy(current.exit)] as const
@@ -477,6 +507,8 @@ if (import.meta.main) {
   const now = Date.now()
   const periods = stagesOf(now - 183 * DAY, now)
   const { first, second } = periods
+  const ideas = (await modelIdeas(writing))?.ideas ?? []
+  const infos: LabInfo[] = []
   for (const group of GROUPS) {
     const { coins, others, may } = await marketOf(reading, group)
     const candles = coins.reduce((total, { bars }) => total + bars.length, 0)
@@ -485,6 +517,10 @@ if (import.meta.main) {
     const whole = await marketOf(writing, group, true)
     for (const original of group.strategies) {
       const strategy = await currentOf(writing, group, original, whole, Date.now())
+      infos.push({
+        ...{ name: original.name, style: group.style },
+        ...{ exit: strategy.exit, original: original.exit },
+      })
       const strategyId = idOf(strategy.name)
       const version = {
         ...{ strategyId, name: strategy.name, style: group.style },
@@ -504,7 +540,7 @@ if (import.meta.main) {
         console.info(`${strategy.name}, blind: ${await blindTest(writing, group, strategy, two)}`)
       const market = { coins, may }
       const pair = { original, now: strategy }
-      const tried = await improve(writing, group, pair, market, periods, Date.now())
+      const tried = await improve(writing, group, pair, market, periods, Date.now(), ideas)
       if (tried)
         console.info(
           `${strategy.name}, ${tried.isBetter ? 'kept' : 'rejected'}: ${tried.label}. ${tried.why}`,
@@ -513,6 +549,7 @@ if (import.meta.main) {
   }
   if (await moveOnWhenUsedUp(writing, Date.now()))
     console.info('The hidden prices were used up. Newer ones are hidden now.')
+  await saveLabInfos(writing, infos, Date.now())
   await finishRun(writing, Date.now())
   console.info(
     '\nNothing here is proof. These are coins the app knows because they did well enough to be met, so results look better than they were. That can reject a strategy, never prove one. Random buying has the same advantage; BTC and SOL do not.\nCandles do not say who bought and who sold, so day strategies use a guess: 60% on the side the price went.',

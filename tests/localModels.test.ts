@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
-import { Judges } from '../server/agents/judges.ts'
+import { Judges, combine } from '../server/agents/judges.ts'
 import type { Ask, AskFn } from '../server/agents/judges.ts'
 import { UsageTracker } from '../server/agents/usage.ts'
 import { BusyComputer, cpuPct, hasRamFor, keptRamBytes } from '../server/local/cost.ts'
@@ -26,6 +26,7 @@ import {
   modelName,
 } from '../shared/localModels.ts'
 import { familyOf, modelTitle } from '../shared/modelNames.ts'
+import type { ExamJob } from '../shared/exams.ts'
 import { DEFAULT_SETTINGS } from '../shared/types.ts'
 import type { Settings, TrialScore } from '../shared/types.ts'
 import { candidate } from './engine/helpers.ts'
@@ -36,7 +37,14 @@ afterAll(() => rmSync(folder, { recursive: true, force: true, maxRetries: 5 }))
 const CARD = { totalBytes: 8 * GIB, freeBytes: 7.5 * GIB }
 const card = () => Promise.resolve(CARD)
 const file = (id: string, bytes = 2.6 * GIB): LocalFile => ({
-  ...{ id, path: `${id}.gguf`, files: [`${id}.gguf`], bytes, isGuessingAhead: false },
+  ...{
+    id,
+    path: `${id}.gguf`,
+    files: [`${id}.gguf`],
+    bytes,
+    isGuessingAhead: false,
+    isMixture: false,
+  },
 })
 const score = (over: Partial<TrialScore>): TrialScore => {
   const { graded = LOCAL_GRADED, error = 0.2 } = over
@@ -92,7 +100,13 @@ describe('finding models', () => {
     expect(fitsCard(1, null)).toBe(false)
   })
   it('uses only the options an engine knows', () => {
-    const start = { file: { ...file('a'), isGuessingAhead: true }, card: CARD, port: 1, seats: 3 }
+    const start = {
+      freeRamBytes: 20 * GIB,
+      file: { ...file('a'), isGuessingAhead: true },
+      card: CARD,
+      port: 1,
+      seats: 3,
+    }
     const all = launchArgs(start, () => true)
     expect(all).toEqual(expect.arrayContaining(['--kv-unified', 'draft-mtp', '--fit-target']))
     const old = launchArgs(start, (option) => option === '--batch-size')
@@ -329,7 +343,7 @@ describe('which model to recommend', () => {
     seats: number,
     verdict: 'testing' | 'useful' | 'refused' = 'useful',
   ) => ({
-    ...{ id, bytes: GIB, fitsCard: true, seats, verdict, why: '', drive: 'C:', isOwn: true },
+    ...{ id, bytes: GIB, canRun: true, seats, verdict, why: '', drive: 'C:', isOwn: true },
   })
   it('the most accurate, the quicker of two equals, and never a refused one', () => {
     const models = [
@@ -430,7 +444,12 @@ describe('who does what', () => {
     ...{ p_up_first: 0.1, p_move_already_spent: 0, p_manipulated: 0 },
     ...{ best_strategy: 'none', note: '' },
   }
-  const setup = (on: Partial<Settings['providers']>, local: AskFn, seats = 1) => {
+  const setup = (
+    on: Partial<Settings['providers']>,
+    local: AskFn,
+    seats = 1,
+    failed: ExamJob[] = [],
+  ) => {
     const usage = new UsageTracker(new Store(':memory:'))
     const providers = { claude: false, grok: false, openai: false, local: false, ...on }
     for (const provider of ['claude', 'grok', 'local'] as const) usage.setConfigured(provider, true)
@@ -441,7 +460,10 @@ describe('who does what', () => {
     const judges = new Judges(
       usage,
       { claude, local },
-      { seats: () => seats, rivals: () => ['other', 'small'] },
+      {
+        ...{ seats: () => seats, rivals: () => ['other', 'small'] },
+        mayDo: (job) => !failed.includes(job),
+      },
     )
     return {
       usage,
@@ -488,6 +510,34 @@ describe('who does what', () => {
     expect(answers.map(({ provider, seat }) => `${provider} ${seat}`)).toEqual(['local Momentum'])
     await judges.steer('next?', settings)
     expect(claude).not.toHaveBeenCalled()
+  })
+  it('a local model buys only while the cloud is out of usage, not when it only fails', async () => {
+    const { usage, judges, settings } = setup({ claude: true, local: true }, works())
+    const deciders = async () => {
+      const { answers, failures } = await judges.judge(candidate(), settings)
+      const [own] = combine(answers, failures, 0).ok ? answers : []
+      return own?.provider ?? null
+    }
+    expect(await deciders()).toBe('claude')
+    const late = { tokens: 0, latencyMs: 1, job: 'judge' as const, error: 'late' }
+    for (const latencyMs of [1, 2, 3]) usage.record('claude', { ...late, latencyMs })
+    expect(usage.routing(settings).active).toEqual(['local'])
+    expect(await deciders()).toBeNull()
+    // Asleep, because its limit is used up: now the local one has to do it.
+    usage.reportBlocked('claude', Date.now() + 60_000, 'usage limit reached', 'weekly limit')
+    expect(await deciders()).toBe('local')
+  })
+  it('a local model leaves a job it failed in the exam to the cloud, or to nobody', async () => {
+    const failed: ExamJob[] = ['screen', 'judge']
+    const both = setup({ claude: true, local: true }, works(), 3, failed)
+    expect(await both.judges.steer('next?', both.settings)).toMatchObject({ provider: 'claude' })
+    const alone = setup({ local: true }, works(), 3, failed)
+    expect(await alone.judges.steer('next?', alone.settings)).toBeNull()
+    expect(await alone.judges.judge(candidate(), alone.settings)).toEqual({
+      ...{ answers: [], failures: [] },
+    })
+    // The other jobs are still its own.
+    expect(alone.judges.picker(alone.settings)).toBe('local')
   })
   it('compares local models with the cloud on the same question, one after another', async () => {
     const { judges, settings } = setup({ claude: true, local: true }, works())

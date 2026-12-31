@@ -64,7 +64,13 @@ const storyOf = (story: unknown) =>
   (story ?? {}) as Partial<
     Pick<
       Position,
-      'icon' | 'pairAddress' | 'silentMs' | 'doubtsLiquidity' | 'launchpadId' | 'projection'
+      | 'icon'
+      | 'pairAddress'
+      | 'silentMs'
+      | 'doubtsLiquidity'
+      | 'launchpadId'
+      | 'projection'
+      | 'exitPlan'
     >
   >
 
@@ -359,6 +365,7 @@ export async function readHistory(db: Database, callsSince: number): Promise<His
           ...known('fitPct', maybe(row.fit_pct)),
           ...known('pool', row.pool),
           ...known('projection', story.projection ?? null),
+          ...known('exitPlan', story.exitPlan ?? null),
         },
       ]
     }),

@@ -87,7 +87,8 @@ function Held({ position, desk }: { position: Position; desk: DeskSnapshot }) {
   const { run, busy, error } = useAction()
   const now = useNow()
   const info = desk.strategies.find((strategy) => strategy.id === position.strategy)
-  const plan = info?.exit
+  // It keeps the plan it was bought with, also when the strategy changed since.
+  const plan = position.exitPlan ?? info?.exit
   const { entryPrice, lastPrice, costUsd, tokens, tokensRemaining, peakPrice, openedAt } = position
   const move = (lastPrice / entryPrice - 1) * 100
   const best = (peakPrice / entryPrice - 1) * 100

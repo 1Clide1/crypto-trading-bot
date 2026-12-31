@@ -12,13 +12,24 @@ import { CAPACITY } from '../shared/capacity.ts'
 import { nameOfLaunchpad } from '../shared/launchpads.ts'
 import { LOOK_REASONS, describeLooks } from '../shared/looks.ts'
 import type { LookReason } from '../shared/looks.ts'
+import type { ExamResult } from '../shared/exams.ts'
 import { resultsNow } from '../shared/resultVersions.ts'
 import { describeMove, nextJudge } from '../shared/modelAdvice.ts'
 import type { ModelPair } from '../shared/modelAdvice.ts'
 import { DEFAULT_SETTINGS, isByTheRules } from '../shared/types.ts'
-import type { Candidate, DeskSnapshot, ProviderId, Settings, StrategyId } from '../shared/types.ts'
+import type {
+  Candidate,
+  DeskSnapshot,
+  ProviderId,
+  Settings,
+  StrategyId,
+  StrategyInfo,
+} from '../shared/types.ts'
 import { notProven } from './engine/analytics.ts'
 import { engine } from './engine/index.ts'
+import { withAdopted } from './engine/strategies.ts'
+import { labInfos, modelIdeas, saveIdeas } from './db/labIdeas.ts'
+import { adoptedNow } from './lab.ts'
 import { Store } from './store.ts'
 import { databaseConfig, openDatabase } from './db/connect.ts'
 import { lookAfterDatabase } from './db/care.ts'
@@ -101,6 +112,19 @@ const store = new Store(process.env['DESK_LOCAL'], {
   needsDatabase: true,
 })
 await store.open()
+/** Changed in place, so the desk and everything that follows coins see the same. */
+const inUse: StrategyInfo[] = [...engine.strategies]
+/** Takes over what the learning loop proved to be better. Open trades keep the plan they have. */
+async function useAdopted(): Promise<StrategyInfo[]> {
+  if (!database) return []
+  const next = withAdopted(await adoptedNow(database))
+  return next.flatMap((info, index) => {
+    const isSame = JSON.stringify(inUse[index]!.exit) === JSON.stringify(info.exit)
+    inUse[index] = info
+    return isSame ? [] : [info]
+  })
+}
+await useAdopted().catch(() => {})
 const origins = new Origins({ store })
 const earlyRises = new EarlyRises({ store })
 const bundlers = new BundlerScans({ store, settings: () => desk.settings })
@@ -166,9 +190,17 @@ async function refreshMet() {
   met.mints = await store.coinsWorthFollowing(Date.now() - 14 * 24 * 60 * 60_000)
 }
 const usage = new UsageTracker(store)
+const exams = { all: [] as ExamResult[], readAt: 0 }
+/** Read again now and then, because an exam runs in a process of its own. */
+async function readExams() {
+  if (Date.now() - exams.readAt < 5 * 60_000) return
+  exams.readAt = Date.now()
+  exams.all = await store.examResults()
+}
 const locals: Locals = new Locals({
   settings: () => desk.settings,
   scores: () => trials.scores,
+  exams: () => exams.all,
   onChange: changed,
   choose: (localModel) => {
     desk.updateSettings({ ...desk.settings, localModel })
@@ -183,7 +215,10 @@ const locals: Locals = new Locals({
 const judges = new Judges(
   usage,
   { local: (request) => locals.ask(request) },
-  { seats: () => locals.seats, rivals: () => locals.rivals },
+  {
+    ...{ seats: () => locals.seats, rivals: () => locals.rivals },
+    mayDo: (job) => locals.mayDo(job),
+  },
 )
 judges.onActivity = changed
 const charts = new Charts({
@@ -244,7 +279,7 @@ const live = new LiveBroker({
   onChange: changed,
 })
 const tryouts: Tryouts = new Tryouts({
-  engine,
+  engine: { ...engine, strategies: inUse },
   store,
   // The desk asks for results while it is being made, so its own settings do not exist yet.
   settings: () => store.settings(),
@@ -286,7 +321,7 @@ const desk: Desk = new Desk({
   isBriefingUsed: () => !isBriefingWorse(trials.briefing),
   briefing: briefingFor,
   terminal,
-  engine: { ...engine, fetchUniverse: market.universe, enrich },
+  engine: { ...engine, strategies: inUse, fetchUniverse: market.universe, enrich },
   store,
   usage,
   judges,
@@ -464,6 +499,21 @@ function onStoreChange() {
       : `The database is away (${problem}). Stops keep working; nothing new is bought.`,
   )
 }
+const asked = { lookedAt: 0 }
+/** Once a day a model may suggest how to sell better. Only for strategies whose tests show something. */
+async function askForIdeas() {
+  const now = Date.now()
+  if (now - asked.lookedAt < 60 * 60_000 || !database || !store.health.isUp || !desk.running) return
+  asked.lookedAt = now
+  const before = await modelIdeas(database)
+  if (before && now - before.at < 24 * 60 * 60_000) return
+  const tests = await store.testResults()
+  const known = new Set(tests.filter(({ trades }) => trades > 0).map(({ strategy }) => strategy))
+  const infos = (await labInfos(database)).filter(({ name }) => known.has(name))
+  if (!infos.length) return
+  const ideas = await judges.suggestExits(infos, tests, desk.settings)
+  if (ideas) await saveIdeas(database, ideas, now)
+}
 /**
  * Every strategy is tested again once a day. In a process of its own, because it calculates for a
  * while and a stop-loss must never wait for that.
@@ -482,6 +532,18 @@ async function testStrategies() {
   lab.run.on('error', () => (lab.run = null))
   lab.run.on('close', (code) => {
     lab.run = null
+    void useAdopted().then(
+      (changes) => {
+        for (const { name, changed } of changes)
+          desk.say(
+            ...(['desk', 'info'] as const),
+            changed
+              ? `${name} sells in a new way from now on. ${changed.why}`
+              : `${name} sells as it did before again.`,
+          )
+      },
+      () => {},
+    )
     // A run that fails again and again must not keep the computer busy.
     if (code) lab.lookedAt = Date.now() + 50 * 60_000
     if (code) desk.say('desk', 'warn', 'The daily test of the strategies did not finish.')
@@ -581,6 +643,8 @@ setInterval(() => {
   void saved.work().catch(() => {})
   void systemCheck.work().catch(() => {})
   void keepResults().catch(() => {})
+  void askForIdeas().catch(() => {})
+  void readExams().catch(() => {})
   void marketWatch.work().catch(() => {})
   void candleLog.work().catch(() => {})
   void priceLog.work().catch(() => {})
@@ -947,6 +1011,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     if (req.method === 'GET' && name === 'tests') return json(res, 200, await store.testResults())
     if (req.method === 'GET' && name === 'result-versions')
       return json(res, 200, await store.resultVersions())
+    if (req.method === 'GET' && name === 'exams') return json(res, 200, await store.examResults())
     if (req.method === 'GET' && name === 'improvements')
       return json(res, 200, await store.improvements())
     if (req.method === 'GET' && name === 'periods')

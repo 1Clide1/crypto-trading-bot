@@ -1,3 +1,4 @@
+import type { Schema } from './judges.ts'
 import type {
   FeedPlan,
   PilotStep,
@@ -12,6 +13,8 @@ import { describePlan, playbook } from '../../shared/playbook.ts'
 export interface PageView {
   page: 'feed' | 'coin'
   coins: { mint: string; text: string }[]
+  /** The line of the coin whose page is open. Missing: the feed is on screen, or the coin left it. */
+  open?: string
 }
 
 /** Everything an agent can ask the trading screen to do. Anything else is refused. */
@@ -35,18 +38,27 @@ export interface FeedNotes {
 
 const ACTIONS = ['open_feed', 'open_coin', 'consider_buying', 'sell', 'wait'] as const
 
-export const PILOT_SCHEMA = {
-  type: 'object',
-  properties: {
-    action: { type: 'string', enum: [...ACTIONS] },
-    target: {
-      type: 'string',
-      description: 'open_coin: the coin number. sell: the position number. Otherwise empty.',
+/** Only what can be done now, so no answer is lost on a command that cannot work here. */
+export const pilotSchema = (seen?: Pick<PilotView, 'view' | 'positions'>): Schema => {
+  const isOnCoin = seen?.view.page !== 'feed'
+  const isPossible: Record<(typeof ACTIONS)[number], boolean> = {
+    ...{ open_feed: isOnCoin, open_coin: seen?.view.coins.length !== 0 },
+    ...{ consider_buying: isOnCoin, sell: seen?.positions.length !== 0, wait: true },
+  }
+  return {
+    type: 'object',
+    properties: {
+      action: { type: 'string', enum: ACTIONS.filter((action) => isPossible[action]) },
+      target: {
+        type: 'string',
+        pattern: '^([1-9][0-9]?[0-9]?)?$',
+        description: 'open_coin: the coin number. sell: the position number. Otherwise empty.',
+      },
+      reason: { type: 'string', description: 'Why, in at most 18 plain words.' },
     },
-    reason: { type: 'string', description: 'Why, in at most 18 plain words.' },
-  },
-  required: ['action', 'target', 'reason'],
-  additionalProperties: false,
+    required: ['action', 'target', 'reason'],
+    additionalProperties: false,
+  }
 }
 
 export const pilotPrompt = (
@@ -60,6 +72,11 @@ Commands:
 - wait: nothing is worth doing now.
 "coins" is the whole feed, best first, in the columns that "columns" names. Look through all of it and compare the best few before you open one. "ready" means a strategy wants to buy the coin now. "close" means it nearly meets the rules and may be bought on paper as well, so consider it when nothing is ready. "waiting" means no strategy wants it yet: open one only if you see why it is a good buy anyway. Leave "done" coins alone, and do not reopen a coin that was just turned down.
 "measured" in the data is what each strategy really made on every coin it wanted, after costs.
+How to decide. The first one that fits is the right one:
+1. An open position lost its reason to rise: sell it.
+2. The page is a coin, and "open_coin_is" says ready or close: consider_buying, unless your last steps say it was just turned down.
+3. A coin in the list is ready, or none is and one is close: open_coin with the number at the start of its line.
+4. Nothing fits: wait.
 You cannot change these rules. Work within them:
 ${playbook(settings)
   .flatMap(({ title, rules }) => [`${title}:`, ...rules.map((rule) => `- ${rule}`)])
@@ -90,6 +107,7 @@ export function pilotRequest(
     feed_looks_for: plan ? describePlan(plan) : 'any strategy',
     measured: describeRecord(record),
     page: view.page,
+    ...(view.open === undefined ? {} : { open_coin_is: view.open }),
     columns:
       'number. name, market cap, change in 5m / 1h / 24h, buys-sells in 5m, liquidity, priority, status, why',
     coins: view.coins.map(({ text }, index) => `${index + 1}. ${text}`),
@@ -165,6 +183,7 @@ interface PilotDeps {
   ask: (
     request: string,
     isToTrade?: boolean,
+    schema?: Schema,
   ) => Promise<{ provider: ProviderId; value: unknown } | null>
   /** Whether a cloud model could decide right now. */
   hasCloud?: () => boolean
@@ -196,13 +215,14 @@ export class Pilot {
     const isEmpty = seen.view.page === 'feed' && !seen.view.coins.length
     if (isEmpty && !seen.positions.length) return
     const request = pilotRequest(seen, this.#deps.notes())
-    const first = await ask(request)
+    const schema = pilotSchema(seen)
+    const first = await ask(request, false, schema)
     // A local model may look around, but a sale is decided by the cloud while that is there.
     const isSaleByLocal =
       first?.provider === 'local' &&
       (first.value as { action?: unknown } | null)?.action === 'sell' &&
       !!this.#deps.hasCloud?.()
-    const answer = isSaleByLocal && mayAct() ? await ask(request, true) : first
+    const answer = isSaleByLocal && mayAct() ? await ask(request, true, schema) : first
     // The page and the positions may have changed while the agent was thinking.
     if (!answer || !mayAct()) return
     const { reason } = (answer.value ?? {}) as { reason?: unknown }

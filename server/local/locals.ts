@@ -4,7 +4,17 @@ import type { Ask, Reply } from '../agents/judges.ts'
 import { autoChoice, bestLocal, judgeLocal } from '../../shared/localModels.ts'
 import type { FoundModel, LocalModel, LocalState } from '../../shared/localModels.ts'
 import type { Settings, TrialScore } from '../../shared/types.ts'
-import { LocalEngine, ROOM_BYTES, fitsCard, readCard, seatsFor } from './engine.ts'
+import { hasPassed, markOf, mayDo } from '../../shared/exams.ts'
+import type { ExamJob, ExamResult } from '../../shared/exams.ts'
+import {
+  LocalEngine,
+  ROOM_BYTES,
+  SHARED_CARD_BYTES,
+  canShare,
+  fitsCard,
+  readCard,
+  seatsFor,
+} from './engine.ts'
 import type { Card } from './engine.ts'
 import { moveFiles, recycle } from './files.ts'
 import { Downloads, lookUpFile, searchHub } from './hub.ts'
@@ -27,6 +37,8 @@ type LocalSettings = Pick<
 interface LocalDeps {
   settings: () => LocalSettings
   scores: () => TrialScore[]
+  /** What each model reached in the jobs of an agent. */
+  exams?: () => ExamResult[]
   onChange: () => void
   /** Called when the app itself changes the model that works. */
   choose?: (id: string | null) => void
@@ -54,11 +66,35 @@ export class Locals {
     this.#engine = deps.engine ?? new LocalEngine()
   }
 
+  #canRun = (file: Pick<LocalFile, 'bytes' | 'isMixture'>) =>
+    fitsCard(file.bytes, this.#card) || canShare(file, this.#card)
+  /** As many as fit, unless the exam showed that it cannot do several jobs at the same time. */
+  #seatsOf(id: string, bytes: number): number {
+    const most = this.#card ? seatsFor(bytes, this.#card) : 1
+    const several = (this.#deps.exams?.() ?? []).filter(
+      ({ model, together }) => model === id && together > 1,
+    )
+    return several.length && !several.every(hasPassed) && this.#canDoAlone(id) ? 1 : most
+  }
+  /** It does better one job at a time, so that several at once are the problem. */
+  #canDoAlone = (id: string) =>
+    (this.#deps.exams?.() ?? []).some((own) => own.model === id && own.together === 1)
+  /** False when the chosen model failed the exam for this job. Not examined yet counts as able. */
+  mayDo(job: ExamJob): boolean {
+    const { localModel } = this.#deps.settings()
+    return localModel === null || mayDo(this.#deps.exams?.() ?? [], localModel, job) !== false
+  }
   get #models(): LocalModel[] {
     const scores = this.#deps.scores()
-    return this.#files.map(({ id, bytes, path: file }) => ({
-      ...{ id, bytes, fitsCard: fitsCard(bytes, this.#card) },
-      ...{ seats: this.#card ? seatsFor(bytes, this.#card) : 1 },
+    const exams = this.#deps.exams?.() ?? []
+    const examOf = (id: string) => {
+      const exam = markOf(exams, id)
+      return exam ? { exam } : {}
+    }
+    return this.#files.map(({ id, bytes, isMixture, path: file }) => ({
+      ...examOf(id),
+      ...{ id, bytes, canRun: this.#canRun({ bytes, isMixture }) },
+      ...{ seats: this.#seatsOf(id, bytes) },
       ...judgeLocal(scores.find(({ model }) => model === id)),
       ...{ drive: path.parse(file).root.slice(0, 2), isOwn: isInside(file, OWN_FOLDER) },
     }))
@@ -82,12 +118,13 @@ export class Locals {
     if (!model) return `${localModel} is not on this computer any more.`
     if (model.verdict === 'refused') return `${localModel} is not good enough: ${model.why}.`
     if (!this.#card) return 'No graphics card was found.'
-    if (!model.fitsCard) return `${localModel} is too large for the graphics card.`
+    if (!model.canRun) return `${localModel} is too large for this computer.`
     if (this.#engine.loaded || this.#engine.loading) return null
     if (!(this.#deps.hasRam ?? hasRamFor)())
       return 'Too little RAM is free. The model waits, so that nothing else gets slow.'
     const freeGb = this.#card.freeBytes / GIB
-    const neededGb = (model.bytes + ROOM_BYTES) / GIB
+    const onCard = fitsCard(model.bytes, this.#card) ? model.bytes : SHARED_CARD_BYTES
+    const neededGb = (onCard + ROOM_BYTES) / GIB
     return freeGb >= neededGb
       ? null
       : `Another program uses the graphics card. ${localModel} needs ${neededGb.toFixed(1)} GB, and ${freeGb.toFixed(1)} GB is free.`
@@ -127,7 +164,7 @@ export class Locals {
   get rivals(): string[] {
     const { localModel } = this.#deps.settings()
     const others = this.#models.filter(
-      ({ id, fitsCard: fits, verdict }) => fits && verdict !== 'refused' && id !== localModel,
+      ({ id, canRun: fits, verdict }) => fits && verdict !== 'refused' && id !== localModel,
     )
     const other = others[this.#turn++ % Math.max(1, others.length)]
     return [...(other ? [other.id] : []), ...(localModel ? [localModel] : [])]
@@ -146,7 +183,7 @@ export class Locals {
   /** Every model that can still prove itself, with the chosen one last. */
   get candidates(): string[] {
     const { localModel } = this.#deps.settings()
-    const able = this.#models.filter(({ fitsCard: fits, verdict }) => fits && verdict !== 'refused')
+    const able = this.#models.filter(({ canRun: fits, verdict }) => fits && verdict !== 'refused')
     return able
       .map(({ id }) => id)
       .toSorted((left, right) => Number(left === localModel) - Number(right === localModel))
@@ -164,7 +201,7 @@ export class Locals {
     const model = this.#models.find((known) => known.id === id)
     if (!model) throw new Error('That model is not on this computer.')
     if (model.verdict === 'refused') throw new Error(`${id} may not be used: ${model.why}.`)
-    if (!model.fitsCard) throw new Error(`${id} is too large for the graphics card.`)
+    if (!model.canRun) throw new Error(`${id} is too large for this computer.`)
   }
   async search(words: string): Promise<FoundModel[]> {
     await this.look()

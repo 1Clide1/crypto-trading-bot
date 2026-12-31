@@ -7,6 +7,8 @@ const LONGEST_MINUTES: Record<TradeStyle, number> = {
   ...{ day: DAY_MINUTES, swing: 30 * DAY_MINUTES, hold: 365 * DAY_MINUTES },
 }
 const SMALLEST_PCT = 1
+const LARGEST_TARGET_PCT = 1_000
+const SHORTEST_MINUTES = 5
 
 /** One change to when a strategy sells. */
 export interface ExitIdea {
@@ -26,32 +28,61 @@ const inDays = (minutes: number) =>
  */
 export function exitIdeas(now: ExitPlan, original: ExitPlan, style: TradeStyle): ExitIdea[] {
   const { stopPct, takeProfits, maxHoldMinutes } = now
-  const stops = [0.7, 1.4]
-    .map((times) => rounded(Math.min(original.stopPct, stopPct * times)))
-    .map((next) => ({
-      label: `a stop at ${next}% instead of ${stopPct}%`,
-      exit: { ...now, stopPct: next },
-    }))
-  const targets = takeProfits.length
-    ? [0.7, 1.4].map((times) => {
-        const next = takeProfits.map((own) => ({ ...own, atPct: rounded(own.atPct * times) }))
-        const say = (list: typeof next) => list.map(({ atPct }) => `${atPct}%`).join(', ')
-        return {
-          label: `targets at ${say(next)} instead of ${say(takeProfits)}`,
-          exit: { ...now, takeProfits: next },
-        }
-      })
-    : []
-  const times = [0.5, 2]
-    .map((share) => Math.min(LONGEST_MINUTES[style], Math.round(maxHoldMinutes * share)))
-    .map((next) => ({
-      label: `holding for ${inDays(next)} at most instead of ${inDays(maxHoldMinutes)}`,
-      exit: { ...now, maxHoldMinutes: next },
-    }))
-  const isReal = ({ exit }: ExitIdea) =>
-    JSON.stringify(exit) !== JSON.stringify(now) &&
-    Math.min(exit.stopPct, ...exit.takeProfits.map(({ atPct }) => atPct)) >= SMALLEST_PCT
-  return [...stops, ...targets, ...times].filter(isReal)
+  const steps: ExitPlan[] = [
+    ...[0.7, 1.4].flatMap((times) => [
+      { ...now, stopPct: rounded(Math.min(original.stopPct, stopPct * times)) },
+      {
+        ...now,
+        takeProfits: takeProfits.map((own) => ({ ...own, atPct: rounded(own.atPct * times) })),
+      },
+    ]),
+    ...[0.5, 2].map((times) => ({
+      ...now,
+      maxHoldMinutes: Math.min(LONGEST_MINUTES[style], Math.round(maxHoldMinutes * times)),
+    })),
+  ]
+  return steps.flatMap((exit) => {
+    const label = describeStep(now, original, style, exit)
+    return label === null ? [] : [{ label, exit }]
+  })
+}
+
+const targetsOf = ({ takeProfits }: ExitPlan) =>
+  takeProfits.map(({ atPct }) => `${atPct}%`).join(', ')
+/** What an idea changes, in words. null: nothing, several things at once, or something that may not change. */
+export function describeStep(
+  now: ExitPlan,
+  original: ExitPlan,
+  style: TradeStyle,
+  next: ExitPlan,
+): string | null {
+  const isChanged = (part: keyof ExitPlan) =>
+    JSON.stringify(now[part]) !== JSON.stringify(next[part])
+  const parts = (['stopPct', 'takeProfits', 'trail', 'maxHoldMinutes'] as const).filter(isChanged)
+  if (parts.length !== 1) return null
+  const targets = next.takeProfits.map(({ atPct }) => atPct)
+  switch (parts[0]!) {
+    case 'stopPct':
+      return next.stopPct >= SMALLEST_PCT && next.stopPct <= original.stopPct
+        ? `a stop at ${next.stopPct}% instead of ${now.stopPct}%`
+        : null
+    case 'takeProfits':
+      return targets.length === now.takeProfits.length &&
+        next.takeProfits.every(
+          ({ sellFraction }, index) => sellFraction === now.takeProfits[index]!.sellFraction,
+        ) &&
+        targets.every((target, index) => target > (targets[index - 1] ?? SMALLEST_PCT - 0.001)) &&
+        targets.at(-1)! <= LARGEST_TARGET_PCT
+        ? `targets at ${targetsOf(next)} instead of ${targetsOf(now)}`
+        : null
+    case 'maxHoldMinutes':
+      return next.maxHoldMinutes >= SHORTEST_MINUTES &&
+        next.maxHoldMinutes <= LONGEST_MINUTES[style]
+        ? `holding for ${inDays(next.maxHoldMinutes)} at most instead of ${inDays(now.maxHoldMinutes)}`
+        : null
+    case 'trail':
+      return null
+  }
 }
 
 /** Remembers what a rule said, because ideas about selling ask about the same candles again. */
@@ -188,4 +219,10 @@ export function tryOne({
 export function isRegretted(after: LabTrade[], before: LabTrade[], needed: number): boolean {
   if (after.length < needed || before.length < needed) return false
   return averageOf(after) <= averageOf(before)
+}
+
+/** Whether it surely won on prices nobody had when it was found. Only then may the desk use it. */
+export function isProvenBetter(after: LabTrade[], before: LabTrade[], needed: number): boolean {
+  if (after.length < needed || before.length < needed) return false
+  return (surelyBetterBy(after, before) ?? 0) > 0
 }

@@ -306,7 +306,7 @@ function trader(
       clear: vi.fn(),
       mints: [],
       targets: [],
-      all,
+      ...{ all, inUse: all },
       origins: { launchpads: [], bundles: [], listings: [], newListings: [] },
       record: [
         {

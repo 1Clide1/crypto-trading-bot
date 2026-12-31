@@ -50,9 +50,39 @@ export function readCard(): Promise<Card | null> {
     ),
   )
 }
-/** Only models that fit on the card as a whole are quick enough for the desk. */
+/** On the card as a whole, a model is quickest. */
 export const fitsCard = (bytes: number, card: Card | null): boolean =>
   card !== null && bytes + ROOM_BYTES <= card.totalBytes
+
+/** Room on the card for the experts that are used most, and for the conversation. */
+export const SHARED_CARD_BYTES = 5 * GIB
+/** Windows and other programs need the rest. */
+const MOST_OF_RAM = 0.85
+/**
+ * A model of many experts that is too large for the card. The ones that are used most stay on the
+ * card, and the others in the RAM that nothing else needs. Other large models would crawl that way.
+ */
+export const canShare = (
+  { bytes, isMixture }: Pick<LocalFile, 'bytes' | 'isMixture'>,
+  card: Card | null,
+  ramBytes = totalmem(),
+): boolean =>
+  isMixture &&
+  card !== null &&
+  !fitsCard(bytes, card) &&
+  card.totalBytes >= SHARED_CARD_BYTES + ROOM_BYTES &&
+  bytes <= card.totalBytes + ramBytes * MOST_OF_RAM
+/**
+ * Qwen 4 was measured: with four of its 41 layers on the card and the rest locked in the RAM it took
+ * 18.1 GB and compared 10 coins in 2.6 seconds, against 3.7 out of the file cache. With everything
+ * locked, only 1.2 GB were left for the rest of the computer. It also keeps its conversation in half
+ * the space, without losing a detail of 61,000 words.
+ */
+const MEASURED = { model: /Qwen4-35B-A3B/i, layersInRam: 37, ramBytes: 18.1 * GIB }
+/** So much RAM always stays free for the user, whatever a model could do with it. */
+const USERS_RAM_BYTES = 3 * GIB
+const canLock = (id: string, freeRamBytes: number) =>
+  MEASURED.model.test(id) && freeRamBytes - MEASURED.ramBytes >= USERS_RAM_BYTES
 
 /** What one more agent at the same time takes, and what stays free for Windows. */
 const SEAT_BYTES = 0.4 * GIB
@@ -70,20 +100,32 @@ export const seatsFor = (bytes: number, { totalBytes }: Card): number =>
 
 /** A model that only just fits the card. Large packages would push a part of it off. */
 const isTight = (bytes: number, { totalBytes }: Card) => bytes > totalBytes * 0.6
+/** A part inside the model guesses the next words, and the model checks them in one go. */
+const guessing = ({ isGuessingAhead }: LocalFile): string[][] =>
+  isGuessingAhead
+    ? [
+        ['--spec-type', 'draft-mtp'],
+        ['--spec-draft-n-max', '3'],
+        ['--cache-type-k-draft', 'q8_0'],
+        ['--cache-type-v-draft', 'q8_0'],
+      ]
+    : []
 interface Launch {
   file: LocalFile
   card: Card
   port: number
   seats: number
+  freeRamBytes: number
 }
 /**
  * How a model that fits on the card runs quickest. The numbers were measured in the user's own Local
  * AI Agent on a card of 8 GB. An older engine does not know every option, and gets only what it knows.
  */
 export function launchArgs(
-  { file, card, port, seats }: Launch,
+  { file, card, port, seats, freeRamBytes }: Launch,
   knows: (option: string) => boolean,
 ) {
+  if (canShare(file, card)) return sharedArgs({ file, card, port, seats, freeRamBytes }, knows)
   const tight = isTight(file.bytes, card)
   const options: string[][] = [
     ['--batch-size', '2048'],
@@ -101,23 +143,53 @@ export function launchArgs(
     // Every question begins with the same instructions, which are then not read again.
     ['--cache-ram', '512'],
     ['--checkpoint-min-step', '1024'],
-    // A part inside the model guesses the next words, and the model checks them in one go.
-    ...(file.isGuessingAhead
-      ? [
-          ['--spec-type', 'draft-mtp'],
-          ['--spec-draft-n-max', '3'],
-          ['--cache-type-k-draft', 'q8_0'],
-          ['--cache-type-v-draft', 'q8_0'],
-        ]
-      : []),
+    ...guessing(file),
     ['--no-ui'],
   ]
   return [
     ...['--model', file.path, '--host', '127.0.0.1', '--port', String(port)],
-    ...['--ctx-size', String(CONTEXT_TOKENS * seats), '--parallel', String(seats)],
+    ...['--ctx-size', String(CONTEXT_TOKENS * (tight ? 1 : seats)), '--parallel', String(seats)],
     // The conversation takes half the room that way.
     ...['--cache-type-k', 'q8_0', '--cache-type-v', 'q8_0'],
     // More only makes it slower: writing waits for the memory, not for the processor.
+    ...['--threads', String(Math.min(MOST_THREADS, Math.ceil(cpus().length / 2))), '--jinja'],
+    ...options.filter(([option]) => knows(option ?? '')).flat(),
+  ]
+}
+
+/**
+ * How a model of many experts runs when it is larger than the card. Also measured in the user's own
+ * Local AI Agent: keeping the experts that are used most on the card made it write 46% faster.
+ */
+function sharedArgs(
+  { file, port, seats, freeRamBytes }: Launch,
+  knows: (option: string) => boolean,
+) {
+  const stored = MEASURED.model.test(file.id) ? 'q4_0' : 'q8_0'
+  const isLocked = canLock(file.id, freeRamBytes)
+  const options: string[][] = [
+    ['--fit', 'on'],
+    // The engine keeps about 300 MB more free than it is told.
+    ['--fit-target', isLocked ? '1000' : '768'],
+    ...(isLocked ? [['--n-cpu-moe', String(MEASURED.layersInRam)]] : []),
+    ['--moe-cache-fit'],
+    // The processor works out a part of what is missing on the card, instead of waiting for all of it.
+    ['--moe-cache-cpu-share', '0.6'],
+    // Locked in RAM when enough of it is free. Otherwise it stays in the file cache of the system,
+    // which gives way as soon as another program needs the room.
+    ['--load-mode', isLocked ? 'dio' : 'auto'],
+    ['--lazy-mode', 'on'],
+    ...(seats > 1 ? [['--kv-unified']] : []),
+    ['--cache-ram', '256'],
+    ['--ctx-checkpoints', '3'],
+    ['--checkpoint-min-step', '1024'],
+    ...guessing(file),
+    ['--no-ui'],
+  ]
+  return [
+    ...['--model', file.path, '--host', '127.0.0.1', '--port', String(port)],
+    ...['--ctx-size', String(CONTEXT_TOKENS), '--parallel', String(seats)],
+    ...['--cache-type-k', stored, '--cache-type-v', stored],
     ...['--threads', String(Math.min(MOST_THREADS, Math.ceil(cpus().length / 2))), '--jinja'],
     ...options.filter(([option]) => knows(option ?? '')).flat(),
   ]
@@ -352,9 +424,10 @@ export class LocalEngine {
     await this.stop()
     const card = await (this.#deps.card ?? readCard)()
     if (!card) throw new Error('No graphics card was found for local models.')
-    if (bytes + ROOM_BYTES > card.freeBytes)
+    const needs = canShare(file, card) ? SHARED_CARD_BYTES : bytes
+    if (needs + ROOM_BYTES > card.freeBytes)
       throw new BusyComputer(
-        `The graphics card has ${(card.freeBytes / GIB).toFixed(1)} GB free and ${id} needs ${((bytes + ROOM_BYTES) / GIB).toFixed(1)} GB. Another program uses it.`,
+        `The graphics card has ${(card.freeBytes / GIB).toFixed(1)} GB free and ${id} needs ${((needs + ROOM_BYTES) / GIB).toFixed(1)} GB. Another program uses it.`,
       )
     if (!(this.#deps.hasRam ?? hasRamFor)())
       throw new BusyComputer(
@@ -367,7 +440,8 @@ export class LocalEngine {
       // In the environment, where a list of programs does not show it.
       const help = await (this.#deps.help ?? helpOf)(engine)
       const knows = (option: string) => new RegExp(`${option}(?![\\w-])`).test(help)
-      const args = launchArgs({ file, card, port, seats }, knows)
+      const freeRamBytes = (this.#deps.freeRam ?? freemem)()
+      const args = launchArgs({ file, card, port, seats, freeRamBytes }, knows)
       const child = (this.#deps.launch ?? launch)(engine, args, {
         ...process.env,
         LLAMA_API_KEY: key,

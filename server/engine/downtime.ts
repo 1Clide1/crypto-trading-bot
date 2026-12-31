@@ -3,7 +3,7 @@ import type { ChartRange } from '../../shared/chartRanges.ts'
 import { replayGap } from './candles.ts'
 import { AGREE, JUMP, apart } from './priceGuard.ts'
 import type { CandleBar } from './candles.ts'
-import { cappedStopPct, strategyById } from './strategies.ts'
+import { planOf } from './strategies.ts'
 
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
@@ -96,7 +96,7 @@ export function catchUp(
   bars: CandleBar[],
   now: number,
 ): CaughtUp {
-  const plan = strategyById(position.strategy).exit
+  const plan = planOf(position)
   const { entryPrice, peakPrice, openedAt, tokens, tokensRemaining } = position
   const unseen = believable(
     bars
@@ -105,7 +105,7 @@ export function catchUp(
     position.lastPrice,
   )
   const newest = unseen.at(-1)
-  const stopPrice = entryPrice * (1 - cappedStopPct(position.strategy, settings) / 100)
+  const stopPrice = entryPrice * (1 - Math.min(plan.stopPct, settings.hardStopPct) / 100)
   const targets = plan.takeProfits
     .slice(position.takeProfitsHit)
     .map(({ atPct, sellFraction }) => ({

@@ -1,3 +1,4 @@
+import { ownPlan } from './engine/strategies.ts'
 import { pickBar } from '../shared/pickBar.ts'
 import type { PickInfo, PickSummary } from '../shared/types.ts'
 import { chanceOdds, questionOf } from '../shared/tradeQuestion.ts'
@@ -170,7 +171,10 @@ export class Tryouts {
       at: now,
       priceUsd: coin.priceUsd,
       status: 'open',
-      position: { ...position, roundTripPct: 2 * feePct },
+      position: {
+        ...{ ...position, roundTripPct: 2 * feePct },
+        ...ownPlan(engine.strategies.find(({ id: own }) => own === strategy)!),
+      },
       resultPct: null,
       upFirst: 'pending',
       launchpad: coin.launchpadId,
@@ -303,13 +307,20 @@ export class Tryouts {
     }
   }
 
+  /** What was followed with the way of selling that is in use now. */
+  get inUse(): Tryout[] {
+    const since = new Map(
+      this.#deps.engine.strategies.map(({ id, changed }) => [id, changed?.since ?? 0]),
+    )
+    return this.all.filter(({ strategy, at }) => at >= (since.get(strategy) ?? 0))
+  }
   get record(): StrategyRecord[] {
     return this.#deps.engine.strategies.map(({ id }) => this.#recordOf(id))
   }
   #recordOf(strategy: StrategyId): StrategyRecord {
     const { exit } = this.#deps.engine.strategies.find(({ id }) => id === strategy)!
     const question = questionOf(exit, this.#deps.settings().hardStopPct)
-    const own = this.all.filter((tryout) => tryout.strategy === strategy)
+    const own = this.inUse.filter((tryout) => tryout.strategy === strategy)
     const results = own.flatMap(({ resultPct }) => (resultPct === null ? [] : [resultPct]))
     const ups = own.filter(({ upFirst }) => upFirst === 'yes').length
     const graded = ups + own.filter(({ upFirst }) => upFirst === 'no').length

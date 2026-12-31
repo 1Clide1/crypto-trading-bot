@@ -9,7 +9,7 @@ import type {
   Trade,
 } from '../../shared/types.ts'
 import { buyFillPrice, feeUsd, sellFillPrice } from './fills.ts'
-import { strategyById } from './strategies.ts'
+import { planOf } from './strategies.ts'
 
 /** An older price says nothing about what a sale would bring now. */
 export const STALE_MS = 60_000
@@ -129,7 +129,7 @@ export function exit(position: Position, settings: Settings, now: number): ExitD
     }
   if (now - position.lastPriceAt >= STALE_MS) return null
 
-  const plan = strategyById(position.strategy).exit
+  const plan = planOf(position)
   const stopPct = Math.min(plan.stopPct, settings.hardStopPct)
   const stopPrice = position.entryPrice * (1 - stopPct / 100)
   if (position.lastPrice <= stopPrice * (1 + PCT_EPS)) {

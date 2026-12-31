@@ -1,3 +1,5 @@
+import { JOBS } from '../../shared/exams.ts'
+import type { ExamJob } from '../../shared/exams.ts'
 import { useState } from 'react'
 import type { FoundModel, LocalModel, ModelDownload } from '../../shared/localModels.ts'
 import type { DeskSnapshot, Settings } from '../../shared/types.ts'
@@ -106,8 +108,8 @@ function Row({
   isBest: boolean
   onChoose: () => void
 }) {
-  const { id, bytes, fitsCard, seats, verdict, why, drive } = model
-  const canChoose = fitsCard && verdict !== 'refused'
+  const { id, bytes, canRun, seats, verdict, why, drive, exam } = model
+  const canChoose = canRun && verdict !== 'refused'
   return (
     <li className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line py-2">
       <label className={`flex flex-1 items-center gap-3 ${canChoose ? 'cursor-pointer' : ''}`}>
@@ -128,12 +130,20 @@ function Row({
           )}
           <span className="block text-[13px] text-soft">
             {gb(bytes)} on {drive},{' '}
-            {fitsCard
+            {canRun
               ? seats > 1
                 ? `up to ${seats} agents at once`
                 : 'one agent, which does everything'
-              : 'too large for the graphics card'}
+              : 'too large for this computer'}
           </span>
+          {exam && (
+            <span className="block text-[13px] text-soft">
+              Passed {exam.taken - exam.failed.length} of {JOBS.length} jobs of an agent,{' '}
+              {Math.round(exam.rightPct)}% right, {(exam.usualMs / 1000).toFixed(1)} s an answer
+              {exam.failed.length > 0 &&
+                `. Not yet: ${exam.failed.map((job) => JOB[job]).join(', ')}`}
+            </span>
+          )}
         </span>
       </label>
       <span className="text-right">
@@ -143,6 +153,12 @@ function Row({
       <Manage model={model} />
     </li>
   )
+}
+
+const JOB: Record<ExamJob, string> = {
+  ...{ judge: 'judging coins', check: 'checking for tricks', pick: 'picking coins' },
+  ...{ strategy: 'choosing a strategy', feed: 'running the feed', screen: 'working the screen' },
+  ideas: 'ideas for the loop',
 }
 
 function Place({

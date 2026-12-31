@@ -1,7 +1,10 @@
 import { RULES } from '../../shared/playbook.ts'
 import type {
+  Adopted,
   Candidate,
   EntrySignal,
+  ExitPlan,
+  Position,
   ScoredCandidate,
   Settings,
   StrategyId,
@@ -83,6 +86,23 @@ export function strategyById(id: StrategyId): StrategyInfo {
   return found
 }
 
+/** How an open trade is sold: by the plan it was bought with, also when the strategy changed since. */
+export const planOf = ({ strategy, exitPlan }: Pick<Position, 'strategy' | 'exitPlan'>): ExitPlan =>
+  exitPlan ?? strategyById(strategy).exit
+
+/** The strategies as they are in use now. A stop is never wider than its author made it. */
+export const withAdopted = (adopted: Adopted[]): StrategyInfo[] =>
+  STRATEGIES.map((info) => {
+    const own = adopted.find(({ strategy }) => strategy === info.id)
+    return own && own.exit.stopPct <= info.exit.stopPct
+      ? { ...info, exit: own.exit, changed: { since: own.since, why: own.why } }
+      : info
+  })
+/** Kept with a new trade, so a later change of the strategy cannot reach it. */
+export const ownPlan = ({ exit, changed }: StrategyInfo): Pick<Position, 'exitPlan'> =>
+  changed ? { exitPlan: exit } : {}
+
+/** For the size of a buy. Always the author's stop, because a closer one would allow a larger buy. */
 export function cappedStopPct(id: StrategyId, settings: Settings): number {
   return Math.min(strategyById(id).exit.stopPct, settings.hardStopPct)
 }

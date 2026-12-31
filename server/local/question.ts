@@ -3,29 +3,31 @@ import type { Schema } from '../agents/judges.ts'
 /** Longer than this, a remark is no longer a remark. */
 const LONGEST_TEXT = 220
 interface Field {
-  type?: string
+  type?: string | string[]
   description?: string
   enum?: string[]
   items?: Field
+  properties?: Record<string, Field>
 }
-const fieldsOf = (schema: Schema): [string, Field][] =>
-  Object.entries((schema as { properties?: Record<string, Field> }).properties ?? {})
+const isText = ({ type }: Field) => type === 'string'
+function shortened(field: Field): Field {
+  if (field.properties)
+    return {
+      ...field,
+      properties: Object.fromEntries(
+        Object.entries(field.properties).map(([name, own]) => [name, shortened(own)]),
+      ),
+    }
+  if (field.items) return { ...field, items: shortened(field.items) }
+  const hasEnd = !!field.enum || 'maxLength' in field || 'pattern' in field
+  return isText(field) && !hasEnd ? { ...field, ...{ maxLength: LONGEST_TEXT } } : field
+}
 
 /**
  * The same form, with an end to every text. A small model otherwise sometimes goes on until its
  * answer is cut off, and is then of no use at all.
  */
-export const withShortTexts = (schema: Schema): object => ({
-  ...schema,
-  properties: Object.fromEntries(
-    fieldsOf(schema).map(([name, field]) => [
-      name,
-      field.type === 'string' && !field.enum && !('maxLength' in field)
-        ? { ...field, maxLength: LONGEST_TEXT }
-        : field,
-    ]),
-  ),
-})
+export const withShortTexts = (schema: Schema): object => shortened(schema)
 
 /**
  * What each field means. The engine only uses the form to refuse wrong answers and never shows it to
@@ -33,10 +35,17 @@ export const withShortTexts = (schema: Schema): object => ({
  * longer thinks aloud in its remark.
  */
 export function explainForm(schema: Schema): string {
-  const lines = fieldsOf(schema).map(([name, { description, enum: options, items }]) => {
-    const choices = options ?? items?.enum
-    return `- ${name}${description ? `: ${description}` : ''}${choices ? ` One of: ${choices.join(', ')}.` : ''}`
-  })
+  const linesOf = ({ properties = {} }: Field, depth: string): string[] =>
+    Object.entries(properties).flatMap(([name, { description, enum: options, items }]) => {
+      const choices = options ?? items?.enum
+      const inside = items?.properties ? linesOf(items, `${depth}  `) : []
+      const list = inside.length ? ' A list. Each entry has:' : ''
+      return [
+        `${depth}- ${name}${description ? `: ${description}` : ''}${list}${choices ? ` One of: ${choices.join(', ')}.` : ''}`,
+        ...inside,
+      ]
+    })
+  const lines = linesOf(schema, '')
   return lines.length ? `\nAnswer with these fields:\n${lines.join('\n')}` : ''
 }
 

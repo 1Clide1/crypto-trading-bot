@@ -127,12 +127,22 @@ export interface ExitPlan {
 
 /** How long a trade is meant to last: within a day, some days or weeks, or as long as the trend is up. */
 export type TradeStyle = 'day' | 'swing' | 'hold'
+/** A better way of selling that the learning loop found, and that also won on prices from after it. */
+export interface Adopted {
+  strategy: StrategyId
+  exit: ExitPlan
+  /** Results from before this moment were made with another way of selling. */
+  since: number
+  why: string
+}
 export interface StrategyInfo {
   id: StrategyId
   style: TradeStyle
   name: string
   summary: string
   exit: ExitPlan
+  /** Missing: it sells as its author wrote it. */
+  changed?: Pick<Adopted, 'since' | 'why'>
 }
 
 /** What a trade may bring, after costs, from similar coins that were followed. */
@@ -192,6 +202,8 @@ export interface Position {
   fitPct?: number
   /** The number of the pool that paid for it. */
   pool?: number
+  /** How it is sold, when the learning loop had changed that. It keeps this until it is closed. */
+  exitPlan?: ExitPlan
   /** What similar coins had made when it was bought. Missing: there were too few. */
   projection?: TradeProjection
 }

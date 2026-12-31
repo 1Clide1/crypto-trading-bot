@@ -2,7 +2,7 @@ import { GAP_MS, catchUp } from './engine/downtime.ts'
 import type { CandleBar } from './engine/candles.ts'
 import { countsForRealMoney, isByTheRules, isDeskTrade } from '../shared/types.ts'
 import { headsUps } from '../shared/headsUp.ts'
-import { fitPctOf, isCloseEnough, signalsFor } from './engine/strategies.ts'
+import { fitPctOf, isCloseEnough, ownPlan, signalsFor } from './engine/strategies.ts'
 import type { MarketMood } from '../shared/market.ts'
 import { randomUUID } from 'node:crypto'
 import type { Engine } from '../shared/engine.ts'
@@ -148,7 +148,7 @@ export interface DeskDeps {
     Tryouts,
     'note' | 'mints' | 'onPrices' | 'record' | 'origins' | 'targets' | 'clear'
   > &
-    Partial<Pick<Tryouts, 'all' | 'picks' | 'followPick' | 'wasPicked' | 'hasRoomForPick'>>
+    Partial<Pick<Tryouts, 'inUse' | 'picks' | 'followPick' | 'wasPicked' | 'hasRoomForPick'>>
   /** Repeats trades with real money when the user has turned that on. */
   live?: Pick<LiveBroker, 'paperBought' | 'paperSold'> & Partial<Pick<LiveBroker, 'hasCopy'>>
   /** Whether a strategy passed its tests. Until then it trades at half size. */
@@ -252,7 +252,8 @@ export class Desk {
       hands: this.#hands(),
       positions: () => this.positions,
       notes: () => ({ plan: this.#feedPlan(), record: this.#record() }),
-      ask: (request, isToTrade) => this.#deps.judges.steer(request, this.settings, isToTrade),
+      ask: (request, isToTrade, schema) =>
+        this.#deps.judges.steer(request, this.settings, isToTrade, schema),
       hasCloud: () =>
         this.#deps.usage.routing(this.settings).active.some((provider) => provider !== 'local'),
       mayAct: () => this.#mayPilot(),
@@ -1353,7 +1354,7 @@ export class Desk {
       decision.question ?? USUAL_QUESTION,
     )
     const info = this.#infoOf(strategy)
-    const followed = this.#deps.tryouts?.all ?? []
+    const followed = this.#deps.tryouts?.inUse ?? []
     const tooLow = projectedTooLow(
       projectTrade(info, coin, followed),
       info,
@@ -1444,9 +1445,10 @@ export class Desk {
       id: randomUUID(),
     })
     const roundTripPct = this.#quoted.get(coin.mint)
-    const projection = projectTrade(this.#infoOf(strategy), coin, this.#deps.tryouts?.all ?? [])
+    const info = this.#infoOf(strategy)
+    const projection = projectTrade(info, coin, this.#deps.tryouts?.inUse ?? [])
     const position: Position = {
-      ...opened,
+      ...{ ...opened, ...ownPlan(info) },
       pool: this.pool.number,
       pickedBy,
       entryMcapUsd: coin.mcapUsd,

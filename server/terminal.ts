@@ -82,9 +82,13 @@ export class Terminal {
 
   /** The whole feed in short lines, so one question is enough to go through all of it. */
   look(): PageView {
-    const usable = this.#deps.rows().filter(({ status }) => status !== 'done')
+    const rows = this.#deps.rows()
+    const usable = rows.filter(({ status }) => status !== 'done')
+    const mint = this.state.page === 'coin' ? this.state.coin?.details.mint : undefined
+    const open = rows.find((coin) => coin.mint === mint)
     return {
       page: this.state.page,
+      ...(open ? { open: lineOf(open) } : {}),
       coins: usable.map((coin) => ({ mint: coin.mint, text: lineOf(coin) })),
     }
   }

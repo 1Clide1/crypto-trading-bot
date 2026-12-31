@@ -10,7 +10,11 @@ import { SCHEMAS, WRITERS } from './db/records.ts'
 import type { UsageCall } from './db/records.ts'
 import { APP_DATABASE } from './db/setup.ts'
 import { randomFrom } from './engine/lab.ts'
-import { LocalEngine, fitsCard, readCard } from './local/engine.ts'
+import { JOBS } from '../shared/exams.ts'
+import type { ExamResult } from '../shared/exams.ts'
+import { saveExam } from './db/exams.ts'
+import { describeExam, sitExam } from './exam.ts'
+import { LocalEngine, canShare, fitsCard, readCard } from './local/engine.ts'
 import { findLocalModels } from './local/library.ts'
 import { OWN_FOLDER } from './local/locals.ts'
 import { Store } from './store.ts'
@@ -195,6 +199,16 @@ async function localSettings(): Promise<Pick<Settings, 'localEngine' | 'localFol
   }
 }
 
+async function keepExam(provider: ProviderId, result: ExamResult) {
+  const config = databaseConfig()
+  if (!config) return
+  const database = openDatabase(config, 'app', APP_DATABASE)
+  try {
+    await saveExam(database, provider, result)
+  } finally {
+    await database.destroy()
+  }
+}
 async function saveCalls(calls: UsageCall[]) {
   const config = databaseConfig()
   if (!config) return
@@ -245,17 +259,35 @@ if (import.meta.main) {
     await saveCalls(calls.splice(0))
     console.info(describe(result))
   }
-  if (kind === 'cloud') {
+  const examine = async (
+    provider: ProviderId,
+    ask: (request: Ask) => Promise<Reply>,
+    model: string,
+    together: number,
+  ) => {
+    for (const job of JOBS) {
+      const result = await sitExam(ask, model, job, { questions: Number(each), together })
+      await keepExam(provider, result)
+      await saveCalls(calls.splice(0))
+      console.info(describeExam(result))
+    }
+  }
+  if (kind === 'cloud' || kind === 'cloud-exam') {
     const usage = new UsageTracker(new Store(':memory:'))
     const ask = noted('claude', (request) => askClaude(request, usage))
-    for (const model of only.split(',')) for (const size of plan) await run(ask, model, size)
+    for (const model of only.split(','))
+      for (const size of plan)
+        if (kind === 'cloud') await run(ask, model, size)
+        else await examine('claude', ask, model, size.together)
     closeClaude()
   } else {
     const { localEngine, localFolders } = await localSettings()
     const card = await readCard()
     const files = await findLocalModels([OWN_FOLDER, ...localFolders])
     const engine = new LocalEngine()
-    const fitting = files.filter(({ id, bytes }) => id.includes(only) && fitsCard(bytes, card))
+    const fitting = files.filter(
+      (file) => file.id.includes(only) && (fitsCard(file.bytes, card) || canShare(file, card)),
+    )
     for (const file of fitting) {
       const state = { seats: 0 }
       for (const size of plan) {
@@ -263,7 +295,8 @@ if (import.meta.main) {
         if (size.together !== state.seats) await engine.stop()
         state.seats = size.together
         const ask = noted('local', (request) => engine.ask(localEngine, file, state.seats, request))
-        await run(ask, file.id, size)
+        if (kind === 'exam') await examine('local', ask, file.id, size.together)
+        else await run(ask, file.id, size)
       }
     }
     await engine.stop()
