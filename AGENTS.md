@@ -25,8 +25,9 @@
 ## How this project is built
 
 - The plan is `docs/LEARNING_LOOP.md`. Its "Changed since" list wins over the rest.
-- Claude leads in the main thread. Grok builds separate parts at the same time, in its own copy of the code, so the two never edit the same files. Claude checks and runs Grok's work before using it.
-- The code reviewer thread watches every commit and the running app, and tests rules with made-up cases (`tests/properties`).
+- Claude leads in the main thread. The Grok that builds is the thread "Grok (paired with Claude)", and no other. It builds separate parts at the same time, in its own copy of the code, so the two never edit the same files. Claude checks and runs Grok's work before using it.
+- The code reviewer thread tests rules with made-up cases (`tests/properties`) and watches the running app. It judges the code only when asked, once every commit of a batch is made and ready to push. It does not judge work in progress.
+- One request names one commit. The answer is APPROVED or NOT APPROVED with what must change. After fixes, only the changes and what they touch are checked again. If a batch is still not approved after two rounds, the user is told and decides.
 - Nothing is pushed to GitHub until the code reviewer has approved that exact commit. What it finds is fixed first, with a test that failed before the fix.
 - Work happens on `learning-loop`. A finished, approved step goes to `main` with a version number and a tag.
 - Commits are small: one file, or the few files that only work together.
