@@ -161,9 +161,14 @@ async function firstTrades(account: string, read: BundlerRead): Promise<Trade[]>
   const back = async (before: string | null, newer: Trade[], page: number): Promise<Trade[]> => {
     const rows = await read.signatures(account, before)
     if (!Array.isArray(rows)) throw new Error('Solana did not list the first trades.')
-    const known = [...newer, ...tradesIn(rows)].slice(-PER_PAGE)
+    const readable = tradesIn(rows)
+    const known = [...newer, ...readable].slice(-PER_PAGE)
     // The page itself says whether there is more, not how much of it could be read.
-    if (rows.length < PER_PAGE) return known
+    if (rows.length < PER_PAGE) {
+      // The one that is missing may have been the very first.
+      if (readable.length < rows.length) throw new Error('A first trade could not be read.')
+      return known
+    }
     if (page >= MOST_PAGES) throw new Error('Too many trades to find the first ones.')
     const oldest = str(asRecord(rows.at(-1))?.signature)
     if (!oldest) throw new Error('Solana did not say where the next page begins.')

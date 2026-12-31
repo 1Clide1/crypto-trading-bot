@@ -169,6 +169,12 @@ describe('what was bought the moment a coin was made', () => {
     ]
     for (const over of wrong) await expect(scanLaunch(mint, null, reads(over))).rejects.toThrow()
   })
+  it('is unknown when the very first trade may be the one that cannot be read', async () => {
+    const signatures = async () => [{ signature: 'later', slot: 9 }, { slot: 1 }]
+    await expect(scanLaunch(await newAddress(), null, reads({ signatures }))).rejects.toThrow(
+      'A first trade could not be read.',
+    )
+  })
 })
 
 describe('scanning the feed', () => {
