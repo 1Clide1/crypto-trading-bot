@@ -29,6 +29,19 @@ export function sellFillPrice(
   return { price: mid * (1 - impact / 100), impactPct: impact }
 }
 
+/**
+ * How much more than the price it was decided on a buy pays, in percent: what the price rose since,
+ * and what the buy itself pushes it up. A price that fell since makes no room for a bigger push.
+ */
+export function buySlippagePct(
+  decidedUsd: number,
+  coin: { priceUsd: number; liquidityUsd: number },
+  sizeUsd: number,
+): number {
+  const { price } = buyFillPrice(coin.priceUsd, sizeUsd, coin.liquidityUsd)
+  return (price / Math.min(decidedUsd, coin.priceUsd) - 1) * 100
+}
+
 /** Some coins take a share of every transfer: of the buy and of the sale. null: not read yet. */
 export const transferCostPct = (coin: { transferFeePct?: number | null }): number | null =>
   coin.transferFeePct == null ? null : 2 * coin.transferFeePct

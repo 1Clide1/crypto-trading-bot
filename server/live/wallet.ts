@@ -7,7 +7,7 @@ import {
   getTransactionEncoder,
   partiallySignTransaction,
 } from '@solana/kit'
-import { num } from '../engine/http.ts'
+import { asRecord, num } from '../engine/http.ts'
 import { checkSwap, tokenAccounts } from './checkSwap.ts'
 import type { Expected } from './checkSwap.ts'
 import { rpc } from './rpc.ts'
@@ -18,6 +18,8 @@ export interface TradingWallet {
   sign: (transaction: string, expected: Expected) => Promise<string>
   lamports: () => Promise<bigint>
   tokens: (mint: string) => Promise<bigint>
+  /** Into how many decimal places one coin can be split. */
+  decimals: (mint: string) => Promise<number>
 }
 
 /** Accepts the formats wallets export: a base58 text, or a list of 64 numbers. */
@@ -64,6 +66,11 @@ export async function openWallet(secret: string): Promise<TradingWallet> {
         (total, token) => total + (token.mint === mint ? token.amount : 0n),
         0n,
       )
+    },
+    async decimals(mint) {
+      const places = num(asRecord(await rpc('getTokenSupply', [mint]))?.['decimals'])
+      if (places === null) throw new Error('Could not read the coin from Solana.')
+      return places
     },
   }
 }

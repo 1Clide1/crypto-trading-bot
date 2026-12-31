@@ -95,6 +95,16 @@ describe('trading by hand', () => {
     expect(desk.positions).toEqual([])
   })
 
+  it('counts the rise since then and the push of the buy together', async () => {
+    const { desk } = setup()
+    desk.takeOver()
+    // Each of the two alone stays under the limit of 1%.
+    await expect(desk.buyAsUser('M', 1 / 1.00999)).rejects.toThrow(/Slippage would be 1\.0\d%/)
+    expect(desk.positions).toEqual([])
+    await desk.buyAsUser('M', 1 / 1.005)
+    expect(desk.positions).toHaveLength(1)
+  })
+
   it('is refused by the safety report, and without a price', async () => {
     const { desk, market } = setup()
     desk.takeOver()

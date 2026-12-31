@@ -30,6 +30,8 @@ import type { Position } from '../shared/types.ts'
 
 const paper = (id: string, mint = id): Position =>
   ({ id, mint, symbol: mint, strategy: 'pullback' }) as Position
+/** What one unit costs in the tiny market: 1000 lamports, with SOL at $100. */
+const COIN_USD = 0.0001
 const LIMITS = { strategy: 'pullback' as const, tradeUsd: 10, maxLossUsd: 20 }
 
 /** A tiny market: SOL is $100, one coin unit is worth `price` lamports. */
@@ -73,6 +75,7 @@ async function setup(store = new Store(':memory:'), maxSlippagePct = 1) {
     sign: async (transaction) => transaction,
     lamports: async () => BigInt(market.sol),
     tokens: async (mint) => owned.get(mint) ?? 0n,
+    decimals: async () => 0,
   }
   const clock = { now: 1_000_000 }
   const locked = { why: null as string | null }
@@ -131,23 +134,23 @@ describe('real money', () => {
   })
   it('does nothing until the user turns it on with the exact words', async () => {
     const { live, service } = await setup()
-    await live.paperBought(paper('A'))
+    await live.paperBought(paper('A'), COIN_USD)
     expect(service.execute).not.toHaveBeenCalled()
     expect(() => live.enable(LIMITS, 'yes')).toThrow(/TRADE REAL MONEY/)
     expect(live.state.enabled).toBe(false)
   })
   it('is off again after a restart, and warns about coins left open', async () => {
     const { live, store, service } = await on()
-    await live.paperBought(paper('A'))
+    await live.paperBought(paper('A'), COIN_USD)
     const next = restarted(store, service, ['A'])
     expect(next.state).toMatchObject({ enabled: false, address: null })
     expect(next.state.problem).toMatch(/not protected/)
   })
   it('copies only the chosen strategy, sells it in slices, and adds up', async () => {
     const { live, market, owned } = await on()
-    await live.paperBought({ ...paper('B'), strategy: 'scalp' })
+    await live.paperBought({ ...paper('B'), strategy: 'scalp' }, COIN_USD)
     expect(live.state.holdings).toHaveLength(0)
-    await live.paperBought(paper('A'))
+    await live.paperBought(paper('A'), COIN_USD)
     expect(live.state.holdings[0]!.costUsd).toBeCloseTo(10, 6)
     market.price *= 1.5
     await live.paperSold('A', 0.5, false)
@@ -162,7 +165,7 @@ describe('real money', () => {
     const before = market.sol
     for (const mint of ['A', 'B', 'C', 'D', 'E']) {
       market.price = 1000
-      await live.paperBought(paper(mint))
+      await live.paperBought(paper(mint), COIN_USD)
       market.price = 0.000001
       await live.paperSold(mint, 1, true)
     }
@@ -171,17 +174,20 @@ describe('real money', () => {
   })
   it('never holds two coins at once or buys one twice', async () => {
     const { live, service } = await on()
-    await Promise.all([live.paperBought(paper('A')), live.paperBought(paper('B'))])
+    await Promise.all([
+      live.paperBought(paper('A'), COIN_USD),
+      live.paperBought(paper('B'), COIN_USD),
+    ])
     expect(live.state.holdings.map((held) => held.mint)).toEqual(['A'])
     await live.paperSold('A', 1, true)
-    await live.paperBought(paper('again', 'A'))
+    await live.paperBought(paper('again', 'A'), COIN_USD)
     expect(live.state.holdings).toHaveLength(0)
     expect(service.execute).toHaveBeenCalledTimes(2)
   })
   it('leaves a coin alone that the user already owns', async () => {
     const { live, owned, service } = await on()
     owned.set('A', 500n)
-    await live.paperBought(paper('A'))
+    await live.paperBought(paper('A'), COIN_USD)
     await live.paperSold('A', 1, true)
     expect(service.execute).not.toHaveBeenCalled()
     expect(owned.get('A')).toBe(500n)
@@ -189,12 +195,12 @@ describe('real money', () => {
   it('skips coins that cost too much to get out of', async () => {
     const { live, market, service } = await on()
     market.spread = 0.03
-    await live.paperBought(paper('A'))
+    await live.paperBought(paper('A'), COIN_USD)
     expect(service.execute).not.toHaveBeenCalled()
   })
   it('keeps trying to sell when a sale fails, and still sells after being turned off', async () => {
     const { live, market, clock, owned } = await on()
-    await live.paperBought(paper('A'))
+    await live.paperBought(paper('A'), COIN_USD)
     live.disable()
     market.fails = 1
     await live.paperSold('A', 1, true)
@@ -210,19 +216,19 @@ describe('real money', () => {
   it('notices a buy that was reported as failed but went through', async () => {
     const { live, market } = await on()
     Object.assign(market, { fails: 1, landsAnyway: true })
-    await live.paperBought(paper('A'))
+    await live.paperBought(paper('A'), COIN_USD)
     expect(live.state.holdings).toHaveLength(1)
   })
   it('counts losses in SOL too, so a rising SOL price cannot stretch the limit', async () => {
     const { live, market, service, clock } = await setup()
     live.enable({ ...LIMITS, maxLossUsd: 25 }, CONFIRMATION)
-    await live.paperBought(paper('A'))
+    await live.paperBought(paper('A'), COIN_USD)
     market.price = 0.000001
     await live.paperSold('A', 1, true)
     market.price = 1000
     market.solUsd = 200
     clock.now += 31_000
-    await live.paperBought(paper('B'))
+    await live.paperBought(paper('B'), COIN_USD)
     expect(live.state.holdings).toHaveLength(0)
     expect(live.state.enabled).toBe(false)
     expect(service.execute).toHaveBeenCalledTimes(2)
@@ -234,14 +240,14 @@ describe('real money', () => {
       market.sol -= 2_000_000
       return swap(signed, requestId)
     })
-    await live.paperBought(paper('A'))
+    await live.paperBought(paper('A'), COIN_USD)
     expect(live.state.holdings[0]!.costSol).toBeCloseTo(0.102, 6)
     await live.paperSold('A', 1, true)
     expect(live.state.trades[0]!.resultSol).toBeCloseTo(-0.004, 6)
   })
   it('sells after a restart when the paper trade is already gone', async () => {
     const { live, store, service, wallet, owned } = await on()
-    await live.paperBought(paper('A'))
+    await live.paperBought(paper('A'), COIN_USD)
     const next = restarted(store, service, [])
     next.reconcile()
     expect(next.state.problem).toMatch(/not protected/)
@@ -274,7 +280,7 @@ describe('real money', () => {
   it('gives up on a buy that can no longer land', async () => {
     const { live, market, clock, store } = await on()
     market.fails = 1
-    await live.paperBought(paper('A'))
+    await live.paperBought(paper('A'), COIN_USD)
     expect(store.liveLedger().buying).not.toBeNull()
     clock.now += 121_000
     live.reconcile()
@@ -283,7 +289,7 @@ describe('real money', () => {
   })
   it('repeats a slice that failed to sell, and sells it only once', async () => {
     const { live, market, clock, owned } = await on()
-    await live.paperBought(paper('A'))
+    await live.paperBought(paper('A'), COIN_USD)
     const all = owned.get('A')!
     market.fails = 1
     await live.paperSold('A', 0.5, false)
@@ -297,7 +303,7 @@ describe('real money', () => {
   })
   it('takes a profit within the slippage limit first, and a stop with more room at once', async () => {
     const { live, service, market, clock } = await on(undefined, 0.5)
-    await live.paperBought(paper('A'))
+    await live.paperBought(paper('A'), COIN_USD)
     const limits = () =>
       vi
         .mocked(service.order)
@@ -317,6 +323,49 @@ describe('real money', () => {
     await live.paperSold('A', 1, true)
     expect(limits()).toEqual([0.5, undefined, undefined])
   })
+  it('never pays more than the limit over the price it was decided on', async () => {
+    for (const [risePct, isBought] of [
+      [0, true],
+      [0.5, true],
+      [1.1, false],
+      [10, false],
+    ] as const) {
+      const { live, market, service, owned } = await on()
+      market.price *= 1 + risePct / 100
+      await live.paperBought(paper('A'), COIN_USD)
+      expect(live.state.holdings).toHaveLength(isBought ? 1 : 0)
+      expect(vi.mocked(service.execute)).toHaveBeenCalledTimes(isBought ? 1 : 0)
+      if (!isBought) continue
+      // Even at the worst the swap allows, a coin costs no more than 1% over that price.
+      const limits = vi
+        .mocked(service.order)
+        .mock.calls.flatMap(([, to, , taker, , pct]) => (to === 'A' && taker ? [pct!] : []))
+      const worst = Number(owned.get('A')) * (1 - limits.at(-1)! / 100)
+      expect(LIMITS.tradeUsd / worst).toBeLessThanOrEqual(COIN_USD * 1.01 * (1 + 1e-6))
+    }
+  })
+  it('refuses when the price rises between the two offers', async () => {
+    const { live, market, service } = await on()
+    const honest = vi.mocked(service.order).getMockImplementation()!
+    vi.mocked(service.order).mockImplementation(async (from, to, ...rest) => {
+      const offer = await honest(from, to, ...rest)
+      if (to === 'A') market.price *= 1.02
+      return offer
+    })
+    market.price *= 1.005
+    await live.paperBought(paper('A'), COIN_USD)
+    expect(service.execute).not.toHaveBeenCalled()
+  })
+  it('counts the quoted trading cost apart, and refuses when the coin cannot be read', async () => {
+    const costly = await on()
+    costly.market.spread = 0.015
+    await costly.live.paperBought({ ...paper('A'), roundTripPct: 3 }, COIN_USD)
+    expect(costly.live.state.holdings).toHaveLength(1)
+    const unread = await on()
+    unread.wallet.decimals = () => Promise.reject(new Error('Could not read the coin'))
+    await unread.live.paperBought(paper('A'), COIN_USD)
+    expect(unread.service.execute).not.toHaveBeenCalled()
+  })
   it('refuses when Jupiter changes the amount', async () => {
     const { live, service } = await on()
     const honest = vi.mocked(service.order).getMockImplementation()!
@@ -324,14 +373,14 @@ describe('real money', () => {
       const order = await honest(from, to, amount, taker)
       return taker ? { ...order, inAmount: order.inAmount * 2n } : order
     })
-    await live.paperBought(paper('A'))
+    await live.paperBought(paper('A'), COIN_USD)
     expect(service.execute).not.toHaveBeenCalled()
     expect(live.state.holdings).toHaveLength(0)
   })
   it('does not buy when the paper trade closed in the meantime', async () => {
     const { live, service, openPaper } = await on()
     openPaper.delete('A')
-    await live.paperBought(paper('A'))
+    await live.paperBought(paper('A'), COIN_USD)
     expect(service.execute).not.toHaveBeenCalled()
   })
   it('makes one test trade with 15% of the wallet, only after the exact words', async () => {
@@ -363,7 +412,7 @@ describe('real money', () => {
   it('turns itself off when the wallet is nearly empty', async () => {
     const { live, market, service } = await on()
     market.sol = 0.05e9
-    await live.paperBought(paper('A'))
+    await live.paperBought(paper('A'), COIN_USD)
     expect(live.state.enabled).toBe(false)
     expect(service.execute).not.toHaveBeenCalled()
   })
@@ -529,6 +578,8 @@ describe('openWallet', () => {
   })
   it('never exposes the key', async () => {
     const wallet = await openWallet(getBase58Decoder().decode(exported()))
-    expect(Object.keys(wallet).toSorted()).toEqual(['address', 'lamports', 'sign', 'tokens'])
+    expect(Object.keys(wallet).toSorted()).toEqual([
+      ...['address', 'decimals', 'lamports', 'sign', 'tokens'],
+    ])
   })
 })

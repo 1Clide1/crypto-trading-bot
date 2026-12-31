@@ -185,6 +185,22 @@ describe('coming back', () => {
     expect(desk.positions[0]!.takeProfitsHit).toBe(1)
     expect(never).toHaveBeenCalledTimes(1)
   })
+  it('says so when it does not believe a candle', async () => {
+    const { desk, market, tick } = await setup(async (from) =>
+      candles(
+        [
+          [0.99, 1.01],
+          [9.9, 10],
+          [0.99, 1.01],
+        ],
+        from,
+      ),
+    )
+    market.now += 20 * MIN
+    await tick()
+    expect(desk.positions).toMatchObject([{ takeProfitsHit: 0 }])
+    expect(desk.snapshot().feed.some(({ text }) => /Nothing confirms/.test(text))).toBe(true)
+  })
   it('goes on with the live price when nothing was passed, and says so when nothing is known', async () => {
     const calm = await setup(async (from) => candles([[0.99, 1.01]], from))
     calm.market.now += 6 * MIN

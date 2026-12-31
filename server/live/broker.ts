@@ -10,6 +10,7 @@ import type { Store } from '../store.ts'
 import { FEE_ROOM } from './checkSwap.ts'
 import { SOL, jupiter, solPriceUsd } from './jupiter.ts'
 import type { Order, SwapResult, SwapService } from './jupiter.ts'
+import { impactPct } from '../engine/fills.ts'
 import type { TradingWallet } from './wallet.ts'
 
 export const CONFIRMATION = 'TRADE REAL MONEY'
@@ -83,6 +84,9 @@ const sum = (values: number[]) => values.reduce((total, value) => total + value,
 const inSol = (lamports: bigint) => Number(lamports) / LAMPORTS
 /** A stop may bring at most 3% less than its quote. Anything else is held to the user's own limit. */
 const STOP_SLIPPAGE_PCT = 3
+/** What trading the coin costs one way, as quoted when it was decided, without the push on the price. */
+const feePctOf = ({ roundTripPct = 0, costUsd, liquidityUsd }: Position) =>
+  Math.max(0, roundTripPct / 2 - impactPct(costUsd, liquidityUsd))
 const leastOf = (quoted: bigint, slippagePct: number) =>
   (quoted * BigInt(Math.round((100 - slippagePct) * 100))) / 10_000n
 
@@ -207,10 +211,11 @@ export class LiveBroker {
     })
   }
 
-  paperBought(position: Position): Promise<void> {
+  /** decidedUsd: what the coin cost when it was decided. The real buy is held to that price as well. */
+  paperBought(position: Position, decidedUsd: number): Promise<void> {
     // Checked here as well, because this is the last step before real money.
     if (this.#deps.mayNotCopy(position)) return Promise.resolve()
-    return this.#inOrder(() => this.#buy(position))
+    return this.#inOrder(() => this.#buy(position, decidedUsd))
   }
   /**
    * fraction is of what the paper position still held; closed sells whatever is left. isCalm: taking
@@ -330,7 +335,8 @@ export class LiveBroker {
     return inSol(isPlausible ? moved : expected - (moved === 0n ? 0n : FEE_ROOM))
   }
 
-  async #buy({ id, strategy, mint, symbol }: Position) {
+  async #buy(position: Position, decidedUsd: number) {
+    const { id, strategy, mint, symbol } = position
     const limits = this.#limits
     const wallet = this.#wallet
     if (!limits || limits.strategy !== strategy || !wallet || this.#isOpen) return
@@ -346,7 +352,26 @@ export class LiveBroker {
     if ((this.#balanceSol ?? 0) < spendSol + RESERVE_SOL)
       return this.disable('Real money turned itself off: the wallet has too little SOL.')
     const isWanted = () => this.#limits === limits && this.#deps.openPaperIds().includes(id)
-    await this.#open({ id, mint, symbol }, spendSol, solUsd, isWanted)
+    const mostUsd = decidedUsd * (1 + feePctOf(position) / 100) * (1 + this.#slippagePct / 100)
+    await this.#open({ id, mint, symbol }, spendSol, solUsd, isWanted, mostUsd)
+  }
+  /**
+   * An offer that brings at least this many coins, however the price moves until it lands. null when
+   * the price rose too far already.
+   */
+  async #offerWithin(
+    ask: (slippagePct: number) => Promise<Order>,
+    least: bigint,
+  ): Promise<{ order: Order; slippagePct: number } | null> {
+    const first = await ask(this.#slippagePct)
+    if (leastOf(first.outAmount, this.#slippagePct) >= least)
+      return { order: first, slippagePct: this.#slippagePct }
+    const roomPct = (1 - Number(least) / Number(first.outAmount)) * 100
+    // Part of the room is kept, because the second offer is never quite the same as the first.
+    const slippagePct = Math.floor(roomPct * 0.8 * 100) / 100
+    if (slippagePct <= 0) return null
+    const second = await ask(slippagePct)
+    return leastOf(second.outAmount, slippagePct) >= least ? { order: second, slippagePct } : null
   }
   /** Checks the price of getting in and out, then buys. False when it was not bought. */
   async #open(
@@ -354,17 +379,34 @@ export class LiveBroker {
     spendSol: number,
     solUsd: number,
     isWanted: () => boolean,
+    /** The most one coin may cost with everything. null: the user's own test has no such price. */
+    mostUsd: number | null = null,
   ): Promise<boolean> {
     const wallet = this.#wallet
     if (!wallet) return false
     const amount = BigInt(Math.floor(spendSol * LAMPORTS))
-    const [order, balanceBefore, coinBefore] = await Promise.all([
-      this.#service.order(SOL, mint, amount, wallet.address, false, this.#slippagePct),
+    const least =
+      mostUsd === null
+        ? 0n
+        : BigInt(Math.ceil(((spendSol * solUsd) / mostUsd) * 10 ** (await wallet.decimals(mint))))
+    const [offer, balanceBefore, coinBefore] = await Promise.all([
+      this.#offerWithin(
+        (slippagePct) => this.#service.order(SOL, mint, amount, wallet.address, false, slippagePct),
+        least,
+      ),
       wallet.lamports(),
       wallet.tokens(mint),
     ])
     // Owning it already would blur which coins are the user's and which are the app's.
     if (coinBefore > 0n) return false
+    if (!offer) {
+      this.#deps.announce(
+        false,
+        `Skipped ${symbol} with real money: it would cost more than ${this.#slippagePct}% over the price it was decided on.`,
+      )
+      return false
+    }
+    const { order, slippagePct } = offer
     // The price of getting straight back out is the honest cost of going in.
     const isCheap = async () => {
       const back = await this.#service.order(mint, SOL, order.outAmount, undefined, true)
@@ -391,7 +433,7 @@ export class LiveBroker {
       amount,
       order,
       coinBefore,
-      slippagePct: this.#slippagePct,
+      slippagePct,
       // The user may switch it off, or the paper trade close, while prices are checked.
       isWanted: async () => (await isCheap()) && isWanted(),
       onSend: () => this.#save({ ...this.#ledger, buying }),

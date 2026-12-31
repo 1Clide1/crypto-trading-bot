@@ -4,6 +4,7 @@ import { engine as real } from '../server/engine/index.ts'
 import { priorityOf, rankCoins } from '../server/engine/priority.ts'
 import { judgeRequest } from '../server/agents/judges.ts'
 import type { Judges } from '../server/agents/judges.ts'
+import type { LiveBroker } from '../server/live/broker.ts'
 import { pilotPrompt } from '../server/agents/pilot.ts'
 import { allowedPlan } from '../server/agents/tuning.ts'
 import { UsageTracker } from '../server/agents/usage.ts'
@@ -235,7 +236,7 @@ function trader(
   scalpPct = 0,
   isProven = true,
 ) {
-  const market = { now: NOON }
+  const market = { now: NOON, price: 1 }
   const store = new Store(':memory:')
   store.saveSettings({ ...DEFAULT_SETTINGS, ...changes })
   const usage = new UsageTracker(store)
@@ -267,7 +268,7 @@ function trader(
   const steer = vi.fn<Judges['steer']>(async () => null)
   const tune = vi.fn<Judges['tune']>(async () => null)
   const live = {
-    paperBought: vi.fn(() => Promise.resolve()),
+    paperBought: vi.fn<LiveBroker['paperBought']>(() => Promise.resolve()),
     paperSold: vi.fn(() => Promise.resolve()),
   }
   const funnel = vi.fn<typeof real.funnel>(() => ({ survivors: [survivor], rejections: [] }))
@@ -306,7 +307,9 @@ function trader(
       enrich: async (found) => found,
       factCheck: () => null,
       fetchPrices: async (mints) =>
-        mints.map((mint) => ({ mint, priceUsd: 1, liquidityUsd: null, at: market.now })),
+        mints.map((mint) => ({
+          ...{ mint, priceUsd: market.price, liquidityUsd: null, at: market.now },
+        })),
     },
     judges: {
       judge,
@@ -367,6 +370,16 @@ describe('a strategy that is not proven yet', () => {
     const world = unproven(0.9)
     expect(await scan(world)).toHaveLength(1)
     expect(world.live.paperBought).not.toHaveBeenCalled()
+  })
+  it('is held to the price the models were asked about, and so is real money', async () => {
+    const risen = trader(0.7)
+    risen.market.price = 1.02
+    expect(await scan(risen)).toEqual([])
+    expect(risen.store.decisions()[0]!.reason).toMatch(/Slippage would be 2\.\d+%/)
+    const cheaper = trader(0.7)
+    cheaper.market.price = 0.98
+    expect(await scan(cheaper)).toHaveLength(1)
+    expect(cheaper.live.paperBought.mock.calls[0]![1]).toBe(1)
   })
   it('leaves a coin alone that is too expensive to trade', async () => {
     const world = trader(0.7, {}, {}, 5)

@@ -80,6 +80,7 @@ class LiveWorld {
     sign: async (transaction) => transaction,
     lamports: async () => BigInt(this.lamports),
     tokens: async (mint) => this.owned.get(mint) ?? 0n,
+    decimals: async () => 0,
   }
   #open() {
     return new LiveBroker({
@@ -167,7 +168,8 @@ async function apply(world: LiveWorld, event: Event) {
     case 'buy': {
       const { mint } = event
       openPaper.add(mint)
-      return live.paperBought({ id: mint, mint, symbol: mint, strategy: 'pullback' } as Position)
+      const position = { id: mint, mint, symbol: mint, strategy: 'pullback' } as Position
+      return live.paperBought(position, (world.price.get(mint)! * SOL_USD) / 1e9)
     }
     case 'sell': {
       const [id] = openPaper

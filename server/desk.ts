@@ -33,7 +33,7 @@ import type {
   Trade,
   Tuning,
 } from '../shared/types.ts'
-import { buyFillPrice, transferCostPct } from './engine/fills.ts'
+import { buySlippagePct, transferCostPct } from './engine/fills.ts'
 import {
   describeLoss,
   describeRating,
@@ -507,11 +507,13 @@ export class Desk {
     if (refused) throw new Error(refused)
     const verdict = this.#sizeFor(coin, 1, false, 0)
     if (!verdict.ok) throw new Error(`Not bought: ${verdict.detail}.`)
-    const slippage = this.#slippageProblem(coin, verdict.sizeUsd)
+    const decidedUsd = seenPriceUsd ?? coin.priceUsd
+    const slippage = this.#slippageProblem(coin, verdict.sizeUsd, decidedUsd)
     if (slippage) throw new Error(`Not bought. ${slippage}`)
     this.#buy(this.pool.strategy, coin, verdict.sizeUsd, null, {
       pickedBy: 'user',
       isPractice: true,
+      decidedUsd,
     })
   }
   #isAgentsTurn = () => this.control === 'agents'
@@ -1095,7 +1097,12 @@ export class Desk {
       resolvedAt: null,
     }
     if (ok) {
-      const outcome = this.#tryToBuy({ ...scored, candidate: coin }, decision, isPractice)
+      const outcome = this.#tryToBuy(
+        { ...scored, candidate: coin },
+        decision,
+        isPractice,
+        before.priceUsd,
+      )
       if (outcome) decision.reason = outcome
       else if (isToLearn)
         decision.reason = `Bought to learn from, at ${Math.round((verdict.confidence ?? 0) * 100)}% confidence.`
@@ -1142,7 +1149,13 @@ export class Desk {
       : { ...this.settings, feePct: roundTripPct / 2, fixedFeeUsd }
   }
   /** Buys when the strategy in charge or the agents want it. Returns why not, or null once bought. */
-  #tryToBuy(scored: ScoredCandidate, decision: Decision, isPractice: boolean): string | null {
+  #tryToBuy(
+    scored: ScoredCandidate,
+    decision: Decision,
+    isPractice: boolean,
+    /** What the coin cost when the models were asked about it. */
+    decidedUsd: number,
+  ): string | null {
     const { candidate: coin, signals } = scored
     const refused = this.#whyNotNow(coin)
     if (refused) return refused
@@ -1160,16 +1173,20 @@ export class Desk {
       this.say('risk', 'warn', `${coin.symbol}: ${verdict.detail}`, coin.mint)
       return verdict.detail
     }
-    const slippage = this.#slippageProblem(coin, verdict.sizeUsd)
+    const slippage = this.#slippageProblem(coin, verdict.sizeUsd, decidedUsd)
     if (slippage) return `Not bought. ${slippage}`
     const pickedBy = !byRule ? 'agents' : byAgents ? 'both' : 'rule'
     const fitPct = fitPctOf(scored, this.#searchSettings(), strategy)
-    this.#buy(strategy, coin, verdict.sizeUsd, decision, { pickedBy, isPractice, fitPct })
+    this.#buy(strategy, coin, verdict.sizeUsd, decision, {
+      pickedBy,
+      isPractice,
+      fitPct,
+      decidedUsd,
+    })
     return null
   }
-  /** How much more than the price on screen this buy would pay, because it moves the price itself. */
-  #slippageProblem(coin: Candidate, sizeUsd: number): string | null {
-    const { impactPct: slippagePct } = buyFillPrice(coin.priceUsd, sizeUsd, coin.liquidityUsd)
+  #slippageProblem(coin: Candidate, sizeUsd: number, decidedUsd: number): string | null {
+    const slippagePct = buySlippagePct(decidedUsd, coin, sizeUsd)
     const { maxSlippagePct } = this.settings
     return slippagePct > maxSlippagePct
       ? `Slippage would be ${slippagePct.toFixed(2)}%, more than your limit of ${maxSlippagePct}%.`
@@ -1217,7 +1234,8 @@ export class Desk {
       pickedBy,
       isPractice,
       fitPct = 100,
-    }: { pickedBy: PickedBy; isPractice: boolean; fitPct?: number },
+      decidedUsd,
+    }: { pickedBy: PickedBy; isPractice: boolean; fitPct?: number; decidedUsd: number },
   ) {
     const { position: opened, fill } = this.#deps.engine.buy({
       strategy,
@@ -1258,7 +1276,7 @@ export class Desk {
     )
     // Real money is never spent on one model's word, or when linked wallets could not be checked.
     if (!isPractice && checkedBy.size > 1 && coin.bundledPct !== null)
-      void this.#deps.live?.paperBought(position)
+      void this.#deps.live?.paperBought(position, decidedUsd)
     this.#revalue()
     this.say(
       'broker',
@@ -1406,7 +1424,14 @@ export class Desk {
       const held = this.positions.find((entry) => entry.id === id)
       if (held) this.#sell({ ...held, lastPrice: price, lastPriceAt: at }, exit, at)
     }
-    const { last, peakPrice } = found
+    const { last, peakPrice, doubtedAt } = found
+    if (doubtedAt !== null)
+      this.say(
+        'desk',
+        'warn',
+        `${open.symbol} leapt for one candle while the app had no prices. Nothing confirms that price, so it was not used, and whether a target was reached is not known.`,
+        open.mint,
+      )
     this.positions = this.positions.map((entry) =>
       entry.id === id
         ? { ...entry, lastPrice: last.price, lastPriceAt: this.#now(), peakPrice }
