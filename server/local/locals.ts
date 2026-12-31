@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import type { Ask, Reply } from '../agents/judges.ts'
-import { bestLocal, judgeLocal } from '../../shared/localModels.ts'
+import { autoChoice, bestLocal, judgeLocal } from '../../shared/localModels.ts'
 import type { FoundModel, LocalModel, LocalState } from '../../shared/localModels.ts'
 import type { Settings, TrialScore } from '../../shared/types.ts'
 import { LocalEngine, ROOM_BYTES, fitsCard, readCard, seatsFor } from './engine.ts'
@@ -20,11 +20,16 @@ export const OWN_FOLDER = path.resolve('local models')
 const isInside = (file: string, folder: string) =>
   !path.relative(folder, file).startsWith('..') && !path.isAbsolute(path.relative(folder, file))
 
-type LocalSettings = Pick<Settings, 'localEngine' | 'localFolders' | 'localModel' | 'providers'>
+type LocalSettings = Pick<
+  Settings,
+  'localEngine' | 'localFolders' | 'localModel' | 'localModelAuto' | 'providers'
+>
 interface LocalDeps {
   settings: () => LocalSettings
   scores: () => TrialScore[]
   onChange: () => void
+  /** Called when the app itself changes the model that works. */
+  choose?: (id: string | null) => void
   engine?: LocalEngine
   card?: () => Promise<Card | null>
   /** Whether there is enough RAM next to everything else that runs. */
@@ -98,6 +103,11 @@ export class Locals {
     const read = this.#deps.files ?? findLocalModels
     this.#files = await read([OWN_FOLDER, ...localFolders])
     this.#card = await (this.#deps.card ?? readCard)()
+    const { localModel, localModelAuto } = this.#deps.settings()
+    if (localModelAuto && this.#files.length) {
+      const choice = autoChoice(this.#models, this.#deps.scores(), localModel)
+      if (choice !== localModel) this.#deps.choose?.(choice)
+    }
     await this.#engine.rest()
     await this.#engine.measure()
     this.#deps.onChange()

@@ -418,6 +418,8 @@ export interface Settings {
   /** Where models are looked for, besides the folder of this app. */
   localFolders: string[]
   localModel: string | null
+  /** The app takes the one that does best. Off as soon as the user chooses one. */
+  localModelAuto: boolean
   /** What the user keeps an eye on. */
   savedCoins: SavedCoin[]
   usageWarnPct: number
@@ -463,6 +465,7 @@ export const DEFAULT_SETTINGS: Settings = {
   localEngine: '',
   localFolders: [],
   localModel: null,
+  localModelAuto: true,
   savedCoins: [],
   usageWarnPct: 95,
   usageStopPct: 98,

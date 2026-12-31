@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import type { Decision, DeskSnapshot, FeedEvent, Position } from '../../shared/types.ts'
+import type { Decision, DeskSnapshot, FeedEvent } from '../../shared/types.ts'
+import { OpenTrades } from './OpenTrades.tsx'
 import {
   Button,
   EXIT,
@@ -12,12 +13,11 @@ import {
   big,
   pct,
   post,
-  price,
   share,
   signed,
+  span,
   time,
   tone,
-  usd,
   useAction,
 } from './lib.tsx'
 
@@ -225,57 +225,6 @@ function Verdict({ decision }: { decision: Decision }) {
   )
 }
 
-function OpenPosition({ position, desk }: { position: Position; desk: DeskSnapshot }) {
-  const { run, busy } = useAction()
-  const plan = desk.strategies.find((strategy) => strategy.id === position.strategy)?.exit
-  const move = (position.lastPrice / position.entryPrice - 1) * 100
-  const stop = Math.min(plan?.stopPct ?? 10, desk.settings.hardStopPct)
-  const target =
-    plan?.takeProfits[position.takeProfitsHit]?.atPct ?? plan?.takeProfits.at(-1)?.atPct ?? 50
-  const at = Math.max(0, Math.min(100, ((move + stop) / (target + stop)) * 100))
-  return (
-    <li className="border-t border-line px-4 py-3">
-      <div className="flex items-baseline justify-between gap-3">
-        <span className="min-w-0 truncate">
-          <b>{position.symbol}</b>{' '}
-          <span className="text-soft">
-            {position.pickedBy === 'user'
-              ? `Bought by you, sold like ${STRATEGY[position.strategy]}`
-              : STRATEGY[position.strategy]}
-            {position.fitPct !== undefined && `, met ${position.fitPct}% of the rules`}
-            {position.isPractice && ', half size'}
-          </span>
-        </span>
-        <b className={`text-lg leading-none ${tone(move)}`}>{pct(move)}</b>
-      </div>
-      <div className="relative mt-2 h-2 rounded-sm bg-well">
-        <div
-          className="absolute inset-y-0 w-px bg-soft"
-          style={{ left: `${(stop / (target + stop)) * 100}%` }}
-        />
-        <div
-          className={`absolute -top-0.5 h-3 w-1.5 -translate-x-1/2 rounded-sm ${move >= 0 ? 'bg-mint' : 'bg-pink'}`}
-          style={{ left: `${at}%` }}
-        />
-      </div>
-      <div className="mt-1 flex justify-between text-[13px] text-soft">
-        <span>stop −{stop}%</span>
-        <span>
-          {usd(position.costUsd)} in at {price(position.entryPrice)}
-        </span>
-        <span>sell at +{target}%</span>
-      </div>
-      <Button
-        className="mt-2"
-        disabled={busy}
-        onClick={() => void run(() => post('desk/close', { id: position.id }))}
-      >
-        Sell now
-      </Button>
-    </li>
-  )
-}
-
 export function Trades({ desk }: { desk: DeskSnapshot }) {
   return (
     <Panel
@@ -283,12 +232,9 @@ export function Trades({ desk }: { desk: DeskSnapshot }) {
       side={desk.live.enabled ? 'Real money copies one strategy' : 'No real money'}
     >
       <div className="min-h-0 flex-1 overflow-y-auto">
-        {!desk.positions.length && !desk.trades.length && <Empty>No trades yet.</Empty>}
-        <ul>
-          {desk.positions.map((position) => (
-            <OpenPosition key={position.id} position={position} desk={desk} />
-          ))}
-        </ul>
+        <OpenTrades desk={desk} />
+        <p className="border-t border-line px-4 pt-3 text-[13px] text-soft">Finished trades</p>
+        {!desk.trades.length && <Empty>None yet.</Empty>}
         <ul className="text-[13px]">
           {desk.trades.map((trade) => (
             <li
@@ -299,7 +245,8 @@ export function Trades({ desk }: { desk: DeskSnapshot }) {
                 <b>{trade.symbol}</b>{' '}
                 <span className="text-soft">
                   {STRATEGY[trade.strategy]}
-                  {trade.isPractice && ', half size'}, {EXIT[trade.exitReason]}
+                  {trade.pickedBy === 'user' && ', bought by you'}, {EXIT[trade.exitReason]}, held{' '}
+                  {span(trade.closedAt - trade.openedAt)}
                 </span>
               </span>
               <span className={tone(trade.pnlUsd)}>

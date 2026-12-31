@@ -264,6 +264,27 @@ export function LocalModels({ desk }: { desk: DeskSnapshot }) {
           Recommended: <b>{local.best.id}</b>, {local.best.why}.
         </p>
       )}
+      <label className="flex cursor-pointer items-center gap-3">
+        <input
+          id="local-auto"
+          type="checkbox"
+          role="switch"
+          className="switch"
+          checked={settings.localModelAuto}
+          onChange={(event) =>
+            void run(() =>
+              post('local/choose', { id: event.target.checked ? null : settings.localModel }),
+            )
+          }
+        />
+        <span>
+          <b>Choose for me</b>
+          <span className="block text-[13px] text-soft">
+            Every model below is tested on the same questions. The one that does best works, and
+            changes when another one has proven to be better.
+          </span>
+        </span>
+      </label>
       <ul>
         {local.models.map((model) => (
           <Row

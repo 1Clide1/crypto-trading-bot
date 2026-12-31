@@ -52,7 +52,7 @@ describe('a model that is in use', () => {
     const locals = new Locals({
       ...{ engine, scores: () => [], onChange: () => {}, hasRam: () => true },
       settings: () => ({
-        ...{ localEngine: 'x', localFolders: [], localModel: 'big' },
+        ...{ localEngine: 'x', localFolders: [], localModel: 'big', localModelAuto: false },
         providers: { claude: true, grok: true, local: true },
       }),
       card: () => Promise.resolve(null),

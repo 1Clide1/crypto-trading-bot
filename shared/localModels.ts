@@ -128,7 +128,10 @@ export function bestLocal(
       id: best.id,
       why: `fewest mistakes on ${best.graded} graded answers${best.slowMs === null ? '' : `, and quick: ${(best.slowMs / 1000).toFixed(1)} s`}`,
     }
-  const [start] = usable.toSorted((left, right) => right.seats - left.seats)
+  // The larger one of two that can be as many agents usually knows more.
+  const [start] = usable.toSorted(
+    (left, right) => right.seats - left.seats || right.bytes - left.bytes,
+  )
   return start
     ? { id: start.id, why: `the best start for this computer: up to ${start.seats} agents at once` }
     : null
@@ -136,6 +139,23 @@ export function bestLocal(
 const NOTHING: TrialScore = {
   ...{ model: '', asked: 0, failed: 0, usualMs: null, slowMs: null, costUsd: null },
   ...{ graded: 0, error: null, rivalError: null },
+}
+
+/**
+ * The model that works while the user leaves the choice to the app. It changes when the one in use
+ * cannot go on, or when another one did better on enough graded answers. Never on a hunch, because
+ * every change means loading another model.
+ */
+export function autoChoice(
+  models: LocalModel[],
+  scores: TrialScore[],
+  chosen: string | null,
+): string | null {
+  const best = bestLocal(models, scores)?.id ?? null
+  const now = models.find(({ id }) => id === chosen)
+  if (!now?.fitsCard || now.verdict === 'refused') return best
+  const graded = scores.find(({ model }) => model === best)?.graded ?? 0
+  return graded >= LOCAL_GRADED ? best : chosen
 }
 
 /** How strongly a file was made smaller, which is no part of a model's name. */

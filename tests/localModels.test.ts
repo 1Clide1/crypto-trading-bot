@@ -20,6 +20,7 @@ import { Store } from '../server/store.ts'
 import {
   LOCAL_ASKED,
   LOCAL_GRADED,
+  autoChoice,
   bestLocal,
   judgeLocal,
   modelName,
@@ -333,6 +334,19 @@ describe('which model to recommend', () => {
     expect(bestLocal(models, [])!.id).toBe('quick')
     expect(bestLocal([model('bad', 3, 'refused')], scores)).toBeNull()
   })
+  it('is used by itself, and changes only on enough results or when it has to', () => {
+    const models = [model('old', 3), model('new', 3)]
+    const known = (graded: number) => [
+      score({ model: 'old', error: 0.25 }),
+      score({ model: 'new', error: 0.15, graded }),
+    ]
+    expect(autoChoice(models, [], null)).not.toBeNull()
+    expect(autoChoice(models, known(LOCAL_GRADED - 1), 'old')).toBe('old')
+    expect(autoChoice(models, known(LOCAL_GRADED), 'old')).toBe('new')
+    expect(autoChoice(models, [], 'gone')).not.toBe('gone')
+    expect(autoChoice([model('old', 3, 'refused'), model('new', 1)], [], 'old')).toBe('new')
+    expect(autoChoice([], [], 'old')).toBeNull()
+  })
 })
 
 describe('whether a model is good enough', () => {
@@ -355,7 +369,7 @@ describe('whether a model is good enough', () => {
     const locals = new Locals({
       ...{ scores: () => scores, onChange: () => {}, card, hasRam: () => true },
       settings: () => ({
-        ...{ localEngine: engine, localFolders: [], localModel: 'bad' },
+        ...{ localEngine: engine, localFolders: [], localModel: 'bad', localModelAuto: false },
         providers: { claude: true, grok: true, local: true },
       }),
       files: () => Promise.resolve([file('bad'), file('new'), file('huge', 20 * GIB)]),
@@ -379,7 +393,13 @@ it('gives the graphics card back at once when it is switched off', async () => {
   const providers = { claude: true, grok: false, local: true }
   const locals = new Locals({
     ...{ engine, scores: () => [], onChange: () => {}, card, hasRam: () => true },
-    settings: () => ({ localEngine: 'x', localFolders: [], localModel: 'small', providers }),
+    settings: () => ({
+      localEngine: 'x',
+      localFolders: [],
+      localModel: 'small',
+      localModelAuto: false,
+      providers,
+    }),
     files: () => Promise.resolve([file('small')]),
   })
   await locals.look()

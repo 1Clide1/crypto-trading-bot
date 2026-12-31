@@ -51,6 +51,7 @@ import { parseWallets } from '../shared/wallets.ts'
 import type { WalletRow } from '../shared/wallets.ts'
 import { MOST_SAVED, SavedCoins } from './savedCoins.ts'
 import { RANGE_NAMES } from '../shared/chartRanges.ts'
+import { modelName } from '../shared/localModels.ts'
 import { Locals, OWN_FOLDER } from './local/locals.ts'
 import { LiveMarketFeed } from './marketFeed.ts'
 import { LiveBroker } from './live/broker.ts'
@@ -133,6 +134,15 @@ const locals: Locals = new Locals({
   settings: () => desk.settings,
   scores: () => trials.scores,
   onChange: changed,
+  choose: (localModel) => {
+    desk.updateSettings({ ...desk.settings, localModel })
+    if (localModel)
+      desk.say(
+        'desk',
+        'info',
+        `${modelName(localModel)} does best on this computer, so it works from now on.`,
+      )
+  },
 })
 const judges = new Judges(
   usage,
@@ -496,6 +506,7 @@ const settingsSchema: z.ZodType<Settings> = z
       )
       .max(MOST_FOLDERS),
     localModel: z.string().max(200).nullable(),
+    localModelAuto: z.boolean(),
     savedCoins: z.array(savedCoin).max(MOST_SAVED),
     usageWarnPct: num(10, 97),
     usageStopPct: num(20, 98),
@@ -593,6 +604,7 @@ const actions: Record<string, (body: Body) => unknown> = {
         launchpads: desk.settings.launchpads,
         // Chosen by its own action, which refuses a model that is not good enough.
         localModel: desk.settings.localModel,
+        localModelAuto: desk.settings.localModelAuto,
         savedCoins: desk.settings.savedCoins,
       }),
     )
@@ -614,9 +626,13 @@ const actions: Record<string, (body: Body) => unknown> = {
     void marketFeed.refresh()
   },
   'local/choose': (body) => {
-    const id = z.string().max(200).parse(body['id'])
+    const id = z.string().max(200).nullable().parse(body['id'])
+    if (id === null) {
+      desk.updateSettings({ ...desk.settings, localModelAuto: true })
+      return locals.look(true)
+    }
     locals.check(id)
-    desk.updateSettings({ ...desk.settings, localModel: id })
+    desk.updateSettings({ ...desk.settings, localModel: id, localModelAuto: false })
     void signIns.refresh()
   },
   'local/download': (body) => {
