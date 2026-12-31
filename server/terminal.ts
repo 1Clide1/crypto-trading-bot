@@ -1,3 +1,4 @@
+import type { ChartRange } from '../shared/chartRanges.ts'
 import type { Bar, Candidate, EarlyRise, FeedCoin, TerminalState } from '../shared/types.ts'
 import { LOOK_REASONS } from '../shared/looks.ts'
 import type { LookReason } from '../shared/looks.ts'
@@ -14,9 +15,9 @@ const BARS_SELDOM_MS = 5 * 60_000
 interface TerminalDeps {
   rows: () => FeedCoin[]
   coin: (mint: string) => Promise<Candidate | null>
-  bars: (mint: string, pool: string | null) => Promise<Bar[]>
+  bars: (mint: string, pool: string | null, range: ChartRange) => Promise<Bar[]>
   /** What is known without asking anyone, so the page can open at once. */
-  known?: (mint: string) => { details: Candidate; bars: Bar[] } | null
+  known?: (mint: string, range: ChartRange) => { details: Candidate; bars: Bar[] } | null
   reasonOf?: (coin: Candidate) => LookReason | null
   /** How often coins with the same reason rose. */
   chanceOf?: (reason: LookReason) => string
@@ -45,6 +46,7 @@ export class Terminal {
   #deps: TerminalDeps
   /** How often in a row the open coin had no candles. */
   #misses = 0
+  #range: ChartRange = 'day'
   /** Replaced whenever another page is asked for. */
   #turn = Symbol()
   constructor(deps: TerminalDeps) {
@@ -94,8 +96,29 @@ export class Terminal {
   #open(details: Candidate, bars: Bar[]) {
     this.#update({
       page: 'coin',
-      coin: { details, bars, barsAt: Date.now(), reason: this.#reasonOf(details) },
+      coin: {
+        details,
+        bars,
+        range: this.#range,
+        barsAt: Date.now(),
+        reason: this.#reasonOf(details),
+      },
     })
+  }
+  /** Another part of the same coin's history. Looking changes nothing, so anyone may at any time. */
+  async showRange(range: ChartRange): Promise<void> {
+    this.#range = range
+    const open = this.state.coin
+    if (!open) return
+    const { mint, pairAddress } = open.details
+    const known = this.#deps.known?.(mint, range)?.bars ?? []
+    this.#misses = 0
+    this.#update({ coin: { ...open, range, bars: known, barsAt: Date.now() } })
+    if (known.length) return
+    const bars = await this.#deps.bars(mint, pairAddress, range)
+    const current = this.state.coin
+    if (bars.length && current?.details.mint === mint && current.range === range)
+      this.#update({ coin: { ...current, bars, barsAt: Date.now() } })
   }
   /** Opens a coin's page. Returns what it shows, or null when there is no data for it. */
   async showCoin(mint: string): Promise<string | null> {
@@ -104,10 +127,10 @@ export class Terminal {
     this.#misses = 0
     // Someone may go back, or open another coin, while this one loads.
     const isWanted = () => this.#turn === turn
-    const known = this.#deps.known?.(mint) ?? null
+    const known = this.#deps.known?.(mint, this.#range) ?? null
     if (known) this.#open(known.details, known.bars)
     // The chart does not wait for the safety facts, which take longest.
-    const loading = this.#deps.bars(mint, known?.details.pairAddress ?? null)
+    const loading = this.#deps.bars(mint, known?.details.pairAddress ?? null, this.#range)
     const [details, bars] = await Promise.all([
       this.#deps.coin(mint),
       loading.then((bars) => {
@@ -148,9 +171,9 @@ export class Terminal {
       : Math.min(BARS_SELDOM_MS, BARS_MISSING_MS * 2 ** this.#misses)
     if (Date.now() - open.barsAt < maxAgeMs) return
     this.state = { ...this.state, coin: { ...open, barsAt: Date.now() } }
-    const bars = await this.#deps.bars(open.details.mint, open.details.pairAddress)
+    const bars = await this.#deps.bars(open.details.mint, open.details.pairAddress, open.range)
     const current = this.state.coin
-    if (current?.details.mint !== open.details.mint) return
+    if (current?.details.mint !== open.details.mint || current.range !== open.range) return
     this.#misses = bars.length ? 0 : this.#misses + 1
     if (!bars.length) return
     this.#update({ coin: { ...current, bars } })

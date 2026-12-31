@@ -137,7 +137,7 @@ export function PoolHistory({ desk }: { desk: DeskSnapshot }) {
                 {pool.byStrategy
                   .map(
                     ({ strategy, trades, won, pnlUsd }) =>
-                      `${STRATEGY[strategy]} ${signed(pnlUsd)}, won ${pct((won / trades) * 100, 0).replace('+', '')} of ${trades}`,
+                      `${strategy === 'you' ? 'You' : STRATEGY[strategy]} ${signed(pnlUsd)}, won ${pct((won / trades) * 100, 0).replace('+', '')} of ${trades}`,
                   )
                   .join('. ')}
               </p>

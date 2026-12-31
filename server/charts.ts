@@ -1,7 +1,7 @@
+import { CHART_RANGES } from '../shared/chartRanges.ts'
+import type { ChartRange } from '../shared/chartRanges.ts'
 import type { Bar } from '../shared/types.ts'
 
-/** Prices of the last minute come from the feed, so candles this old still draw a full chart. */
-const FRESH_MS = 3 * 60_000
 /** The free source allows few questions, and other checks use it too. */
 const EVERY_MS = 12_000
 /** How many coins from the top of the feed are ready before anyone opens them. */
@@ -10,7 +10,7 @@ const MOST_KEPT = 60
 
 interface ChartDeps {
   /** isUrgent: someone is looking at it, so it does not wait for its turn. */
-  read: (mint: string, pool: string | null, isUrgent: boolean) => Promise<Bar[]>
+  read: (mint: string, pool: string | null, isUrgent: boolean, range: ChartRange) => Promise<Bar[]>
   /** The coins at the top of the feed, best first. */
   next: () => { mint: string; pool: string | null }[]
   now?: () => number
@@ -27,17 +27,26 @@ export class Charts {
   }
   #now = () => (this.#deps.now ?? Date.now)()
 
-  /** What is known already, or null. Never waits. */
-  ready(mint: string): Bar[] | null {
-    const kept = this.#kept.get(mint)
-    return kept && this.#now() - kept.at < FRESH_MS ? kept.bars : null
+  /**
+   * What is known already, or null. Never waits. The newest prices come from the feed, so candles
+   * that are a little old still draw a full chart.
+   */
+  ready(mint: string, range: ChartRange = 'day'): Bar[] | null {
+    const kept = this.#kept.get(`${range}:${mint}`)
+    return kept && this.#now() - kept.at < CHART_RANGES[range].freshMs ? kept.bars : null
   }
 
-  async load(mint: string, pool: string | null, isUrgent = true): Promise<Bar[]> {
-    const bars = await this.#deps.read(mint, pool, isUrgent)
-    if (!bars.length) return this.ready(mint) ?? []
-    this.#kept.delete(mint)
-    this.#kept.set(mint, { bars, at: this.#now() })
+  async load(
+    mint: string,
+    pool: string | null,
+    isUrgent = true,
+    range: ChartRange = 'day',
+  ): Promise<Bar[]> {
+    const key = `${range}:${mint}`
+    const bars = await this.#deps.read(mint, pool, isUrgent, range)
+    if (!bars.length) return this.ready(mint, range) ?? []
+    this.#kept.delete(key)
+    this.#kept.set(key, { bars, at: this.#now() })
     const [oldest] = this.#kept.keys()
     if (this.#kept.size > MOST_KEPT && oldest) this.#kept.delete(oldest)
     return bars

@@ -205,7 +205,7 @@ describe('what a model costs this computer', () => {
     await engine.ask('x', file('small'), 1, request('hi'))
     await engine.measure()
     expect(engine.cost).toMatchObject({
-      ...{ contextTokens: 8_192, lastTokens: 7, questions: 1, compressed: 0, resets: 0 },
+      ...{ contextTokens: 16_384, lastTokens: 7, questions: 1, compressed: 0, resets: 0 },
       ...{ ramBytes: 1.5 * GIB, cpuPct: null, cardBytes: 0 },
     })
     await engine.stop()
@@ -247,7 +247,7 @@ describe('questions for a small model', () => {
   it('writes down what matters when it happens too often, and then begins again', async () => {
     const notes = new ContextNotes(join(folder, 'too-long'))
     const { engine, started } = engineWith({ notes })
-    const long = 'data '.repeat(6_000)
+    const long = 'data '.repeat(12_000)
     const ask = () => engine.ask('x', file('small'), 1, request(long))
     for (const turn of Array.from({ length: MOST_COMPRESSED }, (_, index) => index + 1)) {
       expect(notes.read('s')).toBeNull()

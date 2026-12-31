@@ -305,8 +305,9 @@ function pickRows(trades: Trade[]) {
     rule: 'Rule only',
     agents: 'Agents only',
     both: 'Rule and agents',
+    user: 'You',
   }
-  return (['rule', 'agents', 'both'] as const).flatMap((by) => {
+  return (['rule', 'agents', 'both', 'user'] as const).flatMap((by) => {
     const list = trades.filter((trade) => trade.pickedBy === by)
     if (!list.length) return []
     const net = list.reduce((total, trade) => total + trade.pnlUsd, 0)

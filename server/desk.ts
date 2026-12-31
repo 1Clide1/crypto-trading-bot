@@ -452,6 +452,33 @@ export class Desk {
     if (position)
       this.#sell(position, { sellFraction: 1, reason: 'manual', detail: 'You closed it.' })
   }
+  /**
+   * A paper buy the user chose. Every safety rule and limit of the agents holds here as well: only
+   * the opinion of the models and the wish of the strategy are left out. Never copied with real money.
+   */
+  async buyAsUser(mint: string): Promise<void> {
+    if (this.control !== 'user') throw new Error('Press Take over first.')
+    const { engine, coins, costPct } = this.#deps
+    const [listed] = await coins.byMint([mint])
+    if (!listed) throw new Error('There is no fresh price for this coin.')
+    const coin = await engine.enrich(listed)
+    const fact = engine.factCheck(coin, this.settings, this.#now())
+    if (fact) throw new Error(`Not bought: ${fact.detail}`)
+    const quoted = (await costPct?.(mint, usualBuyUsd(this.settings))) ?? null
+    const transferPct = transferCostPct(coin)
+    if (quoted !== null && transferPct !== null) this.#quoted.set(mint, quoted + transferPct)
+    // The user may have given the screen back while this was being checked.
+    if (this.#isAgentsTurn()) throw new Error('The agents are in control again.')
+    const refused = this.#whyNotNow(coin)
+    if (refused) throw new Error(refused)
+    const verdict = this.#sizeFor(coin, 1, false, 0)
+    if (!verdict.ok) throw new Error(`Not bought: ${verdict.detail}.`)
+    this.#buy(this.pool.strategy, coin, verdict.sizeUsd, null, {
+      pickedBy: 'user',
+      isPractice: true,
+    })
+  }
+  #isAgentsTurn = () => this.control === 'agents'
   /** The commands an agent may give, each ending in a plain sentence it can learn from. */
   #hands(): PilotHands {
     const { terminal } = this.#deps
@@ -1037,6 +1064,33 @@ export class Desk {
   /** Buys when the strategy in charge or the agents want it. Returns why not, or null once bought. */
   #tryToBuy(scored: ScoredCandidate, decision: Decision, isPractice: boolean): string | null {
     const { candidate: coin, signals } = scored
+    const refused = this.#whyNotNow(coin)
+    if (refused) return refused
+    const { strategy } = this.pool
+    const byRule = signals.some((signal) => signal.enter && signal.strategy === strategy)
+    const byAgents = chosenStrategy(decision.answers) === strategy
+    if (!byRule && !byAgents)
+      return `${this.#infoOf(strategy).name} trades the pool, and it does not want this coin.`
+    const isLowerBar = isPractice && this.settings.practiceBuys
+    const minConfidence = isLowerBar ? RULES.practiceConfidence : this.settings.minConfidence
+    const verdict = this.#sizeFor(coin, decision.confidence!, !isPractice, minConfidence)
+    if (!verdict.ok) {
+      this.say('risk', 'warn', `${coin.symbol}: ${verdict.detail}`, coin.mint)
+      return verdict.detail
+    }
+    const pickedBy = !byRule ? 'agents' : byAgents ? 'both' : 'rule'
+    this.#buy(strategy, coin, verdict.sizeUsd, decision, { pickedBy, isPractice })
+    return null
+  }
+  #sizeFor(coin: Candidate, confidence: number, isProven: boolean, minConfidence: number) {
+    return this.#deps.engine.risk({
+      ...{ pool: this.pool, strategy: this.pool.strategy, candidate: coin, confidence, isProven },
+      open: this.positions,
+      settings: { ...this.#costsOf('buy', this.#quoted.get(coin.mint)), minConfidence },
+    })
+  }
+  /** What stops every buy, whoever wants it. */
+  #whyNotNow(coin: Candidate): string | null {
     if (!this.#deps.store.canBuy) return 'The database is away, so nothing new is bought.'
     const refused = whyNotBuyable(coin, this.settings)
     if (refused) return `Not bought: ${refused}.`
@@ -1049,28 +1103,6 @@ export class Desk {
     if (costPct !== undefined && costPct > RULES.maxCostPct)
       return `Buying and selling it costs ${costPct.toFixed(1)}%, more than the ${RULES.maxCostPct}% limit.`
     if (this.#changing) return 'The strategy is being changed, so nothing is bought.'
-    const { strategy } = this.pool
-    const byRule = signals.some((signal) => signal.enter && signal.strategy === strategy)
-    const byAgents = chosenStrategy(decision.answers) === strategy
-    if (!byRule && !byAgents)
-      return `${this.#infoOf(strategy).name} trades the pool, and it does not want this coin.`
-    const isLowerBar = isPractice && this.settings.practiceBuys
-    const minConfidence = isLowerBar ? RULES.practiceConfidence : this.settings.minConfidence
-    const verdict = this.#deps.engine.risk({
-      pool: this.pool,
-      strategy,
-      candidate: coin,
-      confidence: decision.confidence!,
-      open: this.positions,
-      settings: { ...this.#costsOf('buy', costPct), minConfidence },
-      isProven: !isPractice,
-    })
-    if (!verdict.ok) {
-      this.say('risk', 'warn', `${coin.symbol}: ${verdict.detail}`, coin.mint)
-      return verdict.detail
-    }
-    const pickedBy = !byRule ? 'agents' : byAgents ? 'both' : 'rule'
-    this.#buy(strategy, coin, verdict.sizeUsd, decision, { pickedBy, isPractice })
     return null
   }
 
@@ -1086,15 +1118,16 @@ export class Desk {
     strategy: StrategyId,
     coin: Candidate,
     sizeUsd: number,
-    decision: Decision,
+    /** null: the user chose it. */
+    decision: Decision | null,
     { pickedBy, isPractice }: { pickedBy: PickedBy; isPractice: boolean },
   ) {
     const { position: opened, fill } = this.#deps.engine.buy({
       strategy,
       candidate: coin,
       sizeUsd,
-      confidence: decision.confidence,
-      decisionId: decision.id,
+      confidence: decision?.confidence ?? null,
+      decisionId: decision?.id ?? null,
       settings: this.#costsOf('buy', this.#quoted.get(coin.mint)),
       now: this.#now(),
       id: randomUUID(),
@@ -1114,14 +1147,16 @@ export class Desk {
       this.#saveCost(position, 'buy', fill)
       this.#updatePool((pool) => ({ ...pool, cashUsd: pool.cashUsd - position.costUsd }))
     })
-    decision.action = 'buy'
-    decision.strategies.push(strategy)
+    if (decision) {
+      decision.action = 'buy'
+      decision.strategies.push(strategy)
+    }
     this.positions.push(position)
     this.#bought.add(coin.mint)
     this.#review.bought++
     // For real money, both cloud models have to agree. A local one is not proven enough for that.
     const checkedBy = new Set(
-      decision.answers.flatMap(({ provider }) => (provider === 'local' ? [] : [provider])),
+      decision?.answers.flatMap(({ provider }) => (provider === 'local' ? [] : [provider])),
     )
     // Real money is never spent on one model's word, or when linked wallets could not be checked.
     if (!isPractice && checkedBy.size > 1 && coin.bundledPct !== null)
@@ -1130,7 +1165,7 @@ export class Desk {
     this.say(
       'broker',
       'info',
-      `Paper buy ${coin.symbol} for $${position.costUsd.toFixed(2)} (${strategy}). Price impact ${fill.impactPct.toFixed(2)}%.`,
+      `Paper buy ${coin.symbol} for $${position.costUsd.toFixed(2)} (${pickedBy === 'user' ? `your choice, sold by the rules of ${strategy}` : strategy}). Price impact ${fill.impactPct.toFixed(2)}%.`,
       coin.mint,
     )
   }
@@ -1334,6 +1369,7 @@ export class Desk {
     | 'lookResults'
     | 'mood'
     | 'trialScores'
+    | 'saved'
     | 'local'
     | 'database'
     | 'launchpads'

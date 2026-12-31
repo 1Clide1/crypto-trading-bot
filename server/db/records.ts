@@ -115,7 +115,7 @@ const text = z.string()
 const strategy = z.enum(['scalp', 'pullback', 'runner', 'rebound'])
 const access = z.enum(['off', 'test', 'full'])
 const provider = z.enum(['claude', 'grok', 'local'])
-const pickedBy = z.enum(['rule', 'agents', 'both'])
+const pickedBy = z.enum(['rule', 'agents', 'both', 'user'])
 
 const position = z.strictObject({
   id: text.min(1),

@@ -1,3 +1,4 @@
+import { isDeskTrade } from '../../shared/types.ts'
 import type {
   AnalyticsReport,
   CalibrationBucket,
@@ -362,7 +363,9 @@ export function analytics(left: {
   pools?: PoolSummary[]
   now: number
 }): AnalyticsReport {
-  const strategies = STRATEGIES.map((id) => strategyStats(id, left.trades, left.settings))
+  const strategies = STRATEGIES.map((id) =>
+    strategyStats(id, left.trades.filter(isDeskTrade), left.settings),
+  )
   const judges = judgeStats(left.decisions)
 
   const ranked = strategies
@@ -384,6 +387,6 @@ export function analytics(left: {
     judges,
     equity: left.equity,
     readiness: readinessFor(testedStats, tested, judges, left.pools ?? []),
-    capBands: capBandsFromTrades(left.trades),
+    capBands: capBandsFromTrades(left.trades.filter(isDeskTrade)),
   }
 }

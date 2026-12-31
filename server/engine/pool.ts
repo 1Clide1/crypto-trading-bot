@@ -1,3 +1,4 @@
+import { isDeskTrade } from '../../shared/types.ts'
 import { RULES, emptyBelowUsd } from '../../shared/playbook.ts'
 import type {
   Pool,
@@ -45,6 +46,7 @@ const tradesInCharge = (pool: Pool, trades: Trade[]): Trade[] =>
   trades
     .filter(
       (trade) =>
+        isDeskTrade(trade) &&
         trade.strategy === pool.strategy &&
         trade.pool === pool.number &&
         trade.openedAt >= pool.strategySince,
@@ -134,7 +136,9 @@ export const summariesOf = (pools: Pool[], trades: Trade[]): PoolSummary[] =>
       valueUsd: pool.equityUsd,
       startedAt: pool.startedAt,
       endedAt: pool.endedAt,
-      byStrategy: [...Map.groupBy(own, ({ strategy }) => strategy)].map(([strategy, list]) => ({
+      byStrategy: [
+        ...Map.groupBy(own, (trade) => (isDeskTrade(trade) ? trade.strategy : ('you' as const))),
+      ].map(([strategy, list]) => ({
         strategy,
         trades: list.length,
         won: list.filter(({ pnlUsd }) => pnlUsd > 0).length,
@@ -151,7 +155,10 @@ export function describeLoss(
   const parts = byStrategy
     .toSorted((left, right) => left.pnlUsd - right.pnlUsd)
     .map(({ strategy, trades, won, pnlUsd }) => {
-      const name = strategies.find(({ id }) => id === strategy)?.name ?? strategy
+      const name =
+        strategy === 'you'
+          ? 'You'
+          : (strategies.find(({ id }) => id === strategy)?.name ?? strategy)
       const result = `${pnlUsd < 0 ? 'lost' : 'made'} ${dollars(Math.abs(pnlUsd))}`
       return `${name} ${result} in ${trades} ${trades === 1 ? 'trade' : 'trades'}, ${won} won`
     })

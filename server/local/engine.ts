@@ -18,8 +18,11 @@ import { compress, explainForm, withShortTexts } from './question.ts'
 const GIB = 1024 ** 3
 /** Next to the model itself: the conversation, and what the engine and Windows take. */
 export const ROOM_BYTES = 1.5 * GIB
-/** The longest question of the desk has about 4,000 tokens. */
-const CONTEXT_TOKENS = 8_192
+/**
+ * For each agent, and for every question again. The longest so far had 2,130 tokens; choosing and
+ * comparing strategies needs more. Measured: twice the 8K of before is as quick, for 0.2 to 0.5 GB.
+ */
+const CONTEXT_TOKENS = 16_384
 const MOST_THREADS = 6
 const START_MS = 120_000
 /** After this long without a question, the graphics card is given back to other programs. */

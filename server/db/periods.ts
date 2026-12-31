@@ -31,7 +31,7 @@ export async function periodResults(
   }>`
     with finished as (
       select 'pool' as source, closed_at as at, pnl_pct as result_pct, pnl_usd
-      from trades where status = 'closed'
+      from trades where status = 'closed' and picked_by is distinct from 'user'
       union all
       -- When it ended is not saved. It is over within hours, so the last look at its price is close.
       select 'followed', coalesce(checked_at, at), result_pct, null

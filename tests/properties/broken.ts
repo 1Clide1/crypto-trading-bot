@@ -123,6 +123,27 @@ export const BROKEN: Broken[] = [
     'deskStates',
   ),
   broken(
+    'The user buys by hand only after taking over',
+    'server/desk.ts',
+    "if (this.control !== 'user') throw new Error('Press Take over first.')",
+    '',
+    'tests/byHand',
+  ),
+  broken(
+    'Buying by hand keeps every safety rule',
+    'server/desk.ts',
+    'if (refused) throw new Error(refused)',
+    '',
+    'tests/byHand',
+  ),
+  broken(
+    'What the user bought is no result of a strategy',
+    'shared/types.ts',
+    "pickedBy !== 'user'",
+    'pickedBy !== undefined || pickedBy === undefined',
+    'tests/byHand',
+  ),
+  broken(
     'A used-up limit is shown as used up',
     'server/agents/usage.ts',
     'usedPct: 100, resetsAt: blockedUntil }',

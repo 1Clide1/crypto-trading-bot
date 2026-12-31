@@ -239,7 +239,9 @@ function OpenPosition({ position, desk }: { position: Position; desk: DeskSnapsh
         <span className="min-w-0 truncate">
           <b>{position.symbol}</b>{' '}
           <span className="text-soft">
-            {STRATEGY[position.strategy]}
+            {position.pickedBy === 'user'
+              ? `Bought by you, sold like ${STRATEGY[position.strategy]}`
+              : STRATEGY[position.strategy]}
             {position.isPractice && ', half size'}
           </span>
         </span>

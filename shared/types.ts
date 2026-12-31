@@ -4,6 +4,7 @@
  * `null` means "we could not find out". It never means zero and never means fine.
  */
 
+import type { ChartRange } from './chartRanges.ts'
 import type { LookReason, LookResult } from './looks.ts'
 import type { LocalState } from './localModels.ts'
 import type { CoinEarnings, MarketMood } from './market.ts'
@@ -176,7 +177,9 @@ export interface CapBand {
   avgPnlPct: number | null
   netPnlUsd: number
 }
-export type PickedBy = 'rule' | 'agents' | 'both'
+export type PickedBy = 'rule' | 'agents' | 'both' | 'user'
+/** What the user bought says nothing about a strategy or a model. */
+export const isDeskTrade = ({ pickedBy }: { pickedBy?: PickedBy }): boolean => pickedBy !== 'user'
 
 export type ExitReason =
   | 'stop'
@@ -259,7 +262,8 @@ export interface Pool {
 /** What a pool came to, and what each strategy did to it. */
 export interface PoolSummary extends Pick<Pool, 'number' | 'startUsd' | 'startedAt' | 'endedAt'> {
   valueUsd: number
-  byStrategy: { strategy: StrategyId; trades: number; won: number; pnlUsd: number }[]
+  /** you: what the user bought by hand. */
+  byStrategy: { strategy: StrategyId | 'you'; trades: number; won: number; pnlUsd: number }[]
 }
 /** start: the first pool. refill: the pool before was empty. */
 export type SwitchTrigger = 'start' | 'refill' | 'failures' | 'drop'
@@ -405,6 +409,8 @@ export interface Settings {
   /** Where models are looked for, besides the folder of this app. */
   localFolders: string[]
   localModel: string | null
+  /** What the user keeps an eye on. */
+  savedCoins: SavedCoin[]
   usageWarnPct: number
   usageStopPct: number
   grokDailyTokenBudget: number
@@ -448,6 +454,7 @@ export const DEFAULT_SETTINGS: Settings = {
   localEngine: '',
   localFolders: [],
   localModel: null,
+  savedCoins: [],
   usageWarnPct: 95,
   usageStopPct: 98,
   grokDailyTokenBudget: 2_000_000,
@@ -787,6 +794,13 @@ export interface PickResult {
   avgPct: number | null
   wonPct: number | null
 }
+export type SavedCoin = Pick<Candidate, 'mint' | 'symbol' | 'name'>
+/** null: not read yet, or not listed any more. */
+export interface SavedCoinRow extends SavedCoin {
+  priceUsd: number | null
+  mcapUsd: number | null
+  change24hPct: number | null
+}
 export interface Bar {
   time: number
   open: number
@@ -797,6 +811,7 @@ export interface Bar {
 export interface TerminalCoin {
   details: Candidate
   bars: Bar[]
+  range: ChartRange
   barsAt: number
   /** What the desk thinks of it now. null: it is not followed. */
   reason: LookReason | null
@@ -948,6 +963,7 @@ export interface DeskSnapshot {
   /** What became of coins the desk wanted, and of those it passed over. */
   lookResults: LookResult[]
   trialScores: TrialScore[]
+  saved: SavedCoinRow[]
   /** null: not read yet. */
   mood: MarketMood | null
   database: DatabaseHealth

@@ -28,7 +28,7 @@ import {
   alsoFollow,
   fetchCoins,
   latestCoins,
-  minuteBars,
+  chartBars,
   screenCoins,
   screenPrices,
 } from './coinFeed.ts'
@@ -46,6 +46,8 @@ import { PickRecord } from './pickRecord.ts'
 import { PriceLog } from './priceLog.ts'
 import { Tryouts } from './tryouts.ts'
 import { Terminal } from './terminal.ts'
+import { MOST_SAVED, SavedCoins } from './savedCoins.ts'
+import { RANGE_NAMES } from '../shared/chartRanges.ts'
 import { Locals } from './local/locals.ts'
 import { LiveMarketFeed } from './marketFeed.ts'
 import { LiveBroker } from './live/broker.ts'
@@ -118,12 +120,19 @@ const judges = new Judges(
 )
 judges.onActivity = changed
 const charts = new Charts({
-  read: minuteBars,
+  read: chartBars,
   next: () =>
     marketFeed.current.coins.flatMap(({ mint, status }) => {
       const pool = marketFeed.candidateOf(mint)?.pairAddress ?? null
       return status === 'small' || status === 'done' ? [] : [{ mint, pool }]
     }),
+})
+const saved = new SavedCoins({
+  settings: () => desk.settings,
+  save: (savedCoins) => desk.updateSettings({ ...desk.settings, savedCoins }),
+  byMint: (mints) => market.byMint(mints),
+  isNeeded: () => clients.size > 0,
+  onChange: changed,
 })
 const terminal: Terminal = new Terminal({
   // Agents only work with coins they could buy. The small ones are for the user to see.
@@ -131,13 +140,14 @@ const terminal: Terminal = new Terminal({
   coin: async (mint) => {
     const [coin] = await market.byMint([mint])
     const isHeld = desk.positions.some((position) => position.mint === mint)
-    if (!coin || (!isHeld && whyNotShown(coin, desk.settings))) return null
+    // The user may keep looking at what was saved. Buying it still needs every check.
+    if (!coin || (!isHeld && !saved.has(mint) && whyNotShown(coin, desk.settings))) return null
     return enrich(coin)
   },
-  bars: (mint, pool) => charts.load(mint, pool),
-  known: (mint) => {
+  bars: (mint, pool, range) => charts.load(mint, pool, true, range),
+  known: (mint, range) => {
     const details = marketFeed.candidateOf(mint)
-    return details && { details, bars: charts.ready(mint) ?? [] }
+    return details && { details, bars: charts.ready(mint, range) ?? [] }
   },
   reasonOf: (coin) => whatWeThinkOf(coin, desk.settings, Date.now()),
   chanceOf: (reason) => describeLooks(looks.results.find((result) => result.reason === reason)),
@@ -393,6 +403,7 @@ setInterval(() => {
   void refreshMet().catch(() => {})
   void looks.work().catch(() => {})
   void trials.work().catch(() => {})
+  void saved.work().catch(() => {})
   void marketWatch.work().catch(() => {})
   void candleLog.work().catch(() => {})
   void priceLog.work().catch(() => {})
@@ -409,6 +420,14 @@ process.on('unhandledRejection', (cause) => {
 const num = (min: number, max: number) => z.number().min(min).max(max)
 const model = z.string().regex(/^[\w.-]{2,60}$/)
 const access = z.enum(['off', 'test', 'full'])
+const mintSchema = z
+  .string()
+  .regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/, 'That is not a Solana token address.')
+const savedCoin = z.object({
+  mint: mintSchema,
+  symbol: z.string().max(60),
+  name: z.string().max(120),
+})
 const settingsSchema: z.ZodType<Settings> = z
   .object({
     autoStart: z.boolean(),
@@ -454,6 +473,7 @@ const settingsSchema: z.ZodType<Settings> = z
       )
       .max(5),
     localModel: z.string().max(200).nullable(),
+    savedCoins: z.array(savedCoin).max(MOST_SAVED),
     usageWarnPct: num(10, 97),
     usageStopPct: num(20, 98),
     grokDailyTokenBudget: num(10_000, 1e10),
@@ -480,6 +500,7 @@ const snapshot = () => ({
   lookResults: looks.results,
   mood: marketWatch.mood,
   trialScores: trials.scores,
+  saved: saved.rows,
   database: store.health,
   launchpads: pads.rows,
   terminal: terminal.state,
@@ -519,14 +540,7 @@ const actions: Record<string, (body: Body) => unknown> = {
   'desk/hand-back': () => desk.handBack(),
   'desk/reset-tuning': () => desk.resetTuning(),
   'desk/study': (body) =>
-    desk.setStudy(
-      body['mint'] === null
-        ? null
-        : z
-            .string()
-            .regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/, 'That is not a Solana token address.')
-            .parse(body['mint']),
-    ),
+    desk.setStudy(body['mint'] === null ? null : mintSchema.parse(body['mint'])),
   'desk/start': () => desk.start(),
   'desk/stop': () => {
     desk.stoppedByUser = true
@@ -538,6 +552,13 @@ const actions: Record<string, (body: Body) => unknown> = {
     desk.kill()
   },
   'desk/close': (body) => desk.closeOne(String(body['id'])),
+  'desk/buy': (body) => desk.buyAsUser(mintSchema.parse(body['mint'])),
+  // Looking and saving change nothing the agents do, so they need no taking over.
+  'coin/save': (body) => {
+    const { isSaved, ...coin } = savedCoin.extend({ isSaved: z.boolean() }).parse(body)
+    saved.set(coin, isSaved)
+  },
+  'coin/range': (body) => terminal.showRange(z.enum(RANGE_NAMES).parse(body['range'])),
   'desk/reset': () => desk.resetPaper(),
   // The switches have their own action, so no other setting can carry them along.
   settings: async (body) => {
@@ -549,6 +570,7 @@ const actions: Record<string, (body: Body) => unknown> = {
         launchpads: desk.settings.launchpads,
         // Chosen by its own action, which refuses a model that is not good enough.
         localModel: desk.settings.localModel,
+        savedCoins: desk.settings.savedCoins,
       }),
     )
     if ('localFolders' in body) await locals.look(true)

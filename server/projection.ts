@@ -1,3 +1,4 @@
+import { isDeskTrade } from '../shared/types.ts'
 import type { Pool, Projection, Trade } from '../shared/types.ts'
 
 const DAY = 86_400_000
@@ -19,7 +20,7 @@ export function projectBalance(
   now: number,
 ): Projection {
   const { strategy, startUsd, equityUsd } = account
-  const own = trades.filter((trade) => trade.strategy === strategy)
+  const own = trades.filter((trade) => trade.strategy === strategy && isDeskTrade(trade))
   const empty = { strategy, trades: own.length, tradesNeeded: MIN_TRADES, balances: [] }
   const firstOpenedAt = Math.min(...own.map((trade) => trade.openedAt))
   if (own.length < MIN_TRADES || equityUsd <= 0)

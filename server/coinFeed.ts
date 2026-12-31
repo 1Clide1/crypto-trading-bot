@@ -1,3 +1,5 @@
+import { CHART_RANGES } from '../shared/chartRanges.ts'
+import type { ChartRange } from '../shared/chartRanges.ts'
 import type { Bar, Candidate } from '../shared/types.ts'
 import { parseOhlcv } from './engine/backtest.ts'
 import { mapJupiterList, mapPriceResponse } from './engine/map.ts'
@@ -104,9 +106,22 @@ async function deepestPool(mint: string): Promise<string | null> {
   return str(asRecord(deepest)?.['pairAddress'])
 }
 
-async function barsOf(mint: string, pool: string, isUrgent: boolean): Promise<Bar[]> {
+const SOURCE: Record<ChartRange, string> = {
+  hours: 'minute?aggregate=1',
+  day: 'minute?aggregate=5',
+  week: 'hour?aggregate=1',
+  month: 'hour?aggregate=4',
+  year: 'day?aggregate=1',
+  all: 'day?aggregate=1',
+}
+async function barsOf(
+  mint: string,
+  pool: string,
+  isUrgent: boolean,
+  range: ChartRange,
+): Promise<Bar[]> {
   const history = await fetchJson(
-    `https://api.geckoterminal.com/api/v2/networks/solana/pools/${pool}/ohlcv/minute?aggregate=1&limit=120&currency=usd&token=${mint}`,
+    `https://api.geckoterminal.com/api/v2/networks/solana/pools/${pool}/ohlcv/${SOURCE[range]}&limit=${CHART_RANGES[range].candles}&currency=usd&token=${mint}`,
     { timeoutMs: 6_000, ...(isUrgent ? { priority: 'high' } : { minIntervalMs: 2_000 }) },
   )
   return parseOhlcv(history).map((candle) => ({
@@ -119,19 +134,20 @@ async function barsOf(mint: string, pool: string, isUrgent: boolean): Promise<Ba
 }
 
 /**
- * Two hours of one-minute candles. The known pool saves a question; when it has no candles, the
+ * The candles of one range. The known pool saves a question; when it has no candles, the
  * coin's deepest pool is looked up. Empty when there are none.
  */
-export async function minuteBars(
+export async function chartBars(
   mint: string,
   pool: string | null = null,
   isUrgent = true,
+  range: ChartRange = 'day',
 ): Promise<Bar[]> {
   try {
-    const known = pool ? await barsOf(mint, pool, isUrgent) : []
+    const known = pool ? await barsOf(mint, pool, isUrgent, range) : []
     if (known.length) return known
     const deepest = await deepestPool(mint)
-    return deepest && deepest !== pool ? await barsOf(mint, deepest, isUrgent) : []
+    return deepest && deepest !== pool ? await barsOf(mint, deepest, isUrgent, range) : []
   } catch {
     return []
   }

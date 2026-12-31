@@ -25,7 +25,7 @@ describe('charts loaded ahead of time', () => {
     }
     expect(read.mock.calls.map(([mint]) => mint)).toEqual(['A', 'B', 'C'])
     expect(charts.ready('A')).toHaveLength(1)
-    clock.now = NOON + 4 * 60_000
+    clock.now = NOON + 6 * 60_000
     expect(charts.ready('A')).toBeNull()
   })
   it('keeps what it has when the source has nothing', async () => {

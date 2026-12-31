@@ -9,6 +9,7 @@ import {
   listedOn,
 } from '../../shared/coinRules.ts'
 import type { CapGroup } from '../../shared/coinRules.ts'
+import { CHART_RANGES, RANGE_NAMES } from '../../shared/chartRanges.ts'
 import { nameOfLaunchpad } from '../../shared/launchpads.ts'
 import { paysHolders, rewardYearPct } from '../../shared/market.ts'
 import type { CoinEarnings } from '../../shared/market.ts'
@@ -237,6 +238,31 @@ function Tried({ desk }: { desk: DeskSnapshot }) {
   )
 }
 
+/** The coins the user keeps an eye on, also when they are not in the feed. */
+function Saved({ desk, act }: { desk: DeskSnapshot; act: Act }) {
+  if (!desk.saved.length) return null
+  return (
+    <div className="px-5 pt-3">
+      <h3 className="text-[13px] font-semibold">Your saved coins</h3>
+      <ul className="mt-1 flex flex-wrap gap-2">
+        {desk.saved.map(({ mint, symbol, name, priceUsd, change24hPct }) => (
+          <li key={mint}>
+            <button
+              type="button"
+              title={name}
+              onClick={() => act('open', mint)}
+              className="min-h-9 rounded-full bg-well px-3 text-[14px]"
+            >
+              <b>{symbol}</b> {priceUsd === null ? 'no price' : price(priceUsd)}{' '}
+              <span className={tone(change24hPct ?? 0)}>{pct(change24hPct)}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 function Feed({ desk, act }: { desk: DeskSnapshot; act: Act }) {
   const list = useRef<HTMLUListElement>(null)
   const [group, setGroup] = useState<CapGroup | 'small' | null>(null)
@@ -260,6 +286,7 @@ function Feed({ desk, act }: { desk: DeskSnapshot; act: Act }) {
   return (
     <>
       <Tried desk={desk} />
+      <Saved desk={desk} act={act} />
       <div className="flex flex-wrap items-center gap-2 px-5 pt-3">
         <div role="group" aria-label="Show coins worth" className="flex flex-wrap gap-1">
           {[{ id: null, label: 'All sizes' }, ...CAP_GROUPS, SMALL_GROUP].map(({ id, label }) => (
@@ -316,11 +343,20 @@ function Feed({ desk, act }: { desk: DeskSnapshot; act: Act }) {
   )
 }
 
-const MINUTE_MS = 60_000
 const LOADING_MS = 3_000
 
 /** Draws once, then only moves the last candle, so new prices cost next to nothing. */
-function Candles({ bars, live, theme }: { bars: Bar[]; live: number | null; theme: string }) {
+function Candles({
+  bars,
+  live,
+  candleMs,
+  theme,
+}: {
+  bars: Bar[]
+  live: number | null
+  candleMs: number
+  theme: string
+}) {
   const box = useRef<HTMLDivElement>(null)
   const drawn = useRef<{ chart: IChartApi; series: ISeriesApi<'Candlestick'> } | null>(null)
   /** The first candle that is drawn, and the last one as it is now. */
@@ -370,8 +406,8 @@ function Candles({ bars, live, theme }: { bars: Bar[]; live: number | null; them
       shown.current = { first: first!.time, last: newest }
     }
     if (live === null) return
-    // The price of now belongs to the candle of this minute, which the source does not have yet.
-    const time = Math.floor(Date.now() / MINUTE_MS) * MINUTE_MS
+    // The price of now belongs to the newest candle, which the source does not have yet.
+    const time = Math.floor(Date.now() / candleMs) * candleMs
     const last = shown.current.last!
     const candle: Bar =
       last.time === time
@@ -385,7 +421,7 @@ function Candles({ bars, live, theme }: { bars: Bar[]; live: number | null; them
     if (candle.time < last.time) return
     series.update(drawable(candle))
     shown.current.last = candle
-  }, [bars, live, theme])
+  }, [bars, live, candleMs, theme])
   return <div ref={box} className="h-[42vh] min-h-72 w-full" />
 }
 
@@ -398,8 +434,13 @@ function CoinPage({
   coin: TerminalCoin
   theme: string
 }) {
-  const { details, bars, reason } = coin
+  const { details, bars, reason, range } = coin
+  const { error, busy, run } = useAction()
+  const isMine = desk.control === 'user'
+  const isSaved = desk.saved.some(({ mint }) => mint === details.mint)
+  const { mint, symbol, name } = details
   const now = useNow()
+  const isLong = range === 'year' || range === 'all'
   const live = desk.marketFeed.coins.find((entry) => entry.mint === details.mint)
   const held = desk.positions.filter((position) => position.mint === details.mint)
   // An open trade is priced every 3 seconds, the feed every 8.
@@ -445,9 +486,48 @@ function CoinPage({
         <b className={tone(details.m5.priceChangePct ?? 0)}>
           {pct(details.m5.priceChangePct)} in 5 minutes
         </b>
+        <button
+          type="button"
+          aria-pressed={isSaved}
+          disabled={busy}
+          onClick={() =>
+            void run(() => post('coin/save', { mint, symbol, name, isSaved: !isSaved }))
+          }
+          className="ml-auto min-h-9 rounded-full bg-well px-3 text-[14px] font-medium"
+        >
+          {isSaved ? '★ Saved' : '☆ Save this coin'}
+        </button>
+      </div>
+      <div
+        role="group"
+        aria-label="How far back"
+        className="mt-3 flex flex-wrap items-center gap-1"
+      >
+        {RANGE_NAMES.map((id) => (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={range === id}
+            onClick={() => void run(() => post('coin/range', { range: id }))}
+            className={`min-h-9 rounded-full px-3 text-[14px] font-medium ${range === id ? 'bg-ink text-ground' : 'text-soft hover:bg-well'}`}
+          >
+            {CHART_RANGES[id].label}
+          </button>
+        ))}
+        {isLong && bars[0] && (
+          <span className="text-[13px] text-soft">
+            from {new Date(bars[0].time).toLocaleDateString()}, as far as the free source goes
+          </span>
+        )}
       </div>
       {bars.length ? (
-        <Candles key={details.mint} bars={bars} live={newest} theme={theme} />
+        <Candles
+          key={`${details.mint}${range}`}
+          bars={bars}
+          live={newest}
+          candleMs={CHART_RANGES[range].candleMs}
+          theme={theme}
+        />
       ) : (
         <p className="grid h-[42vh] min-h-72 place-items-center text-soft">
           {now - coin.barsAt < LOADING_MS
@@ -464,22 +544,33 @@ function CoinPage({
         ))}
       </dl>
       <div className="mt-3 flex flex-wrap items-center gap-3">
-        <span
+        <button
+          type="button"
           data-target="buy"
+          disabled={!isMine || busy || held.length > 0}
+          onClick={() => void run(() => post('desk/buy', { mint }))}
           className="rounded-full bg-mint px-5 py-2 font-semibold text-on-fill"
         >
           Paper buy
-        </span>
-        <span
+        </button>
+        <button
+          type="button"
           data-target="sell"
+          disabled={!isMine || busy || !held.length}
+          onClick={() => void run(() => post('desk/close', { id: held[0]?.id }))}
           className="rounded-full bg-pink px-5 py-2 font-semibold text-on-fill"
         >
           Paper sell
-        </span>
+        </button>
         <p className="min-w-0 flex-1 text-soft">
-          {holdings.length ? holdings.join('. ') : 'The agents press these. No real money.'}
+          {holdings.length
+            ? holdings.join('. ')
+            : isMine
+              ? 'You decide. The app sets the size, the stop and the profit targets. No real money.'
+              : 'The agents press these. Take over to trade yourself. No real money.'}
         </p>
       </div>
+      <Problem>{error}</Problem>
     </div>
   )
 }
