@@ -146,6 +146,13 @@ describe('one trade', () => {
     expect(asking(wonPct).hasPassed).toBe(true)
     expect(asking(wonPct + 0.01)).toMatchObject({ hasPassed: false, isKnown: true })
     expect(asking(wonPct + 0.01).why).toMatch(/of its trades won, and it needs/)
+    // Being less sure asks for less, and never changes what was really made.
+    const trades = replay(afterFalls, series, COSTS)
+    const [strict, usual, longer] = [99, 95, 70].map((surePct) => measure(trades, 1, surePct))
+    expect(measure(trades)).toEqual(usual)
+    expect(longer!.surelyAbovePct!).toBeGreaterThan(usual!.surelyAbovePct!)
+    expect(usual!.surelyAbovePct!).toBeGreaterThan(strict!.surelyAbovePct!)
+    expect(longer!.averagePct).toBe(usual!.averagePct)
     // Without its prices for all of the time nobody knows, so it does not pass.
     const short = { mint: 'Short', bars: priced(1, 'Short').bars.slice(200) }
     expect(passed(short)).toMatchObject({ hasPassed: false, insteadPct: { Short: null } })

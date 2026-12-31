@@ -8,7 +8,7 @@ export const LONG_WIN_RATE = { profitable: 60, goal: 70 } as const
  * A longer strategy makes few trades, so one lucky one weighs a lot. It also has to be this sure, in
  * percent, that its average trade makes money.
  */
-export const SURE_PCT = 95
+export const SURE_PCT = 70
 /** With fewer trades, a win rate says more about luck. */
 export const ENOUGH_TRADES = 20
 

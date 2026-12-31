@@ -37,6 +37,8 @@ interface Options {
   period?: Period
   /** The least share of winning trades, in percent. Missing: only the profit counts. */
   leastWonPct?: number
+  /** How sure it has to be, in percent, that the average trade makes money. Missing: 95. */
+  surePct?: number
 }
 
 const EVER: Period = { from: -Infinity, to: Infinity }
@@ -138,17 +140,17 @@ export interface LabResult {
   coins: number
   averagePct: number | null
   wonPct: number | null
-  /** 19 times out of 20 the real average is above this. */
+  /** The real average is above this 19 times out of 20, or as often as was asked for. */
   surelyAbovePct: number | null
 }
 const DRAWS = 1_000
-const UNSURE = 0.05
+const USUAL_SURE_PCT = 95
 
 /**
  * Draws whole coins again and again, because trades in one coin move together. Counting them as
  * apart would make luck look like skill.
  */
-export function measure(trades: LabTrade[], seed = 1): LabResult {
+export function measure(trades: LabTrade[], seed = 1, surePct: number = USUAL_SURE_PCT): LabResult {
   const byCoin = [...Map.groupBy(trades, ({ mint }) => mint).values()].map((own) =>
     own.map(({ resultPct }) => resultPct),
   )
@@ -163,7 +165,8 @@ export function measure(trades: LabTrade[], seed = 1): LabResult {
     ...known,
     averagePct: mean(results),
     wonPct: (results.filter((result) => result > 0).length / results.length) * 100,
-    surelyAbovePct: byCoin.length > 1 ? averages[Math.floor(DRAWS * UNSURE)]! : null,
+    surelyAbovePct:
+      byCoin.length > 1 ? averages[Math.round((DRAWS * (100 - surePct)) / 100)]! : null,
   }
 }
 
@@ -224,7 +227,7 @@ export function judge(
   others: Series[] = [],
 ): Judgement {
   const trades = replay(strategy, series, options)
-  const result = measure(trades)
+  const result = measure(trades, 1, options.surePct)
   const instead = Object.fromEntries(
     others.map((other) => [other.mint, insteadPct(trades, other, options.costPct)]),
   )
@@ -252,7 +255,9 @@ export function judge(
     months: monthsOf(trades),
     hasPassed: problem === null,
     isKnown: result.trades >= tradesNeeded,
-    why: problem ?? 'It made money after costs, more than random buying, and hardly by luck.',
+    why:
+      problem ??
+      `It made money after costs, and more than random buying. It is ${options.surePct ?? USUAL_SURE_PCT}% sure that this was not luck.`,
   }
 }
 

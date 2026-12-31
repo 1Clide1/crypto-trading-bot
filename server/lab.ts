@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { Candidate, Window } from '../shared/types.ts'
-import { leastWinRate } from '../shared/profit.ts'
+import { SURE_PCT, leastWinRate } from '../shared/profit.ts'
 import { MIN_MCAP_USD } from '../shared/coinRules.ts'
 import { databaseConfig, openDatabase } from './db/connect.ts'
 import type { Database } from './db/connect.ts'
@@ -301,7 +301,7 @@ const GROUPS: Group[] = [
 const termsOf = ({ isOnce, style }: Group) => ({
   isOnce,
   // For day trades the pool judges the win rate. A longer strategy has too few trades there.
-  ...(style === 'day' ? {} : { leastWonPct: leastWinRate(style) }),
+  ...(style === 'day' ? {} : { leastWonPct: leastWinRate(style), surePct: SURE_PCT }),
 })
 
 /** The coins of a group, with the rule that says when each may be bought. */
