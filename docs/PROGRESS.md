@@ -5,53 +5,53 @@ What was asked for, and where it stands. The plan itself is in [LEARNING_LOOP.md
 
 ## The 13 steps
 
-| Step | What                                        | Status                                                                                                      |
-| ---- | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| 1    | Database, records, price guard              | Done, v0.2.0                                                                                                |
-| 2    | Launchpad switches, $1M rule, the feed      | Done, v0.3.0                                                                                                |
-| 3    | Free bundler scanner for every coin         | Done, v0.6.0                                                                                                |
-| 4    | Wallet tracker                              | Sources researched. The user approves the list before it is on                                              |
-| 5    | One pool, switching, longer trades          | Pool and switching done, v0.5.0. Candles are being collected. Swing and hold trades not started             |
-| 6    | Prove the strategies: backtests, blind test | The backtester is proven on made-up prices, with day, swing and hold strategies. Waiting for enough candles |
-| 7    | Briefings for the agents                    | Not started                                                                                                 |
-| 8    | Agents and models                           | Not started                                                                                                 |
-| 9    | Projections before each trade               | A projection of the balance exists. The rest is not started                                                 |
-| 10   | The live desk                               | Pool, agents around the feed and fast charts built. Rest to do                                              |
-| 11   | Analytics                                   | First charts exist. Most is not started                                                                     |
-| 12   | System check, then the learning loop        | Not started                                                                                                 |
-| 13   | 14-day trial, report, real money            | Not started. Only the user turns real money on                                                              |
+| Step | What                                        | Status                                                                                          |
+| ---- | ------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| 1    | Database, records, price guard              | Done, v0.2.0                                                                                    |
+| 2    | Launchpad switches, $1M rule, the feed      | Done, v0.3.0                                                                                    |
+| 3    | Free bundler scanner for every coin         | Done, v0.6.0                                                                                    |
+| 4    | Wallet tracker                              | Sources researched. The user approves the list before it is on                                  |
+| 5    | One pool, switching, longer trades          | Pool and switching done, v0.5.0. Candles are being collected. Swing and hold trades not started |
+| 6    | Prove the strategies: backtests, blind test | Backtests and the blind test built, v0.8.0. Waiting for enough candles                          |
+| 7    | Briefings for the agents                    | Not started                                                                                     |
+| 8    | Agents and models                           | Not started                                                                                     |
+| 9    | Projections before each trade               | A projection of the balance exists. The rest is not started                                     |
+| 10   | The live desk                               | Pool, agents around the feed and fast charts built. Rest to do                                  |
+| 11   | Analytics                                   | First charts exist. Most is not started                                                         |
+| 12   | System check, then the learning loop        | Not started                                                                                     |
+| 13   | 14-day trial, report, real money            | Not started. Only the user turns real money on                                                  |
 
 ## Asked for along the way
 
-| Request                                                                   | Status                                                                                                                       |
-| ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| One $100 pool, refilled when empty, refills counted                       | Done, v0.5.0                                                                                                                 |
-| The strategy's name changes smoothly                                      | Done, v0.5.0                                                                                                                 |
-| Agents wrap around the feed, a switch per model, dimmed when out          | Done, v0.5.0                                                                                                                 |
-| The fastest possible chart                                                | Done, v0.5.0: 0.03 s for the top coins                                                                                       |
-| $1M about an hour after it was made is a scam                             | Done, v0.4.0                                                                                                                 |
-| Smaller coins below the others, only to look at                           | Done, v0.4.0                                                                                                                 |
-| Database, price guard, void the false trade                               | Done, v0.2.0                                                                                                                 |
-| Public repository, protected branches, no GitHub Actions                  | Done                                                                                                                         |
-| README with pictures after every approved batch                           | Done each time                                                                                                               |
-| Every variable has a real type, no `any`                                  | Done, v0.3.0                                                                                                                 |
-| Which exchanges list a coin, by its address                               | Done, v0.6.0                                                                                                                 |
-| Follow coins that are not bought, and learn from every no                 | Built, v0.7.0                                                                                                                |
-| Searching and sorting on a cheap model, analysis on a strong one          | Models are compared on the same questions now, v0.7.0. Choosing follows from the results, step 8                             |
-| Cost, speed and accuracy of each model in the database                    | Built, v0.7.0                                                                                                                |
-| No made-up data, wrong data removed, the rest kept forever                | Built, v0.7.0                                                                                                                |
-| Market mood, coins to watch, projects that pay holders back               | Built, v0.7.0                                                                                                                |
-| The most important data in charts                                         | First charts built, v0.7.0. The rest in step 11                                                                              |
-| One question over the whole feed, readable by a small model               | Not started, step 8                                                                                                          |
-| Agents take part in the tests, and the loop learns from it                | Not started, steps 6 and 12. Following coins and comparing models already grade the agents on live prices                    |
-| Hourly, daily, monthly, yearly and all-time tests: back, blind and future | Backtests at three lengths built. Results per hour, day, month, year and all time, the blind run and the future test are not |
-| More strategies with evidence that they work                              | Not started, step 6                                                                                                          |
-| Optional sign-in for Gemini and ChatGPT                                   | Not started, step 8                                                                                                          |
-| Loop may use Claude up to 95% of the week                                 | Not started, step 12                                                                                                         |
-| Tested 8 hours a day                                                      | Not started, step 13                                                                                                         |
-| Trial: a week on paper, then a week with the user's small wallet          | Not started, step 13                                                                                                         |
-| Recommend real money only at 80-90% profitable                            | Built as a check. Needs results                                                                                              |
-| PDF report by e-mail on day 14, once                                      | Not started, step 13                                                                                                         |
+| Request                                                                   | Status                                                                                                                |
+| ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| One $100 pool, refilled when empty, refills counted                       | Done, v0.5.0                                                                                                          |
+| The strategy's name changes smoothly                                      | Done, v0.5.0                                                                                                          |
+| Agents wrap around the feed, a switch per model, dimmed when out          | Done, v0.5.0                                                                                                          |
+| The fastest possible chart                                                | Done, v0.5.0: 0.03 s for the top coins                                                                                |
+| $1M about an hour after it was made is a scam                             | Done, v0.4.0                                                                                                          |
+| Smaller coins below the others, only to look at                           | Done, v0.4.0                                                                                                          |
+| Database, price guard, void the false trade                               | Done, v0.2.0                                                                                                          |
+| Public repository, protected branches, no GitHub Actions                  | Done                                                                                                                  |
+| README with pictures after every approved batch                           | Done each time                                                                                                        |
+| Every variable has a real type, no `any`                                  | Done, v0.3.0                                                                                                          |
+| Which exchanges list a coin, by its address                               | Done, v0.6.0                                                                                                          |
+| Follow coins that are not bought, and learn from every no                 | Built, v0.7.0                                                                                                         |
+| Searching and sorting on a cheap model, analysis on a strong one          | Models are compared on the same questions now, v0.7.0. Choosing follows from the results, step 8                      |
+| Cost, speed and accuracy of each model in the database                    | Built, v0.7.0                                                                                                         |
+| No made-up data, wrong data removed, the rest kept forever                | Built, v0.7.0                                                                                                         |
+| Market mood, coins to watch, projects that pay holders back               | Built, v0.7.0                                                                                                         |
+| The most important data in charts                                         | First charts built, v0.7.0. The rest in step 11                                                                       |
+| One question over the whole feed, readable by a small model               | Not started, step 8                                                                                                   |
+| Agents take part in the tests, and the loop learns from it                | Not started, steps 6 and 12. Following coins and comparing models already grade the agents on live prices             |
+| Hourly, daily, monthly, yearly and all-time tests: back, blind and future | Results per period, backtests and blind test at three lengths built, v0.8.0. The future test for longer trades is not |
+| More strategies with evidence that they work                              | Not started, step 6                                                                                                   |
+| Optional sign-in for Gemini and ChatGPT                                   | Not started, step 8                                                                                                   |
+| Loop may use Claude up to 95% of the week                                 | Not started, step 12                                                                                                  |
+| Tested 8 hours a day                                                      | Not started, step 13                                                                                                  |
+| Trial: a week on paper, then a week with the user's small wallet          | Not started, step 13                                                                                                  |
+| Recommend real money only at 80-90% profitable                            | Built as a check. Needs results                                                                                       |
+| PDF report by e-mail on day 14, once                                      | Not started, step 13                                                                                                  |
 
 ## Decisions that wait for the user
 
