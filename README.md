@@ -1,7 +1,8 @@
 # Crypto trading bot
 
 A trading terminal that runs on your own computer. Claude decides what to buy and sell, Grok runs the
-feed of Solana coins and checks each one for tricks, code runs the trades, and every result is recorded so you can see which strategy works.
+feed of Solana coins and checks each one for tricks, and free models on your own graphics card help or take over
+when a limit is used up. Code runs the trades, and every result is recorded so you can see which strategy works.
 
 **It trades with pretend money unless you turn real money on yourself.** See [Real money](#real-money).
 
@@ -15,7 +16,8 @@ feed of Solana coins and checks each one for tricks, code runs the trades, and e
 
 You need Windows, [Node.js](https://nodejs.org) 24 or newer, [PostgreSQL](https://www.postgresql.org/download/) 18
 on the same computer, and one AI model: [Claude Code](https://claude.com/claude-code) signed in, or a Cursor
-account for Grok. Both together work best.
+account for Grok. Both together work best. Models on your own graphics card are optional, see
+[Models on your own computer](#models-on-your-own-computer).
 
 1. **Get the code.**
 
@@ -112,15 +114,36 @@ one off and its characters leave. When a model is out of usage, they stay, dimme
   on paper without it, and the coin is sold again if Grok then objects.
 - **They cover for each other.** If Grok gets stuck, Claude looks after the feed too. If either runs out of
   usage, the other does both jobs.
+- **A model on your computer helps**, and is named after the model it runs. It works the screen and the feed. Only
+  when no cloud model is available does it decide on trades, and then only with paper money.
 
 ### Which model does what
 
-![The models compared](docs/models.png)
+![The cloud models](docs/cloud.png)
 
 Claude Sonnet judges coins and strategies. The smaller Haiku does simple work: moving through the screen and running
-the feed. Every ten minutes both get the same question about the same coin, and nothing is traded on the answers.
-Four hours later the price shows which was right, so the choice between them rests on mistakes, time and price.
-Change either model in **Settings → Agents and usage**.
+the feed. Change either in **Settings → Agents and usage**.
+
+Every ten minutes all models, in the cloud and on your computer, get the same question about the same coin, and
+nothing is traded on the answers. Opus takes part every fourth time, because it costs the most. Four hours later the
+price shows who was right, so the choice between them rests on mistakes, time and price.
+
+![What each model costs and how well it works](docs/models.png)
+
+### Models on your own computer
+
+![Models on this computer](docs/local.png)
+
+The app finds models in GGUF format that you already have, or searches Hugging Face for ones that fit your
+graphics card. It needs `llama-server` from [llama.cpp](https://github.com/ggml-org/llama.cpp).
+
+- **Choose for me** tests every model on the same questions and works with the best one.
+- New models go into the folder `local models`. **Move** puts one on another drive, **Delete** puts it into the
+  recycle bin.
+- The main screen shows what the loaded model takes: context, graphics memory, RAM and processor.
+- Only models that chat are listed, never ones that make pictures or videos.
+- On an 8 GB graphics card, small models answered in about 1 second, as fast as the cloud. Whether they are as often
+  right is still being measured.
 
 ### The playbook
 
@@ -137,6 +160,9 @@ the code enforces the numbers, so the page, the agents and the code cannot drift
   RugCheck says which wallets are linked, and the app reads what they hold now from Solana. Every coin in the feed
   is scanned, and again right before a buy. A scan that fails means "unknown", and unknown is not bought.
 - **Skip expensive coins.** Nothing is bought when getting in and out costs more than 3%.
+- **Low slippage.** A buy may pay at most 1% more than the price it was decided on, counting what the price rose
+  since and what the buy itself adds. A slider changes it from 0.1% to 3%; 2% or lower is best. Stops have more
+  room, because they have to go through.
 - **Learn from every coin.** Each coin a strategy wants is followed with its real stop, targets and costs, bought
   or not. Those results set the odds the agents start from and what the feed looks for.
 - **Sell** by rule: the stop sells everything, profits are taken in slices, and every trade has a time limit.
@@ -146,6 +172,10 @@ the code enforces the numbers, so the page, the agents and the code cannot drift
 Press **Take over** and the agents stop, so you can use the trading screen yourself. Open paper trades
 keep their stops. Press **Hand back to agents** and they start a fresh loop.
 
+**Paper buy** and **Paper sell** on a coin's page trade by hand, under the same safety rules as the agents. What you
+buy yourself never counts as a result of a strategy. **Save this coin** keeps a coin at the top, and its chart goes
+from 2 hours to all time.
+
 ## The trading screen
 
 The centre of the app is one live feed of Solana coins, best first, with a page and a chart for each. It
@@ -154,6 +184,8 @@ your size and safety limits or come from a launchpad you did not switch on. Filt
 Each coin has a priority from 0 to 100 and the reason for it:
 
 - **Ready, 50 to 100:** a strategy wants to buy it now. Quality and the strength of the signal decide the order.
+- **Nearly:** it meets at least 85% of what a strategy asks. It may be bought on paper, to learn from, and never
+  with real money.
 - **Waiting, up to 50:** within the limits, but no strategy wants it yet.
 - **Bottom of the list:** already traded, recently turned down, or worth less than $1M.
 
@@ -184,6 +216,12 @@ A coin's page opens with its chart. Coins high in the feed are loaded ahead, so 
 - **Pays holders back:** the project behind the coin returns at least 1% of the coin's worth a year to its
   holders, by buying back, burning or paying out. Found by the coin's address, on coins with at least 5,000 holders.
 
+### Traders worth watching
+
+**Settings → Wallets** keeps a list of traders' wallets. Paste your own, and the app adds more from public pages. It
+works out each one's profit from the trades on Solana, and counts only traders who really make money. Their buys move
+a coin up a little in the feed. They are never a reason to buy by themselves. Names and addresses stay on your computer.
+
 ### The state of the market
 
 The line above the feed shows the fear and greed index, how many large coins beat Bitcoin, and the prices of
@@ -204,7 +242,7 @@ A launchpad is a site where anyone can create a coin. **Settings → Launchpads*
 newest, with a switch that only you can change:
 
 - **Off:** its coins are never shown, judged, followed or bought.
-- **Test:** shown with a Test label and followed without money, so you can see how they do first.
+- **Test:** shown as “Watch only” and followed without money, so you can see how they do first.
 - **Full:** may be bought with paper money, and with real money once that is unlocked.
 
 A launchpad the app has not met before starts as Off, and the app tells you. When a coin's launchpad is not
@@ -231,9 +269,10 @@ strategy they think fits, and make simulated trades so you can compare their pic
 
 ## Usage limits
 
-Both models are always shown with how much is used and when it resets. At 95% the app tells you, at 98% it lets that model sleep, moves
-to the model with more left, and only if neither is available closes open positions and pauses until
-the first reset. Claude reports its own limits. Cursor does not, so the Grok bar measures a daily
+Every model is always shown with how much is used and when it resets. You get a heads-up at 80% and at 90%. At 95%
+the app tells you to stop using that model, and at 98% it lets it sleep and moves to the one with more left. With a
+model on your own computer, paper trading goes on. Without one, the app closes open positions and pauses until the
+first reset. Claude reports its own limits. Cursor does not, so the Grok bar measures a daily
 budget that you set.
 
 ## Real money
@@ -290,6 +329,9 @@ Analytics also charts every trade, compares launchpads and coins with many linke
 multiple would have been best to sell at, from 1.05× to 2×. It projects each strategy forward: what $100 could become in 7, 30 and 90 days if results
 stay the same, with a range instead of a single promise. It stays blank until a strategy has 20 trades.
 
+**When the app was off,** it reads the prices it missed. If a stop or a target was passed, the trade ends at the price
+of that moment. A price that only one candle shows is not believed.
+
 ## Dark and light
 
 | Dark                        | Light                              |
@@ -304,6 +346,7 @@ shared/playbook.ts  the rules, for the page, the agents and the code
 shared/coinRules.ts  which coins may be shown and bought
 server/engine/   market data, scoring, strategies, limits, paper fills, analytics
 server/agents/   Claude, Grok, usage tracking
+server/local/    models on this computer
 server/live/     real trades through Jupiter, off by default
 server/terminal.ts  the trading screen the agents work
 server/priceLog.ts  saves prices once a minute
@@ -312,6 +355,7 @@ server/bundlerScans.ts  finds wallets that probably belong together
 server/listings.ts  finds the exchanges that list a coin
 server/coinLooks.ts  follows every coin that is passed over
 server/modelTrials.ts  compares models on the same question
+server/walletWatch.ts  follows traders' wallets and works out their profit
 server/marketWatch.ts  the state of the market, and what projects earn
 server/candleLog.ts  collects six months of candles
 server/lab.ts    tests strategies on those candles
