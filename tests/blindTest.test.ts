@@ -47,15 +47,15 @@ it('is only for a version that passed both backtests, the latest time they ran',
   expect(await (await setup([false, true], 'two')).take()).toEqual(refused)
   const { database, own, take } = await setup([true, true], 'three')
   await saveResult(database, own, 'backtest-1', result({ hasPassed: false }), NOW + 1)
-  expect(await take()).toEqual(refused)
+  await expect(take()).resolves.toEqual(refused)
   expect(await postgres.count('blind.blocks where versions_tested > 0')).toBe(0)
 })
 it('gives one try, which is used up before anyone looks', async () => {
   const { take } = await setup()
-  expect(await take()).toEqual({ from: Date.UTC(2026, 11, 1), to: NOW, lowPct: 1 })
+  await expect(take()).resolves.toEqual({ from: Date.UTC(2026, 11, 1), to: NOW, lowPct: 1 })
   expect(await postgres.count('projections where low = 1 and actual is null')).toBe(1)
   // The app may have crashed here. There is still no second try.
-  expect(await take()).toEqual({ refused: 'It had its only try at the blind test.' })
+  await expect(take()).resolves.toEqual({ refused: 'It had its only try at the blind test.' })
 })
 it('fails when it does worse than was written down, also when it made money', async () => {
   const { database, own, take } = await setup()
@@ -83,15 +83,15 @@ it('hides newer prices once enough versions saw the old ones', async () => {
   for (const name of names) {
     const { database, take } = await setup([true, true], name)
     expect(await moveOnWhenUsedUp(database, later)).toBe(false)
-    expect(await take()).toMatchObject({ lowPct: 1 })
+    await expect(take()).resolves.toMatchObject({ lowPct: 1 })
   }
   const { database, take } = await setup([true, true], 'late')
-  expect(await take()).toEqual({
+  await expect(take()).resolves.toEqual({
     refused: `${MOST_VERSIONS} versions have used these hidden prices.`,
   })
   expect(await moveOnWhenUsedUp(database, later)).toBe(true)
   expect(await postgres.count(`candles where at = '2026-12-05'`)).toBe(1)
   expect(await postgres.count(`blind.candles where at = '2027-01-05'`)).toBe(1)
   expect(await postgres.count('blind.candles')).toBe(1)
-  expect(await take()).toEqual({ from: NOW, to: later, lowPct: 1 })
+  await expect(take()).resolves.toEqual({ from: NOW, to: later, lowPct: 1 })
 })
