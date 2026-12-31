@@ -72,23 +72,27 @@ export function factCheck(coin: Candidate, settings: Settings, now: number): Rej
       now,
     )
   }
-  if (coin.topHoldersPct !== null && coin.topHoldersPct > settings.maxTopHoldersPct) {
+  if (coin.topHoldersPct === null || coin.topHoldersPct > settings.maxTopHoldersPct) {
     return rejection(
       coin,
       'facts',
       'top-holders',
-      `top holders ${coin.topHoldersPct.toFixed(1)}% > ${settings.maxTopHoldersPct}%`,
-      60,
+      coin.topHoldersPct === null
+        ? 'share of the top holders unknown'
+        : `top holders ${coin.topHoldersPct.toFixed(1)}% > ${settings.maxTopHoldersPct}%`,
+      coin.topHoldersPct === null ? 10 : 60,
       now,
     )
   }
-  if (coin.bundledPct !== null && coin.bundledPct > settings.maxBundledPct) {
+  if (coin.bundledPct === null || coin.bundledPct > settings.maxBundledPct) {
     return rejection(
       coin,
       'facts',
       'bundled',
-      `linked wallets hold ${coin.bundledPct.toFixed(1)}% > ${settings.maxBundledPct}%`,
-      60,
+      coin.bundledPct === null
+        ? 'share held by linked wallets unknown'
+        : `linked wallets hold ${coin.bundledPct.toFixed(1)}% > ${settings.maxBundledPct}%`,
+      coin.bundledPct === null ? 10 : 60,
       now,
     )
   }

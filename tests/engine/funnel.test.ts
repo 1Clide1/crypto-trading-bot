@@ -100,6 +100,6 @@ describe('funnel and signals', () => {
       factCheck(candidate({ bundledPct }), { ...settings, maxBundledPct: 25 }, 0)?.check
     expect(check(54)).toBe('bundled')
     expect(check(25)).toBeUndefined()
-    expect(check(null)).toBeUndefined()
+    expect(check(null)).toBe('bundled')
   })
 })
