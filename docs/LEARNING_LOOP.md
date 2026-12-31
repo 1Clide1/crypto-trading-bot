@@ -45,6 +45,12 @@ The user's message of 30 December 2026, as sent. What they changed afterwards co
   - It works with one, two or more providers and on every screen size. The feed keeps its place, and characters move to their new places smoothly, respecting the reduced-motion setting.
   - The screen still shows when an agent chooses a coin, and that coin's chart.
   - The chart is as fast as possible: it opens at once with what is known, new prices update only the last candle instead of redrawing everything, and candles of coins high in the feed are loaded ahead of time, within the limits of the free sources. Measure the time from choosing a coin to seeing its chart, before and after.
+- **Smaller coins may be shown, and $1M on the first day is a scam.** This changes step 2, and is built right after it.
+  - The feed starts with coins worth $1M or more. Coins under $1M may be listed below them, marked "Under $1M". They are only shown: buying, the pool and real money still need $1M.
+  - A coin that reached $1M within 24 hours of its creation counts as a scam. It is not shown, judged, followed or bought, also when it is older now. Remember it for good.
+  - The first day comes from when the coin was created and its candles. When that is not known yet, the coin may be shown as "first day not checked", but it is not bought.
+  - The other scam checks also decide what is shown, not only what is bought: the maker can create or freeze coins, a few wallets own too much, linked wallets hold too much, or nearly no liquidity.
+  - Count how the coins this rule keeps out did afterwards, so the results can show whether it helps.
 - **The worst stay out.** Strategies with the worst profitability rating are not in the active rotation. They keep running in the background and can return with better results.
 - A separate code reviewer thread writes property tests and reports problems.
 
