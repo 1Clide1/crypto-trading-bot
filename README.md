@@ -157,10 +157,11 @@ graphics card. It needs `llama-server` from [llama.cpp](https://github.com/ggml-
 **Settings → Playbook** lists every rule in plain words. The agents get the same text with each decision, and
 the code enforces the numbers, so the page, the agents and the code cannot drift apart. In short:
 
-- **Buy** only when Claude gives a coin at least a 60% chance of rising 10% before it falls 10%. That is about
-  what it takes to come out ahead after costs.
-- **Learn at half size.** Until a strategy is proven, 50% is enough, at half the usual size, so there are results
-  to learn from. Real money never copies these.
+- **Buy** only when the odds are good enough. Claude says how likely the coin reaches the first target of the strategy in
+  charge before its stop, in time. For +10% before -10% that takes 60%. For other targets it takes odds that are worth
+  the same: 57% for Scalp, 50% for Pullback and Rebound, 20% for Runner, which wins five times what it loses.
+- **Learn at half size.** Until a strategy is proven, lower odds are enough (50% for +10% before -10%), at half the usual
+  size, so there are results to learn from. Real money never copies these.
 - **Skip bundled coins.** When wallets linked to each other hold more than 25% of a coin, it is not bought.
   RugCheck says which wallets are linked, and the app reads what they hold now from Solana. Every coin in the feed
   is scanned, and again right before a buy. A scan that fails means "unknown", and unknown is not bought.
@@ -318,6 +319,9 @@ No strategy wins 99% of its trades. The analytics tab uses a goal that can be me
 that the average trade makes money after fees, over at least 200 trades and 14 days, plus the other
 checks on that tab. Until all of them pass, treat every strategy as unproven.
 
+A day strategy counts as profitable from 50% wins, one that holds for days or longer from 60%. Both have to make money
+after costs. For real money, at least 60% of the trades have to win.
+
 **First results are negative.** We replayed 36 simple buy-the-rise rules on 35 recent coins, and none
 made money after fees. On the 26 coins this app would accept, the scalping rule lost 4.7% per trade,
 close to the 4% it pays in fees on a $10 trade. Buying at random lost 4.0%. The agents were not
@@ -326,7 +330,8 @@ part of that test, so whether they add an edge is what the paper trading is for.
 While it runs, the app collects up to six months of candles for every coin it meets, also those that failed. The
 newest fifth is hidden from the agents and kept for one last blind test. `npm run lab` tests day, swing and hold
 strategies on the rest and compares them with buying at random and with holding Bitcoin or Solana. There are not
-enough candles yet for a result.
+enough candles yet for a result. Among them are trends above a 50-day average, breakouts after quiet days and deep dips
+that turn, all only on established coins.
 
 Smaller coins did worse, not better. Getting in and out of a $10 trade cost about 19% under $1M market
 cap, 10% from $1M to $10M and 4% above $10M, so the minimum stays at $1M.
