@@ -55,6 +55,7 @@ const emptyMemory = (): Kept => ({
   pick: new Map(),
   tryout: new Map(),
   live: new Map(),
+  uptime: new Map(),
   restart: new Map(),
 })
 
@@ -62,7 +63,6 @@ interface StoreOptions {
   /** With a database, buying waits until it is connected. Tests can run without one. */
   database?: Database | null
   strategies?: StrategyInfo[]
-  onChange?: () => void
 }
 
 /**
@@ -74,7 +74,8 @@ export class Store {
   #memory = emptyMemory()
   #database: Database | null
   #strategies: StrategyInfo[]
-  #onChange: () => void
+  /** Told when the database goes away or comes back, and when a record fails a check. */
+  onChange: () => void = () => {}
   #isUp = false
   #problem: string | null = null
   #issues = 0
@@ -82,14 +83,10 @@ export class Store {
   #timer: NodeJS.Timeout | null = null
   #isClosed = false
 
-  constructor(
-    file = 'data/local.db',
-    { database = null, strategies = [], onChange = () => {} }: StoreOptions = {},
-  ) {
+  constructor(file = 'data/local.db', { database = null, strategies = [] }: StoreOptions = {}) {
     this.#local = new LocalQueue(file)
     this.#database = database
     this.#strategies = strategies
-    this.#onChange = onChange
     for (const kind of LOCAL)
       for (const record of this.#local.kept(kind)) this.#remember(kind, record)
   }
@@ -139,7 +136,7 @@ export class Store {
     const hasChanged = isUp !== this.#isUp || problem !== this.#problem
     this.#isUp = isUp
     this.#problem = problem
-    if (hasChanged) this.#onChange()
+    if (hasChanged) this.onChange()
   }
 
   #remember(kind: Kind, record: unknown) {
@@ -185,7 +182,7 @@ export class Store {
   #addIssue(source: string, reason: string, record: unknown) {
     this.#issues++
     this.#local.add('issue', randomUUID(), { at: Date.now(), source, reason, record })
-    this.#onChange()
+    this.onChange()
     this.#sendSoon(0)
   }
   reportIssue(source: string, reason: string, record: unknown = null) {
@@ -387,6 +384,10 @@ export class Store {
   }
   saveLiveLedger(ledger: LiveLedger) {
     this.#save('live', ledger)
+  }
+  /** Written every minute, so time the app was off can be seen afterwards. */
+  saveUptime(startedAt: number, lastSeenAt: number, endReason: string | null = null) {
+    this.#save('uptime', { startedAt, lastSeenAt, endReason })
   }
   /** Starts with new balances. Every trade and everything learned stays in the database. */
   startAgain(at = Date.now()) {
