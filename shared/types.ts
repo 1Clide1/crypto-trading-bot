@@ -148,8 +148,10 @@ export interface Position {
   /** Market cap at the moment of buying. */
   entryMcapUsd?: number
   launchpadId?: string
-  /** Bought below the usual confidence, to learn from. Never copied with real money. */
+  /** Bought by a strategy that is not proven yet, at half size. Never copied with real money. */
   isPractice?: boolean
+  /** The number of the pool that paid for it. */
+  pool?: number
 }
 /** Results grouped by the coin's market cap when it was bought. */
 export interface CapBand {
@@ -211,6 +213,8 @@ export interface Trade {
   /** Market cap at the moment of buying. */
   entryMcapUsd?: number
   isPractice?: boolean
+  /** The number of the pool that paid for it. */
+  pool?: number
 }
 
 export interface PriceTick {
@@ -220,14 +224,44 @@ export interface PriceTick {
   at: number
 }
 
-export interface Account {
+/** The one paper balance. One strategy at a time trades it. */
+export interface Pool {
+  /** Counts up. A new pool starts only when the one before is empty, or the user starts again. */
+  number: number
   strategy: StrategyId
   startUsd: number
   cashUsd: number
+  /** Cash, plus what the open trades would bring in now. */
+  equityUsd: number
+  peakUsd: number
   dayStartEquityUsd: number
   /** The midnight the daily loss limit counts from. */
-  dayStartedAt?: number
-  equityUsd: number
+  dayStartedAt: number
+  startedAt: number
+  /** When it was empty. null: this is the pool in use. */
+  endedAt: number | null
+  /** When the strategy in charge took over, and what the pool was worth then. */
+  strategySince: number
+  strategyStartUsd: number
+}
+/** What a pool came to, and what each strategy did to it. */
+export interface PoolSummary extends Pick<Pool, 'number' | 'startUsd' | 'startedAt' | 'endedAt'> {
+  valueUsd: number
+  byStrategy: { strategy: StrategyId; trades: number; won: number; pnlUsd: number }[]
+}
+/** start: the first pool. refill: the pool before was empty. */
+export type SwitchTrigger = 'start' | 'refill' | 'failures' | 'drop'
+export interface StrategySwitch {
+  id: string
+  pool: number
+  at: number
+  from: StrategyId | null
+  to: StrategyId
+  trigger: SwitchTrigger
+  reason: string
+  /** code: only the numbers decided. */
+  chosenBy: ProviderId | 'code'
+  poolUsd: number
 }
 export interface RiskVerdict {
   ok: boolean
@@ -280,6 +314,8 @@ export interface CoinOrigin {
 }
 
 export interface Settings {
+  /** Which models may be used. Off: never asked, and its agents leave the screen. */
+  providers: Record<ProviderId, boolean>
   /** Which launchpads are on. Only the user changes this. What is not listed is off. */
   launchpads: Record<string, LaunchpadAccess>
   /** Let agents adjust the search filters within safe ranges. */
@@ -291,10 +327,13 @@ export interface Settings {
   pilotSeconds: number
   /** Start the agents by themselves once a model is signed in. */
   autoStart: boolean
-  bankPerStrategyUsd: number
+  /** What a new pool starts with. */
+  poolStartUsd: number
   /** Percent of the bank lost if a stop fills exactly at its level. */
   riskPerTradePct: number
-  maxPositionPct: number
+  /** The most of the pool in one coin. */
+  maxCoinPct: number
+  maxOpenCoins: number
   dailyLossLimitPct: number
   /** Never more than this. A strategy may use a tighter stop, never a wider one. */
   hardStopPct: number
@@ -319,6 +358,7 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
+  providers: { claude: true, grok: true },
   launchpads: {
     'pump-fun': 'full',
     bags: 'full',
@@ -331,9 +371,10 @@ export const DEFAULT_SETTINGS: Settings = {
   agentPilot: true,
   pilotSeconds: 30,
   autoStart: true,
-  bankPerStrategyUsd: 100,
+  poolStartUsd: 100,
   riskPerTradePct: 1,
-  maxPositionPct: 10,
+  maxCoinPct: 25,
+  maxOpenCoins: 3,
   dailyLossLimitPct: 5,
   hardStopPct: 10,
   minMcapUsd: 1_000_000,
@@ -396,7 +437,8 @@ export interface Decision {
 
 export interface EquityPoint {
   at: number
-  strategy: StrategyId
+  /** The number of the pool. */
+  pool: number
   equityUsd: number
 }
 
@@ -583,6 +625,8 @@ export interface StrategyRecord {
   missed: number
   avgPct: number | null
   wonPct: number | null
+  /** Of the last 20 coins. null while there are fewer. */
+  recentAvgPct: number | null
   /** Coins that gained or lost 10% within an hour. */
   graded: number
   gainedFirstPct: number | null
@@ -702,6 +746,8 @@ export interface PilotStep {
 }
 export type UsageLevel = 'ok' | 'warn' | 'stop' | 'unknown' | 'off'
 export interface ProviderUsage {
+  /** The user has it switched on. */
+  enabled: boolean
   provider: ProviderId
   configured: boolean
   via: string
@@ -790,7 +836,13 @@ export interface DeskSnapshot {
   /** The agents' current adjustments to the user's settings. */
   tuning: Tuning | null
   signIns: Record<ProviderId, SignIn>
-  accounts: Account[]
+  pool: Pool
+  /** Every pool so far, oldest first. More than one means the money ran out. */
+  pools: PoolSummary[]
+  /** Newest first. */
+  switches: StrategySwitch[]
+  /** How often the strategy in charge fails now, and above which share it is replaced. */
+  failure: { pct: number | null; trades: number; limitPct: number }
   positions: Position[]
   candidates: ScoredCandidate[]
   rejections: Rejection[]

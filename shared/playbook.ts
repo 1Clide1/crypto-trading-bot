@@ -10,7 +10,15 @@ export const RULES = {
   maxDriftPct: 5,
   /** Buying and selling again may cost at most this much of the trade. */
   maxCostPct: 3,
-  practiceTrades: 30,
+  /** Trades are never smaller, and the pool is empty once that is over a quarter of it. */
+  smallestTradeUsd: 5,
+  emptyPoolUsd: 20,
+  /** Part of the normal size, until a strategy has passed its tests. */
+  unprovenSize: 0.5,
+  /** When the strategy in charge is replaced. */
+  switchAfterTrades: 10,
+  failureWindow: 20,
+  switchAfterDropPct: 10,
   /** Below an even chance the agents themselves expect to lose. */
   practiceConfidence: 0.5,
   minutesPerFeedPlan: 10,
@@ -64,10 +72,18 @@ export function playbook(settings: Settings): { title: string; rules: string[] }
       ],
     },
     {
+      title: 'The pool',
+      rules: [
+        `There is one paper balance. It starts with ${usd(settings.poolStartUsd)}, and one strategy at a time trades it. The others are tried on the same coins without money.`,
+        `The strategy is replaced when more of its last ${RULES.failureWindow} trades fail than it can afford, after at least ${RULES.switchAfterTrades} trades, or at once when the pool has fallen ${RULES.switchAfterDropPct}% since it took over. Code decides that; the agents choose the next one from the best results.`,
+        `Under ${usd(RULES.emptyPoolUsd)} the pool is empty. It then starts again with ${usd(settings.poolStartUsd)}. Every refill is counted and is never profit.`,
+      ],
+    },
+    {
       title: 'Choosing a coin',
       rules: [
         'Work the one feed from the top. Ready coins first: a strategy already wants to buy those.',
-        `The feed puts first whatever is working: the strategy and the launchpad with the best measured results, and the traits that matter now. It is reviewed every ${RULES.minutesPerFeedPlan} minutes, so each choice gets a fair try.`,
+        `The feed puts first whatever is working: the strategy that trades the pool, the launchpad with the best measured results, and the traits that matter now. It is reviewed every ${RULES.minutesPerFeedPlan} minutes, so each choice gets a fair try.`,
         'Coins worth $1M to $10M come first, because smaller coins move more in a day.',
         'A coin that was already worth $1M about an hour after it was made is a scam. It is never shown or bought. Until that is checked, a coin is not bought either.',
         'Coins under $1M are listed below the others, only to look at.',
@@ -83,11 +99,11 @@ export function playbook(settings: Settings): { title: string; rules: string[] }
         `Buy when Claude gives at least ${share(settings.minConfidence)} for +10% coming before -10%. That is about what it takes to come out ahead after costs.`,
         ...(settings.practiceBuys
           ? [
-              `Practice: for the first ${RULES.practiceTrades} trades of each strategy, ${share(RULES.practiceConfidence)} is enough, so there are results to learn from. This ends early for a strategy that loses on average over ${RULES.enoughCoins} followed coins. Real money never copies these.`,
+              `Until a strategy has passed its tests, ${share(RULES.practiceConfidence)} is enough, so there are results to learn from. It then trades at ${share(RULES.unprovenSize)} of the normal size, and real money never copies it.`,
             ]
           : []),
         `Never when buying and selling the coin costs more than ${RULES.maxCostPct}% together, by live quotes.`,
-        `At most ${settings.maxPositionPct}% of the balance per trade, one open trade per strategy, and each coin only once, ever.`,
+        `At most ${settings.maxCoinPct}% of the pool in one coin, at least ${usd(RULES.smallestTradeUsd)} per trade, ${settings.maxOpenCoins} open trades at once, and each coin only once, ever.`,
       ],
     },
     {
@@ -96,7 +112,7 @@ export function playbook(settings: Settings): { title: string; rules: string[] }
         `Every trade has a stop from the start, never wider than ${settings.hardStopPct}%. It sells everything at once, without asking an agent.`,
         'Take profit in slices on the way up, then trail the price. Every trade also has a time limit.',
         'Sell early when the reason for buying is gone. Never hold on hoping it comes back.',
-        `A strategy that loses ${settings.dailyLossLimitPct}% in a day stops until tomorrow.`,
+        `When the pool loses ${settings.dailyLossLimitPct}% in a day, everything is sold and nothing is bought until tomorrow.`,
       ],
     },
   ]

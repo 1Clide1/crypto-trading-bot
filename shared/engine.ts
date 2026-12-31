@@ -1,5 +1,4 @@
 import type {
-  Account,
   AnalyticsReport,
   Candidate,
   Decision,
@@ -7,6 +6,8 @@ import type {
   ExitDecision,
   Fill,
   FunnelResult,
+  Pool,
+  PoolSummary,
   Position,
   PriceTick,
   RiskVerdict,
@@ -32,12 +33,13 @@ export interface Engine {
   factCheck(c: Candidate, s: Settings, now: number): FunnelResult['rejections'][number] | null
   /** Sizing plus hard vetoes. */
   risk(a: {
-    account: Account
+    pool: Pool
     strategy: StrategyId
     candidate: Candidate
     confidence: number
     open: Position[]
     settings: Settings
+    isProven: boolean
   }): RiskVerdict
   buy(a: {
     strategy: StrategyId
@@ -67,6 +69,7 @@ export interface Engine {
     decisions: Decision[]
     equity: EquityPoint[]
     settings: Settings
+    pools?: PoolSummary[]
     now: number
   }): AnalyticsReport
 }
