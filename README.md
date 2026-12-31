@@ -113,6 +113,15 @@ one off and its characters leave. When a model is out of usage, they stay, dimme
 - **They cover for each other.** If Grok gets stuck, Claude looks after the feed too. If either runs out of
   usage, the other does both jobs.
 
+### Which model does what
+
+![The models compared](docs/models.png)
+
+Claude Sonnet judges coins and strategies. The smaller Haiku does simple work: moving through the screen and running
+the feed. Every ten minutes both get the same question about the same coin, and nothing is traded on the answers.
+Four hours later the price shows which was right, so the choice between them rests on mistakes, time and price.
+Change either model in **Settings → Agents and usage**.
+
 ### The playbook
 
 ![The playbook](docs/playbook.png)
@@ -171,6 +180,21 @@ instead of waiting for the next scan.
   several exchanges comes a little higher, which is no reason to buy it.
 
 A coin's page opens with its chart. Coins high in the feed are loaded ahead, so theirs appears at once.
+
+- **Pays holders back:** the project behind the coin returns at least 1% of the coin's worth a year to its
+  holders, by buying back, burning or paying out. Found by the coin's address, on coins with at least 5,000 holders.
+
+### The state of the market
+
+The line above the feed shows the fear and greed index, how many large coins beat Bitcoin, and the prices of
+Bitcoin, Ethereum, Solana, Zcash, Hyperliquid and Venice. They are only watched, never traded. The models see them
+as background, and the results will show whether they help.
+
+### Every no has to prove itself
+
+Each coin the app passes over is followed for four hours without money. Analytics then shows how often coins with
+the same reason rose 10% before they fell 10%, next to the coins a strategy wanted. A rule that turns down too many
+good coins becomes visible. No safety rule gets looser by itself.
 
 ### Launchpads
 
@@ -249,6 +273,11 @@ made money after fees. On the 26 coins this app would accept, the scalping rule 
 close to the 4% it pays in fees on a $10 trade. Buying at random lost 4.0%. The agents were not
 part of that test, so whether they add an edge is what the paper trading is for.
 
+While it runs, the app collects up to six months of candles for every coin it meets, also those that failed. The
+newest fifth is hidden from the agents and kept for one last blind test. `npm run lab` tests day, swing and hold
+strategies on the rest and compares them with buying at random and with holding Bitcoin or Solana. There are not
+enough candles yet for a result.
+
 Smaller coins did worse, not better. Getting in and out of a $10 trade cost about 19% under $1M market
 cap, 10% from $1M to $10M and 4% above $10M, so the minimum stays at $1M.
 
@@ -281,6 +310,11 @@ server/priceLog.ts  saves prices once a minute
 server/earlyRises.ts  keeps out coins that rose to $1M at once
 server/bundlerScans.ts  finds wallets that probably belong together
 server/listings.ts  finds the exchanges that list a coin
+server/coinLooks.ts  follows every coin that is passed over
+server/modelTrials.ts  compares models on the same question
+server/marketWatch.ts  the state of the market, and what projects earn
+server/candleLog.ts  collects six months of candles
+server/lab.ts    tests strategies on those candles
 server/tryouts.ts   follows every coin a strategy wants, bought or not
 server/desk.ts   the loop that ties it together
 server/store.ts  the only way to the records
@@ -294,6 +328,7 @@ web/             React and Tailwind interface
 | `npm run check`       | Types, lint, formatting and tests               |
 | `npm run format`      | Formats everything with Prettier                |
 | `npm run test:broken` | Breaks each rule and checks that a test notices |
+| `npm run lab`         | Tests the strategies on collected candles       |
 | `npm run db:setup`    | Creates or updates the tables                   |
 | `npm run secrets`     | Looks for keys and passwords                    |
 
