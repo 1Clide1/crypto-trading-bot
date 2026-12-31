@@ -120,10 +120,14 @@ describe('using it', () => {
     expect(
       priorityOf(scored(candidate({ ...pays, earnings: earnings({ toHoldersUsd: 0 }) }))),
     ).toBe(plain)
-    // Few holders, an unknown number of them, or a small coin: the reward says little.
-    expect(paysHolders(candidate({ ...pays, holderCount: 9_999 }))).toBe(false)
+    // A small coin counts when it gives back much for its size; a large one that gives $31 does not.
+    const small = { mcapUsd: 1_190_000, holderCount: 5_179 }
+    const gives = (toHoldersUsd: number) => ({ earnings: earnings({ toHoldersUsd }) })
+    expect(paysHolders(candidate({ ...small, ...gives(9_417) }))).toBe(true)
+    expect(paysHolders(candidate({ ...large, ...gives(31) }))).toBe(false)
+    expect(paysHolders(candidate({ ...pays, holderCount: 4_999 }))).toBe(false)
     expect(paysHolders(candidate({ ...pays, holderCount: null }))).toBe(false)
-    expect(paysHolders(candidate({ ...pays, mcapUsd: 9_999_999 }))).toBe(false)
+    expect(paysHolders(candidate({ ...pays, mcapUsd: 999_999 }))).toBe(false)
     const best = { total: 100, parts: [] }
     expect(priorityOf({ ...scored(candidate(pays)), score: best })).toBeLessThanOrEqual(50)
   })

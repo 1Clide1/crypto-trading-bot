@@ -10,7 +10,7 @@ import {
 } from '../../shared/coinRules.ts'
 import type { CapGroup } from '../../shared/coinRules.ts'
 import { nameOfLaunchpad } from '../../shared/launchpads.ts'
-import { paysHolders } from '../../shared/market.ts'
+import { paysHolders, rewardYearPct } from '../../shared/market.ts'
 import type { CoinEarnings } from '../../shared/market.ts'
 import { LOOK_REASONS, describeLooks } from '../../shared/looks.ts'
 import { describePlan } from '../../shared/playbook.ts'
@@ -49,11 +49,11 @@ function describeListings(listings: CoinListings | null, isFull = false): string
 const MOVING = { buying: ', buying more', selling: ', selling', steady: '' }
 /** "Probably", because a shared history of transfers proves nothing about who owns a wallet. */
 /** A buyback, a burn and a payout all count: each gives holders something. */
-function describeEarnings(earnings: CoinEarnings | null | undefined): string {
+function describeEarnings(earnings: CoinEarnings | null | undefined, mcapUsd: number): string {
   if (!earnings) return 'no known income'
   const { revenueUsd, toHoldersUsd } = earnings
   const earned = revenueUsd === null ? 'income not known' : `earned ${big(revenueUsd)} in 30 days`
-  return `${earned}, ${toHoldersUsd === null ? 'nothing known about buybacks' : `${big(toHoldersUsd)} went back to holders`}`
+  return `${earned}, ${toHoldersUsd === null ? 'nothing known about buybacks' : `${big(toHoldersUsd)} went back to holders, ${share(rewardYearPct(toHoldersUsd, mcapUsd))} of its worth a year`}`
 }
 function describeLinked(check: BundlerCheck | null): string {
   if (!check) return 'linked wallets not checked yet'
@@ -148,7 +148,7 @@ function Row({ coin, act }: { coin: FeedCoin; act: Act }) {
             {paysHolders(coin) && (
               <b
                 className="shrink-0 rounded-full bg-mint px-2 text-[13px] leading-tight text-on-fill"
-                title={`${coin.earnings!.name}: ${describeEarnings(coin.earnings)}`}
+                title={`${coin.earnings!.name}: ${describeEarnings(coin.earnings, coin.mcapUsd)}`}
               >
                 Pays holders back
               </b>
@@ -421,7 +421,7 @@ function CoinPage({
         ? 'not known'
         : share(details.bundlers.launchBoughtPct),
     ],
-    ['Its project', describeEarnings(details.earnings)],
+    ['Its project', describeEarnings(details.earnings, details.mcapUsd)],
     ['Exchanges', describeListings(details.listings ?? null, true)],
     ['Launchpad', details.launchpadId ? nameOfLaunchpad(details.launchpadId) : 'unknown'],
     ['First 90 minutes', EARLY_RISE[details.earlyRise ?? 'unchecked']],

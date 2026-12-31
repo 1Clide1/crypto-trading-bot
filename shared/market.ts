@@ -62,16 +62,21 @@ export const describeSeason = (beatBtcPct: number): string =>
       ? 'Bitcoin season'
       : 'No clear season'
 
-/** A small coin can claim anything. Rewards say something once many people hold a coin of some size. */
-export const REWARD_HOLDERS = 10_000
-export const REWARD_MCAP_USD = 10_000_000
+const REWARD_HOLDERS = 5_000
+const REWARD_MCAP_USD = 1_000_000
+/** Less than this a year, measured against what the coin is worth, is only for show. */
+const REWARD_YEAR_PCT = 1
 
-/** Gives money back to its holders, and is large and widely held enough for that to mean something. */
+/** What went back to holders, as if every month were like the last, in percent of the coin's worth. */
+export const rewardYearPct = (toHoldersUsd: number | null | undefined, mcapUsd: number) =>
+  toHoldersUsd == null || !(mcapUsd > 0) ? null : ((toHoldersUsd * 365) / 30 / mcapUsd) * 100
+
+/** Gives a fair part of its worth back, and enough people hold it for that to mean something. */
 export const paysHolders = (coin: {
   earnings?: CoinEarnings | null
   holderCount: number | null
   mcapUsd: number
 }): boolean =>
-  (coin.earnings?.toHoldersUsd ?? 0) > 0 &&
+  (rewardYearPct(coin.earnings?.toHoldersUsd, coin.mcapUsd) ?? 0) >= REWARD_YEAR_PCT &&
   (coin.holderCount ?? 0) >= REWARD_HOLDERS &&
   coin.mcapUsd >= REWARD_MCAP_USD
