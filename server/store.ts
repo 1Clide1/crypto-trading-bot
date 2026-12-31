@@ -25,6 +25,7 @@ import type {
   StrategySwitch,
   Trade,
   Tryout,
+  ProviderId,
 } from '../shared/types.ts'
 import type { CoinEarnings, MarketMood } from '../shared/market.ts'
 import { isLookReason } from '../shared/looks.ts'
@@ -35,7 +36,7 @@ import type { Tables } from './db/tables.ts'
 import { readHistory } from './db/history.ts'
 import { benchmarkReadAt, historiesNeeded } from './db/candles.ts'
 import type { CandleRecord, HistoryNeed } from './db/candles.ts'
-import { examResults } from './db/exams.ts'
+import { examResults, saveExam } from './db/exams.ts'
 import type { ExamResult } from '../shared/exams.ts'
 import { improvements } from './db/improvements.ts'
 import { resultVersions, saveVersion } from './db/resultVersions.ts'
@@ -743,6 +744,9 @@ export class Store {
   }
   async resultVersions(): Promise<VersionResults[]> {
     return this.#database ? resultVersions(this.#database) : []
+  }
+  async saveExam(provider: ProviderId, result: ExamResult): Promise<void> {
+    if (this.#database) await saveExam(this.#database, provider, result)
   }
   async examResults(): Promise<ExamResult[]> {
     return this.#database ? examResults(this.#database) : []

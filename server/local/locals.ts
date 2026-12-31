@@ -160,14 +160,25 @@ export class Locals {
     const { localModel } = this.#deps.settings()
     return this.#models.find(({ id }) => id === localModel)?.seats ?? 1
   }
+  /**
+   * Which others may take turns with the chosen one. Loading a model that is larger than the card
+   * takes half a minute and most of the RAM, so it is never swapped in or out for a comparison.
+   */
+  get #others(): string[] {
+    const { localModel } = this.#deps.settings()
+    const isOnCard = ({ bytes }: LocalModel) => fitsCard(bytes, this.#card)
+    const own = this.#models.find(({ id }) => id === localModel)
+    if (own && !isOnCard(own)) return []
+    return this.#models
+      .filter((model) => isOnCard(model) && model.verdict !== 'refused' && model.id !== localModel)
+      .map(({ id }) => id)
+  }
   /** The models that are compared this time: another one first, and the chosen one last, so it stays. */
   get rivals(): string[] {
     const { localModel } = this.#deps.settings()
-    const others = this.#models.filter(
-      ({ id, canRun: fits, verdict }) => fits && verdict !== 'refused' && id !== localModel,
-    )
+    const others = this.#others
     const other = others[this.#turn++ % Math.max(1, others.length)]
-    return [...(other ? [other.id] : []), ...(localModel ? [localModel] : [])]
+    return [...(other ? [other] : []), ...(localModel ? [localModel] : [])]
   }
 
   async ask(request: Ask): Promise<Reply> {
@@ -183,10 +194,9 @@ export class Locals {
   /** Every model that can still prove itself, with the chosen one last. */
   get candidates(): string[] {
     const { localModel } = this.#deps.settings()
-    const able = this.#models.filter(({ canRun: fits, verdict }) => fits && verdict !== 'refused')
-    return able
-      .map(({ id }) => id)
-      .toSorted((left, right) => Number(left === localModel) - Number(right === localModel))
+    const own = this.#models.find(({ id }) => id === localModel)
+    const isAble = own?.canRun && own.verdict !== 'refused'
+    return [...this.#others, ...(isAble ? [own.id] : [])]
   }
   /** Loads the chosen model again after others had their turn. */
   async prepare(): Promise<void> {

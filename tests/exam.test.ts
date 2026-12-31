@@ -5,6 +5,8 @@ import type { Ask, Reply } from '../server/agents/judges.ts'
 import { pilotRequest, pilotSchema, readCommand } from '../server/agents/pilot.ts'
 import type { PilotView } from '../server/agents/pilot.ts'
 import { sitExam } from '../server/exam.ts'
+import { BusyComputer } from '../server/local/cost.ts'
+import { LocalExam } from '../server/localExam.ts'
 import { JOBS, hasPassed, markOf, mayDo } from '../shared/exams.ts'
 import type { ExamJob, ExamResult } from '../shared/exams.ts'
 import { autoChoice, bestLocal } from '../shared/localModels.ts'
@@ -90,8 +92,8 @@ describe('the commands an agent on the screen may choose from', () => {
   })
 })
 
+const reply = (value: unknown): Reply => ({ value, model: 'made-up', tokens: 1 })
 describe('the exam', () => {
-  const reply = (value: unknown): Reply => ({ value, model: 'made-up', tokens: 1 })
   const sit = (job: ExamJob, answer: (request: Ask) => unknown) =>
     sitExam((request) => Promise.resolve(reply(answer(request))), 'made-up', job, {
       ...{ questions: 6, together: 3 },
@@ -163,6 +165,56 @@ describe('what a local model may do', () => {
     // The harness got better, and so did the model.
     expect(mayDo([failed, result({ at: 2_000 })], 'small', 'screen')).toBe(true)
     expect(mayDo([result({ at: 500 }), failed], 'small', 'screen')).toBe(false)
+  })
+})
+
+describe('the exam the app gives by itself', () => {
+  const setup = (over: { isFree?: boolean; ask?: () => Promise<Reply> } = {}) => {
+    const saved: ExamResult[] = []
+    const clock = { now: 40 * 24 * 60 * 60_000 }
+    const state = { isFree: over.isFree ?? true, model: 'small' as string | null }
+    const exam = new LocalExam({
+      chosen: () => (state.model === null ? null : { id: state.model, seats: 2 }),
+      results: () => saved,
+      ask: over.ask ?? (() => Promise.resolve(reply({}))),
+      save: (result) => Promise.resolve(void saved.push({ ...result, at: clock.now })),
+      ...{ isFree: () => state.isFree, now: () => clock.now },
+    })
+    const round = async () => {
+      await exam.work()
+      clock.now += 61_000
+    }
+    return { exam, saved, clock, state, round }
+  }
+  it('takes one job after the other, and then stops for a month', async () => {
+    const { saved, clock, round } = setup()
+    for (const job of JOBS) {
+      await round()
+      expect(saved.at(-1)).toMatchObject({ job, asked: 20, together: 2 })
+    }
+    await round()
+    expect(saved).toHaveLength(JOBS.length)
+    clock.now += 31 * 24 * 60 * 60_000
+    await round()
+    expect(saved.at(-1)?.job).toBe('judge')
+  })
+  it('waits while an agent needs the model, and while none is on', async () => {
+    const { saved, state, round } = setup({ isFree: false })
+    await round()
+    Object.assign(state, { isFree: true, model: null })
+    await round()
+    expect(saved).toEqual([])
+    state.model = 'small'
+    await round()
+    expect(saved).toHaveLength(1)
+  })
+  it('blames no model for a computer that is busy', async () => {
+    const { saved, round } = setup({ ask: () => Promise.reject(new BusyComputer('No room.')) })
+    await round()
+    expect(saved).toEqual([])
+    const late = setup({ ask: () => Promise.reject(new Error('late')) })
+    await late.round()
+    expect(late.saved).toMatchObject([{ unusable: 20, right: 0 }])
   })
 })
 

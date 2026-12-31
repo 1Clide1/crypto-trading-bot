@@ -28,6 +28,7 @@ import type {
 import { notProven } from './engine/analytics.ts'
 import { engine } from './engine/index.ts'
 import { withAdopted } from './engine/strategies.ts'
+import { LocalExam } from './localExam.ts'
 import { labInfos, modelIdeas, saveIdeas } from './db/labIdeas.ts'
 import { adoptedNow } from './lab.ts'
 import { Store } from './store.ts'
@@ -194,8 +195,8 @@ const exams = { all: [] as ExamResult[], readAt: 0 }
 /** Read again now and then, because an exam runs in a process of its own. */
 async function readExams() {
   if (Date.now() - exams.readAt < 5 * 60_000) return
-  exams.readAt = Date.now()
-  exams.all = await store.examResults()
+  const all = await store.examResults()
+  Object.assign(exams, { all, readAt: Date.now() })
 }
 const locals: Locals = new Locals({
   settings: () => desk.settings,
@@ -221,6 +222,34 @@ const judges = new Judges(
   },
 )
 judges.onActivity = changed
+const localExam = new LocalExam({
+  chosen: () => {
+    const { localModel, providers } = desk.settings
+    return providers.local && localModel && usage.isConfigured('local')
+      ? { id: localModel, seats: locals.seats }
+      : null
+  },
+  results: () => (exams.readAt ? exams.all : null),
+  ask: async (request) => {
+    const at = Date.now()
+    const call = { model: request.model, job: 'test' as const }
+    try {
+      const reply = await locals.ask(request)
+      usage.record('local', { ...reply, ...call, latencyMs: Date.now() - at })
+      return reply
+    } catch (failure) {
+      const error = (failure as Error).message.slice(0, 240)
+      // Not the last word about the model that works: an exam is meant to find its limits.
+      usage.record('local', { ...call, job: 'trial', tokens: 0, latencyMs: Date.now() - at, error })
+      throw failure
+    }
+  },
+  save: async (result) => {
+    await store.saveExam('local', result)
+    exams.all = await store.examResults()
+  },
+  isFree: () => judges.activity.every(({ thinkingAbout }) => !thinkingAbout.length),
+})
 const charts = new Charts({
   read: chartBars,
   next: () =>
@@ -645,6 +674,7 @@ setInterval(() => {
   void keepResults().catch(() => {})
   void askForIdeas().catch(() => {})
   void readExams().catch(() => {})
+  void localExam.work().catch(() => {})
   void marketWatch.work().catch(() => {})
   void candleLog.work().catch(() => {})
   void priceLog.work().catch(() => {})
