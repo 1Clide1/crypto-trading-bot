@@ -7,8 +7,7 @@ function status(usage: ProviderUsage, now: number): { text: string; tone: string
   if (!usage.enabled) return { text: 'Switched off', tone: 'text-soft' }
   if (!usage.configured)
     return { text: usage.provider === 'local' ? 'Not ready' : 'Not connected', tone: 'text-soft' }
-  if (usage.provider === 'local' && usage.level === 'ok')
-    return { text: 'Free, on this computer', tone: 'text-up' }
+  if (usage.provider === 'local' && usage.level === 'ok') return { text: 'Ready', tone: 'text-up' }
   const reset = usage.resetsAt === null ? '' : `, back in ${span(usage.resetsAt - now)}`
   if (usage.level === 'stop') return { text: `Out of usage${reset}`, tone: 'text-down' }
   if (usage.projectedStopAt !== null)
@@ -132,7 +131,7 @@ function Meter({
 
 const GROUPS = [
   { name: 'Cloud', hint: 'strongest, uses your limits', isLocal: false },
-  { name: 'On this computer', hint: 'free, as good as the model you choose', isLocal: true },
+  { name: 'On this computer', hint: 'as good as the model you choose', isLocal: true },
 ]
 
 /** What the model on this computer is doing. It has no limit to show. */

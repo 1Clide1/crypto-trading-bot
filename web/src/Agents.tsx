@@ -29,7 +29,7 @@ const IDLE: Record<string, string> = {
   'grok Momentum': 'Watching what works, to sort the feed.',
   'grok Skeptic': 'Resting. I join when you choose more agents.',
   'grok Safety': 'Waiting for a coin to check.',
-  'local Momentum': 'Working on this computer, for free.',
+  'local Momentum': 'Working on this computer.',
   'local Safety': 'Waiting for a coin to check.',
 }
 const FRESH_MS = 10 * 60_000
