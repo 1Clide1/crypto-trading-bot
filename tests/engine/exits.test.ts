@@ -140,10 +140,17 @@ describe('exits', () => {
     expect(decision?.reason).toBe('time')
   })
 
-  it('exits when the last tick is 60s stale', () => {
-    const held = position({ lastPrice: 1.01, lastPriceAt: t0 })
-    const decision = exit(held, settings, t0 + 60_000)
-    expect(decision?.reason).toBe('stale-data')
+  it('never sells at an old price, and writes the coin off after a day without one', () => {
+    const held = position({ openedAt: t0, lastPriceAt: t0 })
+    expect(exit(held, settings, t0 + 60_000)).toBeNull()
+    expect(exit(held, settings, t0 + 5 * 60 * 60_000)).toBeNull()
+    const end = t0 + 24 * 60 * 60_000
+    const decision = exit(held, settings, end)!
+    expect(decision.reason).toBe('stale-data')
+    expect(sell(held, decision, settings, end).trade).toMatchObject({
+      proceedsUsd: 0,
+      pnlPct: -100,
+    })
   })
 
   it('never uses a stop wider than hardStopPct', () => {

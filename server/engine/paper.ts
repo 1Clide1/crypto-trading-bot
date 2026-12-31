@@ -11,7 +11,10 @@ import type {
 import { buyFillPrice, feeUsd, sellFillPrice } from './fills.ts'
 import { strategyById } from './strategies.ts'
 
-const STALE_MS = 60_000
+/** An older price says nothing about what a sale would bring now. */
+export const STALE_MS = 60_000
+/** After this long without any price, the coin is taken to be worth nothing. */
+export const WRITE_OFF_MS = 24 * 60 * 60_000
 
 export function buy(order: {
   strategy: StrategyId
@@ -56,6 +59,7 @@ export function buy(order: {
     realizedUsd: 0,
     feesUsd: buyFee,
     peakPrice: price,
+    lowPrice: coin.priceUsd,
     lastPrice: coin.priceUsd,
     lastPriceAt: now,
     takeProfitsHit: 0,
@@ -75,6 +79,9 @@ export function mark(position: Position, tick: PriceTick): Position {
     lastPrice: tick.priceUsd,
     lastPriceAt: tick.at,
     peakPrice: peak,
+    ...(position.lowPrice === undefined
+      ? {}
+      : { lowPrice: Math.min(position.lowPrice, tick.priceUsd) }),
     liquidityUsd: tick.liquidityUsd ?? position.liquidityUsd,
   }
 }
@@ -96,13 +103,15 @@ function tpSellFraction(position: Position, sellFractionOfOriginal: number): num
 export function exit(position: Position, settings: Settings, now: number): ExitDecision | null {
   if (!(position.tokensRemaining > 0)) return null
 
-  if (now - position.lastPriceAt >= STALE_MS) {
+  // Selling at an old price would invent a result, so it waits for a real one.
+  const silentMs = now - position.lastPriceAt
+  if (silentMs >= WRITE_OFF_MS)
     return {
       sellFraction: 1,
       reason: 'stale-data',
-      detail: `no fresh tick for ${Math.round((now - position.lastPriceAt) / 1000)}s`,
+      detail: 'no price for a whole day, so it counts as worth nothing',
     }
-  }
+  if (silentMs >= STALE_MS) return null
 
   const plan = strategyById(position.strategy).exit
   const stopPct = Math.min(plan.stopPct, settings.hardStopPct)
@@ -189,8 +198,10 @@ export function sell(
   const tokensSold = frac >= 0.999 ? position.tokensRemaining : position.tokensRemaining * frac
   const midNotional = tokensSold * position.lastPrice
   const { price, impactPct } = sellFillPrice(position.lastPrice, midNotional, position.liquidityUsd)
-  const grossUsd = tokensSold * price
-  const fee = tokensSold > 0 ? feeUsd(grossUsd, settings.feePct, settings.fixedFeeUsd) : 0
+  const isWrittenOff = decision.reason === 'stale-data'
+  const grossUsd = isWrittenOff ? 0 : tokensSold * price
+  const fee =
+    tokensSold > 0 && !isWrittenOff ? feeUsd(grossUsd, settings.feePct, settings.fixedFeeUsd) : 0
   const netUsd = grossUsd - fee
 
   const fill: Fill = {
