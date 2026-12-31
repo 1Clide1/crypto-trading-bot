@@ -1,6 +1,6 @@
 import { outcome } from './activity.ts'
 import { useState } from 'react'
-import type { Decision, DeskSnapshot, FeedEvent } from '../../shared/types.ts'
+import type { Decision, DeskSnapshot, FeedEvent, ProviderUsage } from '../../shared/types.ts'
 import { modelName } from '../../shared/localModels.ts'
 import { USUAL_QUESTION, describeQuestion } from '../../shared/tradeQuestion.ts'
 import { CoinIcon } from './CoinIcon.tsx'
@@ -159,7 +159,7 @@ export function Judges({ desk }: { desk: DeskSnapshot }) {
   return (
     <Panel title="What the agents think" side={latest ? time(latest.at) : undefined}>
       {latest ? (
-        <Verdict decision={latest} picture={desk.pictures[latest.mint]} />
+        <Verdict decision={latest} picture={desk.pictures[latest.mint]} usage={desk.usage} />
       ) : (
         <Empty>Their full reasoning on each coin is kept here.</Empty>
       )}
@@ -201,9 +201,29 @@ export function Judges({ desk }: { desk: DeskSnapshot }) {
   )
 }
 
-function Verdict({ decision, picture }: { decision: Decision; picture: string | undefined }) {
+export function verdictProviders(
+  usage: Pick<ProviderUsage, 'provider' | 'enabled'>[],
+  answers: Pick<ProviderUsage, 'provider'>[],
+  failures: Pick<ProviderUsage, 'provider'>[],
+) {
+  const asked = new Set([...answers, ...failures].map((row) => row.provider))
+  const shown = usage
+    .filter((row) => row.enabled || asked.has(row.provider))
+    .map((row) => row.provider)
+  return [...new Set([...shown, ...asked])]
+}
+
+function Verdict({
+  decision,
+  picture,
+  usage,
+}: {
+  decision: Decision
+  picture: string | undefined
+  usage: ProviderUsage[]
+}) {
   return (
-    <div className="px-4 pb-3">
+    <div className="min-h-0 overflow-y-auto px-4 pb-3">
       <p className="text-lg leading-snug font-semibold">
         <CoinIcon
           icon={picture}
@@ -216,8 +236,8 @@ function Verdict({ decision, picture }: { decision: Decision; picture: string | 
           : 'skipped'}
       </p>
       <p className="text-soft">{decision.reason}</p>
-      <div className="mt-3 grid gap-4 sm:grid-cols-2">
-        {(['claude', 'grok', 'local'] as const).map((provider) => {
+      <div className="mt-3 grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-4">
+        {verdictProviders(usage, decision.answers, decision.failures).map((provider) => {
           const mine = decision.answers.filter((answer) => answer.provider === provider)
           const failed = decision.failures.find((failure) => failure.provider === provider)
           return (
@@ -301,16 +321,12 @@ export function Trades({ desk }: { desk: DeskSnapshot }) {
 
 const WHO: Record<FeedEvent['who'], string> = {
   desk: 'Desk',
-  claude: 'Claude',
-  grok: 'Grok',
-  local: 'Local AI',
+  ...MODEL,
   risk: 'Limits',
   broker: 'Trades',
 }
 const WHO_TONE: Partial<Record<FeedEvent['who'], string>> = {
-  claude: 'text-claude',
-  grok: 'text-grok',
-  local: 'text-up',
+  ...TINT,
 }
 const LEVEL = { info: '', good: 'text-up', bad: 'text-down', warn: 'text-down' }
 

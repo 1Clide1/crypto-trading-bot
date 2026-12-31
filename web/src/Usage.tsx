@@ -13,7 +13,12 @@ import {
   when,
 } from './lib.tsx'
 
-const BAR = { claude: 'bg-violet', grok: 'bg-sky', local: 'bg-mint' }
+const BAR: Record<ProviderId, string> = {
+  claude: 'bg-violet',
+  grok: 'bg-sky',
+  openai: 'bg-apricot',
+  local: 'bg-mint',
+}
 
 export function status(
   usage: ProviderUsage,
@@ -267,7 +272,7 @@ export function Usage({ desk }: { desk: DeskSnapshot }) {
   )
   return (
     <section aria-label="Model usage" className="glass rounded-2xl px-4 py-3">
-      <div className="grid gap-x-8 gap-y-4 lg:grid-cols-[2fr_1fr]">
+      <div className="grid gap-x-8 gap-y-4 xl:grid-cols-[3fr_1fr]">
         {GROUPS.map(({ name, hint, isLocal }) => (
           <div key={name} className="min-w-0">
             <h2 className="font-semibold">

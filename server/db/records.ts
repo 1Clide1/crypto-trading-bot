@@ -120,7 +120,7 @@ const change = z.number().min(-100)
 const text = z.string()
 const strategy = z.enum(['scalp', 'pullback', 'runner', 'rebound'])
 const access = z.enum(['off', 'test', 'full'])
-const provider = z.enum(['claude', 'grok', 'local'])
+const provider = z.enum(['claude', 'grok', 'openai', 'local'])
 const pickedBy = z.enum(['rule', 'agents', 'both', 'user'])
 
 const projection = z.strictObject({

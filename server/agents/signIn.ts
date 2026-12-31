@@ -1,13 +1,16 @@
 import { spawn } from 'node:child_process'
 import type { ProviderId, Settings, SignIn } from '../../shared/types.ts'
 import { claudeSignedIn } from './claude.ts'
+import { chatGptSignIn, chatGptSignedIn } from './chatgpt.ts'
 import { grokSignedIn, grokSignIn } from './grok.ts'
 import type { Judges } from './judges.ts'
 import type { UsageTracker } from './usage.ts'
 
 const GIVE_UP_MS = 15 * 60_000
-const PROVIDERS: ProviderId[] = ['claude', 'grok', 'local']
-const NAME: Record<ProviderId, string> = { claude: 'Claude', grok: 'Grok', local: 'Local AI' }
+const PROVIDERS: ProviderId[] = ['claude', 'grok', 'openai', 'local']
+const NAME: Record<ProviderId, string> = {
+  ...{ claude: 'Claude', grok: 'Grok', openai: 'ChatGPT', local: 'Local AI' },
+}
 
 export interface SignInMethod {
   isSignedIn: () => Promise<{ ok: boolean; error: string | null }>
@@ -35,6 +38,7 @@ function claudeSignIn(onUrl: (url: string) => void, signal: AbortSignal): Promis
 const METHODS: Record<Exclude<ProviderId, 'local'>, SignInMethod> = {
   claude: { isSignedIn: claudeSignedIn, open: claudeSignIn },
   grok: { isSignedIn: grokSignedIn, open: grokSignIn },
+  openai: { isSignedIn: chatGptSignedIn, open: chatGptSignIn },
 }
 
 interface SignInDeps {
@@ -53,6 +57,7 @@ export class SignIns {
   state: Record<ProviderId, SignIn> = {
     claude: { waiting: false, url: null, error: null, check: null },
     grok: { waiting: false, url: null, error: null, check: null },
+    openai: { waiting: false, url: null, error: null, check: null },
     local: { waiting: false, url: null, error: null, check: null },
   }
   #deps: SignInDeps

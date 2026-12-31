@@ -999,7 +999,7 @@ export class Desk {
       this.#warned.add(key)
       // A model on this computer has no limit to warn about.
       if (usage.provider === 'local') continue
-      const who = usage.provider === 'claude' ? 'Claude' : 'Grok'
+      const who = { claude: 'Claude', grok: 'Grok', openai: 'ChatGPT' }[usage.provider]
       const isTired = (usage.usedPct ?? 0) >= this.settings.usageWarnPct
       const used = usage.usedPct === null ? '' : `${Math.round(usage.usedPct)}%, `
       this.say(
@@ -1465,9 +1465,11 @@ export class Desk {
     this.positions.push(position)
     this.#bought.add(coin.mint)
     this.#review.bought++
-    // For real money, both cloud models have to agree. A local one is not proven enough for that.
+    // For real money, Claude and Grok have to agree. No other model is proven enough for that.
     const checkedBy = new Set(
-      decision?.answers.flatMap(({ provider }) => (provider === 'local' ? [] : [provider])),
+      decision?.answers.flatMap(({ provider }) =>
+        provider === 'claude' || provider === 'grok' ? [provider] : [],
+      ),
     )
     // Real money is never spent on one model's word, or when linked wallets could not be checked.
     if (!isPractice && checkedBy.size > 1 && coin.bundledPct !== null)

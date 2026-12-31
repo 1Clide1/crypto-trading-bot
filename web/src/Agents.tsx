@@ -17,6 +17,11 @@ const JOB: Record<ProviderId, Record<string, { name: string; color: string }>> =
     Skeptic: CATCH,
     Safety: { name: 'Checks for tricks', color: 'var(--sky)' },
   },
+  openai: {
+    Momentum: { name: 'Judges coins', color: 'var(--apricot)' },
+    Skeptic: CATCH,
+    Safety: { name: 'Checks risks', color: 'var(--apricot)' },
+  },
   local: {
     Momentum: { name: 'Runs the screen', color: 'var(--mint)' },
     Skeptic: CATCH,
@@ -30,6 +35,9 @@ const IDLE: Record<string, string> = {
   'grok Momentum': 'Watching what works, to sort the feed.',
   'grok Skeptic': 'Resting. I join when you choose more agents.',
   'grok Safety': 'Waiting for a coin to check.',
+  'openai Momentum': 'Waiting for a coin to judge.',
+  'openai Skeptic': 'Ready to look for a catch.',
+  'openai Safety': 'Waiting for a coin to check.',
   'local Momentum': 'Working on this computer.',
   'local Safety': 'Waiting for a coin to check.',
 }
@@ -312,8 +320,8 @@ function Agent({ agent, desk }: { agent: AgentActivity; desk: DeskSnapshot }) {
   )
 }
 
-/** The feed is this many columns wide, so one, two or three agents under it all fit evenly. */
-const FEED_COLUMNS = 6
+/** A fourth team can put four seats below the feed. */
+const feedColumns = (count: number) => (count > 9 ? 12 : 6)
 
 /** Left, right and under the feed, as evenly as it goes. */
 export function placesAround(count: number): { column: string; row: string }[] {
@@ -322,7 +330,7 @@ export function placesAround(count: number): { column: string; row: string }[] {
   return Array.from({ length: count }, (_, index) => {
     if (index < 2 * perSide)
       return { column: index % 2 ? '-2' : '1', row: String(Math.floor(index / 2) + 1) }
-    const width = Math.floor(FEED_COLUMNS / under)
+    const width = Math.floor(feedColumns(count) / under)
     const from = 2 + (index - 2 * perSide) * width
     return { column: `${from} / span ${width}`, row: String(perSide + 1) }
   })
@@ -376,22 +384,27 @@ function useGlide() {
   return ring
 }
 
-/** The trading screen, with the agents of every model that is switched on around it. */
-export function AgentRing({ desk, children }: { desk: DeskSnapshot; children: ReactNode }) {
-  const isOn = (provider: ProviderId) => desk.settings.providers[provider]
-  // As many as the chosen model can be at once. With one, that one does everything.
-  const { models } = desk.local
-  const seats = models.find(({ id }) => id === desk.settings.localModel)?.seats ?? 1
-  const localSeats = desk.agents.filter(({ provider }) => provider === 'local').slice(0, seats)
-  const agents = desk.agents.filter(
-    (agent) => isOn(agent.provider) && (agent.provider !== 'local' || localSeats.includes(agent)),
+export function visibleTeam(
+  all: AgentActivity[],
+  enabled: DeskSnapshot['settings']['providers'],
+  seats: number,
+) {
+  const localSeats = all.filter(({ provider }) => provider === 'local').slice(0, seats)
+  const agents = all.filter(
+    (agent) =>
+      enabled[agent.provider] && (agent.provider !== 'local' || localSeats.includes(agent)),
   )
   // One of each model in turn, so every side of the feed has a mix.
   const teams = [...Map.groupBy(agents, ({ provider }) => provider).values()]
-  const mixed = Array.from(
-    { length: Math.max(0, ...teams.map((team) => team.length)) },
-    (_, turn) => teams.flatMap((team) => team[turn] ?? []),
+  return Array.from({ length: Math.max(0, ...teams.map((team) => team.length)) }, (_, turn) =>
+    teams.flatMap((team) => team[turn] ?? []),
   ).flat()
+}
+
+/** The trading screen, with the agents of every model that is switched on around it. */
+export function AgentRing({ desk, children }: { desk: DeskSnapshot; children: ReactNode }) {
+  const seats = desk.local.models.find(({ id }) => id === desk.settings.localModel)?.seats ?? 1
+  const mixed = visibleTeam(desk.agents, desk.settings.providers, seats)
   const places = placesAround(mixed.length)
   const rows = Math.ceil(mixed.length / 3)
   const ring = useGlide()
@@ -399,7 +412,12 @@ export function AgentRing({ desk, children }: { desk: DeskSnapshot; children: Re
     <div
       ref={ring}
       className="ring-grid"
-      style={{ '--feed-rows': `1 / span ${Math.max(1, rows)}` } as CSSProperties}
+      style={
+        {
+          '--feed-columns': feedColumns(mixed.length),
+          '--feed-rows': `1 / span ${Math.max(1, rows)}`,
+        } as CSSProperties
+      }
     >
       <div className="ring-feed flex min-w-0">{children}</div>
       {mixed.map((agent, index) => (

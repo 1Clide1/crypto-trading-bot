@@ -3,11 +3,12 @@
 
 @custom-variant dark (&:where([data-theme='dark'] *));
 
-/* The four brand colours: gains, Grok, Claude, losses and alerts. */
+/* Brand colours for the desk and its agents. */
 :root {
   --mint: #96e4d1;
   --sky: #8abde5;
   --violet: #a980fa;
+  --apricot: #ffba81;
   --pink: #ff7ae3;
   --on-fill: #171022;
 }
@@ -21,6 +22,7 @@
   --c-soft: #544c66;
   --c-claude: #6533c9;
   --c-grok: #1c5a8c;
+  --c-openai: #924509;
   --c-up: #0c6350;
   --c-down: #a3138a;
   --glass: rgb(255 255 255 / 0.66);
@@ -39,6 +41,7 @@
   --c-soft: #b5aec4;
   --c-claude: #bfa0ff;
   --c-grok: #8abde5;
+  --c-openai: var(--apricot);
   --c-up: #96e4d1;
   --c-down: #ff7ae3;
   --glass: rgb(24 19 35 / 0.62);
@@ -58,6 +61,8 @@
   --color-soft: var(--c-soft);
   --color-claude: var(--c-claude);
   --color-grok: var(--c-grok);
+  --color-openai: var(--c-openai);
+  --color-apricot: var(--apricot);
   --color-up: var(--c-up);
   --color-down: var(--c-down);
   --color-mint: var(--mint);
@@ -145,7 +150,7 @@
   }
   @media (width >= 80rem) {
     .ring-grid {
-      grid-template-columns: 13.5rem repeat(6, minmax(0, 1fr)) 13.5rem;
+      grid-template-columns: 13.5rem repeat(var(--feed-columns), minmax(0, 1fr)) 13.5rem;
     }
     .ring-feed {
       grid-column: 2 / -2;

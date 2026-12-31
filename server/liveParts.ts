@@ -223,6 +223,7 @@ export function liveParts(deps: LiveDeps, rulesTrades: () => Trade[]): Part[] {
     },
     { part: 'Claude', look: () => lookAtModel('claude', deps) },
     { part: 'Grok', look: () => lookAtModel('grok', deps) },
+    { part: 'ChatGPT', look: () => lookAtModel('openai', deps) },
     { part: 'The model on this computer', look: () => lookAtModel('local', deps) },
     {
       part: 'What models read first',

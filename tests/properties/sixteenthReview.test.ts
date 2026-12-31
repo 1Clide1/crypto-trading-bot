@@ -20,7 +20,7 @@ const coinsFor = (provider: ProviderId) =>
 const settings = {
   ...DEFAULT_SETTINGS,
   localModel: 'local',
-  providers: { claude: true, grok: true, local: true },
+  providers: { claude: true, grok: true, openai: false, local: true },
 }
 
 /** Whether the only model there is may still trade after it failed to compare coins. */

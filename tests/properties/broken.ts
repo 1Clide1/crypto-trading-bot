@@ -1489,6 +1489,27 @@ export const BROKEN: Broken[] = [
     '',
     'tests/improve',
   ),
+  broken(
+    'Real money needs Claude and Grok, not just any two models',
+    'server/desk.ts',
+    "provider === 'claude' || provider === 'grok' ? [provider] : []",
+    "provider === 'local' ? [] : [provider]",
+    'tests/learning',
+  ),
+  broken(
+    'ChatGPT gets no tool it could act with',
+    'server/agents/chatgpt.ts',
+    "...['shell_tool', 'unified_exec', 'view_image'",
+    "...['view_image'",
+    'tests/chatgpt',
+  ),
+  broken(
+    'ChatGPT never runs on an API key',
+    'server/agents/chatgpt.ts',
+    '/logged in using chatgpt/i',
+    '/logged in/i',
+    'tests/chatgpt',
+  ),
 ]
 
 /** Breaks the rule numbered BREAK while the file is loaded. Nothing on disk changes. */

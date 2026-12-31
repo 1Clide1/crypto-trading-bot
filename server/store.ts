@@ -467,6 +467,8 @@ export class Store {
       ...DEFAULT_SETTINGS,
       ...(isOwnChoice ? { claudeJudgeAuto: false } : {}),
       ...saved,
+      // A model that was added since is off until the user turns it on.
+      providers: { ...DEFAULT_SETTINGS.providers, openai: false, ...saved?.providers },
     }
   }
   saveSettings(settings: Settings) {

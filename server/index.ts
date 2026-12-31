@@ -593,8 +593,11 @@ const settingsSchema: z.ZodType<Settings> = z
     agentPilot: z.boolean(),
     pilotSeconds: num(10, 300),
     providers: z
-      .object({ claude: z.boolean(), grok: z.boolean(), local: z.boolean().default(false) })
-      .refine((on) => on.claude || on.grok || on.local, 'Keep at least one model switched on.'),
+      .object({
+        ...{ claude: z.boolean(), grok: z.boolean() },
+        ...{ openai: z.boolean().default(false), local: z.boolean().default(false) },
+      })
+      .refine((on) => Object.values(on).some(Boolean), 'Keep at least one model switched on.'),
     poolStartUsd: num(40, 1_000_000),
     riskPerTradePct: num(0.1, 3),
     maxCoinPct: num(10, 25),
@@ -615,6 +618,7 @@ const settingsSchema: z.ZodType<Settings> = z
     claudeJudgeModel: model,
     claudeJudgeAuto: z.boolean(),
     grokModel: model,
+    chatGptModel: model,
     // Whether they are there is checked when they change, in whyNotPaths.
     localEngine: z.string().max(400),
     localFolders: z.array(z.string().max(400)).max(MOST_FOLDERS),
@@ -668,7 +672,7 @@ const others = () => ({
   signIns: signIns.state,
   local: locals.state,
 })
-const provider = z.enum(['claude', 'grok', 'local'])
+const provider = z.enum(['claude', 'grok', 'openai', 'local'])
 const limitsSchema = z.object({
   strategy: z.enum(['scalp', 'pullback', 'runner', 'rebound']),
   tradeUsd: num(1, 100),

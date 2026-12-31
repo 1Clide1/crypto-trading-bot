@@ -315,7 +315,7 @@ describe('what the agent is called', () => {
   it('changes with the model that is chosen', () => {
     const usage = new UsageTracker(new Store(':memory:'))
     usage.setConfigured('local', true)
-    const providers = { claude: false, grok: false, local: true }
+    const providers = { claude: false, grok: false, openai: false, local: true }
     const said = (localModel: string) =>
       usage.routing({ ...DEFAULT_SETTINGS, providers, localModel }).detail
     expect(said('Qwen3.5-4B-Q4_K_M')).toContain('Using Qwen3.5 4B alone')
@@ -384,7 +384,7 @@ describe('whether a model is good enough', () => {
       ...{ scores: () => scores, onChange: () => {}, card, hasRam: () => true },
       settings: () => ({
         ...{ localEngine: engine, localFolders: [], localModel: 'bad', localModelAuto: false },
-        providers: { claude: true, grok: true, local: true },
+        providers: { claude: true, grok: true, openai: false, local: true },
       }),
       files: () => Promise.resolve([file('bad'), file('new'), file('huge', 20 * GIB)]),
     })
@@ -404,7 +404,7 @@ describe('whether a model is good enough', () => {
 
 it('gives the graphics card back at once when it is switched off', async () => {
   const { engine } = engineWith()
-  const providers = { claude: true, grok: false, local: true }
+  const providers = { claude: true, grok: false, openai: false, local: true }
   const locals = new Locals({
     ...{ engine, scores: () => [], onChange: () => {}, card, hasRam: () => true },
     settings: () => ({
@@ -432,7 +432,7 @@ describe('who does what', () => {
   }
   const setup = (on: Partial<Settings['providers']>, local: AskFn, seats = 1) => {
     const usage = new UsageTracker(new Store(':memory:'))
-    const providers = { claude: false, grok: false, local: false, ...on }
+    const providers = { claude: false, grok: false, openai: false, local: false, ...on }
     for (const provider of ['claude', 'grok', 'local'] as const) usage.setConfigured(provider, true)
     usage.reportWindows('claude', [
       { label: 'weekly limit', usedPct: 10, resetsAt: Date.now() + 1_000_000 },

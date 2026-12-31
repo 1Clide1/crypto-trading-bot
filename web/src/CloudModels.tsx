@@ -7,7 +7,7 @@ import { Picker } from './Picker.tsx'
 import { Limits, Switch, status } from './Usage.tsx'
 import { Button, MODEL, Problem, post, useAction, useNow } from './lib.tsx'
 
-const RUNS_AT = { claude: 'Anthropic', grok: 'Cursor', local: 'this computer' }
+const RUNS_AT = { claude: 'Anthropic', grok: 'Cursor', openai: 'OpenAI', local: 'this computer' }
 
 function Row({ title, help, children }: { title: string; help: ReactNode; children?: ReactNode }) {
   return (

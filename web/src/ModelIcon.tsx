@@ -5,6 +5,18 @@ import type { ModelFamily } from '../../shared/modelNames.ts'
 const RAYS = Array.from({ length: 8 }, (_, index) => index * 45)
 /** Drawn for this app to tell the families apart. None of them is a company's own logo. */
 const DRAWN: Record<ModelFamily, ReactNode> = {
+  gpt: (
+    <g
+      fill="none"
+      stroke="var(--c-openai)"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M7 5h10a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3h-5l-5 3v-3a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3Z" />
+      <path d="M8 13v-2m4 2V9m4 4v-3" />
+    </g>
+  ),
   claude: (
     <g stroke="#d97757" strokeWidth="2.2" strokeLinecap="round">
       {RAYS.map((angle) => (
@@ -57,7 +69,7 @@ const DRAWN: Record<ModelFamily, ReactNode> = {
 export function ModelIcon({ model }: { model: string }) {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true" className="size-6 shrink-0 rounded-full bg-well">
-      {DRAWN[familyOf(model)] ?? (
+      {DRAWN[model === 'openai' ? 'gpt' : familyOf(model)] ?? (
         <text x="12" y="16.5" textAnchor="middle" className="fill-ink text-[12px] font-bold">
           {modelTitle(model).slice(0, 1)}
         </text>

@@ -403,6 +403,19 @@ describe('a strategy that is not proven yet', () => {
     expect(await scan(world)).toHaveLength(1)
     expect(world.live.paperBought).not.toHaveBeenCalled()
   })
+  it('is only copied with real money when Claude and Grok answered, no other model', async () => {
+    const answeredBy = async (providers: JudgeAnswer['provider'][]) => {
+      const world = trader(0.9)
+      const [first] = (await world.judge(candidate(), DEFAULT_SETTINGS)).answers
+      const answers = providers.map((provider) => ({ ...first!, provider }))
+      world.judge.mockResolvedValue({ answers, failures: [] })
+      expect(await scan(world)).toHaveLength(1)
+      return world.live.paperBought.mock.calls.length
+    }
+    expect(await answeredBy(['claude', 'grok'])).toBe(1)
+    expect(await answeredBy(['claude', 'openai'])).toBe(0)
+    expect(await answeredBy(['claude', 'openai', 'local'])).toBe(0)
+  })
   it('is held to the price the models were asked about, and so is real money', async () => {
     const risen = trader(0.7)
     risen.market.price = 1.02

@@ -95,7 +95,7 @@ describe('a heads-up', () => {
     usage.reportWindows('claude', [{ label: 'x', usedPct: 95, resetsAt: NOW + HOUR }], NOW)
     const settings = {
       ...DEFAULT_SETTINGS,
-      providers: { claude: false, grok: false, local: true },
+      providers: { claude: false, grok: false, openai: false, local: true },
     }
     expect(usage.all(settings, NOW).flatMap(headsUps)).toEqual([])
   })

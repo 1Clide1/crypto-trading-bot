@@ -89,7 +89,7 @@ const setup = () => {
   const shown: ReturnType<LiveDeps['snapshot']> = {
     ...world.desk.snapshot(),
     marketFeed: { at: null, coins: [], error: null },
-    signIns: { claude: sign, grok: sign, local: sign },
+    signIns: { claude: sign, grok: sign, openai: sign, local: sign },
     local: NO_LOCAL,
     database: world.store.health,
   }

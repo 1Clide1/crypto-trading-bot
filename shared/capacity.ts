@@ -17,5 +17,7 @@ const MINUTE = 60_000
 export const CAPACITY: Record<ProviderId, Capacity> = {
   claude: { most: 80, coins: 80, everyMs: 3 * MINUTE },
   grok: { most: 40, coins: 80, everyMs: 3 * MINUTE },
+  // Not measured yet, so the same as Grok.
+  openai: { most: 40, coins: 80, everyMs: 3 * MINUTE },
   local: { most: 5, coins: 25, everyMs: 2 * MINUTE },
 }

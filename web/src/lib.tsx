@@ -48,6 +48,7 @@ export function useNow() {
 export const MODEL: Record<ProviderId, string> = {
   claude: 'Claude',
   grok: 'Grok',
+  openai: 'ChatGPT',
   local: 'Local AI',
 }
 /** A model on this computer is called what it is, and changes its name when another one is chosen. */
@@ -59,6 +60,7 @@ export const nameOf = (
 export const TINT: Record<ProviderId, string> = {
   claude: 'text-claude',
   grok: 'text-grok',
+  openai: 'text-openai',
   local: 'text-up',
 }
 export const STRATEGY: Record<StrategyId, string> = {
