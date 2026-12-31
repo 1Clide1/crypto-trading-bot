@@ -1,11 +1,13 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { USUAL_QUESTION } from '../shared/tradeQuestion.ts'
-import type { Candidate, Settings, Window } from '../shared/types.ts'
+import type { Candidate, ProviderId, Settings, Window } from '../shared/types.ts'
 import { askClaude, closeClaude } from './agents/claude.ts'
 import { COMPARE_PROMPT, COMPARE_SCHEMA, pickBest } from './agents/comparing.ts'
 import type { Ask, Reply } from './agents/judges.ts'
 import { UsageTracker } from './agents/usage.ts'
 import { databaseConfig, openDatabase } from './db/connect.ts'
+import { SCHEMAS, WRITERS } from './db/records.ts'
+import type { UsageCall } from './db/records.ts'
 import { APP_DATABASE } from './db/setup.ts'
 import { randomFrom } from './engine/lab.ts'
 import { LocalEngine, fitsCard, readCard } from './local/engine.ts'
@@ -193,6 +195,19 @@ async function localSettings(): Promise<Pick<Settings, 'localEngine' | 'localFol
   }
 }
 
+async function saveCalls(calls: UsageCall[]) {
+  const config = databaseConfig()
+  if (!config) return
+  const database = openDatabase(config, 'app', APP_DATABASE)
+  try {
+    await database.transaction().execute(async (trx) => {
+      for (const call of calls) await WRITERS.call(trx, SCHEMAS.call.parse(call))
+    })
+  } finally {
+    await database.destroy()
+  }
+}
+
 if (import.meta.main) {
   const [kind = 'local', only = '', sizes = '3,10,20,40,80', at = '1', each = '6', most = '99'] =
     process.argv.slice(2)
@@ -202,6 +217,27 @@ if (import.meta.main) {
       group: Number(most),
     })),
   )
+  const calls: UsageCall[] = []
+  /** Every call counts in what the desk used today, also one of a test. */
+  const noted =
+    (provider: ProviderId, ask: (request: Ask) => Promise<Reply>) => async (request: Ask) => {
+      const at = Date.now()
+      const save = (reply: Partial<Reply>, ok: boolean) =>
+        calls.push({
+          ...{ at, provider, ok, tokens: reply.tokens ?? 0, latencyMs: Date.now() - at },
+          ...{ model: reply.model ?? request.model, job: 'test' },
+          ...{ tokensIn: reply.tokensIn ?? null, tokensOut: reply.tokensOut ?? null },
+          costUsd: reply.costUsd ?? null,
+        })
+      try {
+        const reply = await ask(request)
+        save(reply, true)
+        return reply
+      } catch (error) {
+        save({}, false)
+        throw error
+      }
+    }
   const run = async (ask: (request: Ask) => Promise<Reply>, model: string, size: Size) => {
     const result = await race(ask, model, size)
     save(result)
@@ -209,7 +245,7 @@ if (import.meta.main) {
   }
   if (kind === 'cloud') {
     const usage = new UsageTracker(new Store(':memory:'))
-    const ask = (request: Ask) => askClaude(request, usage)
+    const ask = noted('claude', (request) => askClaude(request, usage))
     for (const model of only.split(',')) for (const size of plan) await run(ask, model, size)
     closeClaude()
   } else {
@@ -224,10 +260,12 @@ if (import.meta.main) {
         // Room for each question at the same time is set aside when the model is loaded.
         if (size.together !== state.seats) await engine.stop()
         state.seats = size.together
-        await run((request) => engine.ask(localEngine, file, state.seats, request), file.id, size)
+        const ask = noted('local', (request) => engine.ask(localEngine, file, state.seats, request))
+        await run(ask, file.id, size)
       }
     }
     await engine.stop()
   }
+  await saveCalls(calls)
   process.exit(0)
 }

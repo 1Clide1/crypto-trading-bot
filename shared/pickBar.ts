@@ -2,8 +2,11 @@ import type { PickInfo } from './types.ts'
 
 /** Picks on each side of a bar before it can be judged. */
 export const ENOUGH_PICKS = 20
-/** 19 in 20 sure that the higher ones really win more often. */
-const CLEARLY = 1.64
+/**
+ * Seven bars are tried, and each could pass by luck. At 1.64, the usual limit for one, that happened
+ * in 15% of made-up tables without any difference. At this limit all seven together stay under 5%.
+ */
+const CLEARLY = 2.45
 const STEPS = [10, 20, 30, 40, 50, 60, 70]
 
 export interface PickedResult {

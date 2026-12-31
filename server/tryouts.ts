@@ -26,6 +26,8 @@ const HOUR = 60 * 60_000
 const AGAIN_MS = 6 * HOUR
 /** Keeps every price check within one request. */
 const MOST_COINS = 45
+/** Picks of models leave room, because strategies are proven on the coins their rules want. */
+const MOST_PICKS = 20
 /** Without a price for this long, what happened in between is unknown. */
 const LONGEST_GAP_MS = 60_000
 const TARGETS_PCT = [5, 8, 10, 15, 20, 30, 50, 75, 100]
@@ -132,10 +134,14 @@ export class Tryouts {
   }
   /** Follows a coin that a model picked. False when there is no room or it was picked before. */
   followPick(coin: Candidate, strategy: StrategyId, pick: PickInfo): boolean {
-    if (this.wasPicked(coin.mint) || transferCostPct(coin) === null) return false
-    if (this.mints.length >= MOST_COINS) return false
+    if (!this.hasRoomForPick || this.wasPicked(coin.mint) || transferCostPct(coin) === null)
+      return false
     this.#follow(coin, strategy, pick)
     return true
+  }
+  get hasRoomForPick(): boolean {
+    const picks = this.#open().filter(({ pick }) => pick)
+    return picks.length < MOST_PICKS && this.mints.length < MOST_COINS
   }
   wasPicked(mint: string): boolean {
     const since = this.#now() - AGAIN_MS

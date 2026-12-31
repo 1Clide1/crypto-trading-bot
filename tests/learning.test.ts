@@ -294,7 +294,7 @@ function trader(
   }
   const funnel = vi.fn<typeof real.funnel>(() => ({ survivors: [survivor], rejections: [] }))
   const extraJudges: Partial<Pick<Judges, 'pick' | 'picker'>> = {}
-  const extraTryouts: Partial<Pick<Tryouts, 'followPick'>> = {}
+  const extraTryouts: Partial<Pick<Tryouts, 'followPick' | 'hasRoomForPick'>> = {}
   const desk: Desk = new Desk({
     store,
     usage,
@@ -453,10 +453,14 @@ describe('a strategy that is not proven yet', () => {
     expect((await scan(few))[0]).not.toHaveProperty('projection')
   })
   it('a model picks the best of the feed: always followed, and bought only after the judges agree', async () => {
-    const picking = async (odds: number, more: Partial<typeof DEFAULT_SETTINGS> = {}) => {
-      const world = trader(odds, { bestStrategy: 'scalp' }, more, 1, 0, false)
+    const picking = async (
+      odds: number,
+      more: Partial<typeof DEFAULT_SETTINGS> = {},
+      isProven = false,
+    ) => {
+      const world = trader(odds, { bestStrategy: 'scalp' }, more, 1, 0, isProven)
       // Too quiet for the rule of any strategy, so only the agents can want it.
-      Object.assign(world.coin, { m5: { ...world.coin.m5, priceChangePct: 0.5 } })
+      if (!isProven) Object.assign(world.coin, { m5: { ...world.coin.m5, priceChangePct: 0.5 } })
       const other = candidate({ mint: 'N', symbol: 'OTHER', ...deep })
       const ranked = [world.coin, other].map((coin, index): RankedCoin => ({
         ...{ coin, status: 'waiting', wantedBy: [], isTest: false, fitPct: 60, why: '' },
@@ -501,6 +505,10 @@ describe('a strategy that is not proven yet', () => {
     })
     expect(good.desk.positions).toMatchObject([{ mint: 'M', pickedBy: 'agents', isPractice: true }])
     expect(good.live.paperBought).not.toHaveBeenCalled()
+    // A pick that meets every rule is practice as well, also under a proven strategy.
+    const proven = await picking(0.7, {}, true)
+    expect(proven.desk.positions).toMatchObject([{ mint: 'M', isPractice: true }])
+    expect(proven.live.paperBought).not.toHaveBeenCalled()
     // Not again right away.
     await good.desk.pickTurn()
     expect(good.pick).toHaveBeenCalledTimes(1)
@@ -510,6 +518,30 @@ describe('a strategy that is not proven yet', () => {
     const full = await picking(0.7, { maxOpenCoins: 0 })
     expect(full.followPick).toHaveBeenCalledTimes(1)
     expect(full.judge).not.toHaveBeenCalled()
+  })
+  it('waits longer after every comparison that failed, and asks nobody without a place', async () => {
+    const world = trader(0.7, {}, {}, 1, 0, false)
+    const coins = ['M', 'N'].map((mint) => candidate({ mint, symbol: mint, ...deep }))
+    const ranked = coins.map((coin): RankedCoin => ({
+      ...{ coin, status: 'waiting', wantedBy: [], isTest: false, fitPct: 60, why: '' },
+      priority: 40,
+    }))
+    const pick = vi.fn(async () => null)
+    const followed = { followPick: vi.fn(() => true), hasRoomForPick: true }
+    world.join({ pick, picker: () => 'claude' as const }, followed)
+    world.funnel.mockReturnValue({ survivors: [], rejections: [] })
+    world.desk.start()
+    await world.desk.scan()
+    world.desk.onFeed(ranked)
+    const asked = async (minutes: number) => {
+      world.market.now += minutes * MIN
+      await world.desk.pickTurn()
+      return pick.mock.calls.length
+    }
+    expect([await asked(3), await asked(3), await asked(3)]).toEqual([1, 1, 2])
+    expect([await asked(6), await asked(6)]).toEqual([2, 3])
+    world.join({}, { hasRoomForPick: false })
+    expect(await asked(600)).toBe(3)
   })
   it('a coin that no rule wants now stays open for the agents, one that broke a rule does not', async () => {
     const benched = async (check: string) => {

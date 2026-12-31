@@ -35,7 +35,8 @@ export async function periodResults(
       union all
       -- When it ended is not saved. It is over within hours, so the last look at its price is close.
       select 'followed', coalesce(checked_at, at), result_pct, null
-      from background_trades where result_pct is not null
+      -- Picks of models are measured apart, and may be coins that a rule wanted as well.
+      from background_trades where result_pct is not null and pick is null
     ), placed as (
       select finished.*, units.unit,
         case when units.unit = 'all' then min(at) over (partition by source, units.unit)

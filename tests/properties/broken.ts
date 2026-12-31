@@ -333,6 +333,27 @@ export const BROKEN: Broken[] = [
     'tests/learning',
   ),
   broken(
+    'A failed pick never stops the model that trades',
+    'server/agents/usage.ts',
+    `call.job === 'trial' || call.job === 'pick'`,
+    `call.job === 'trial'`,
+    'sixteenthReview',
+  ),
+  broken(
+    'Picks leave room for the coins the rules want',
+    'server/tryouts.ts',
+    `picks.length < MOST_PICKS &&`,
+    ``,
+    'sixteenthReview',
+  ),
+  broken(
+    'A pick is always practice',
+    'server/desk.ts',
+    `isPick || isNear ||`,
+    `isNear ||`,
+    'tests/learning',
+  ),
+  broken(
     'A pick of a model is no result of a rule',
     'server/tryouts.ts',
     `return this.#all.filter(({ pick }) => !pick)`,
@@ -454,8 +475,8 @@ export const BROKEN: Broken[] = [
   broken(
     'A coin near the rules is never copied with real money',
     'server/desk.ts',
-    'const isPractice = isNear ||',
-    'const isPractice =',
+    'const isPractice = isPick || isNear ||',
+    'const isPractice = isPick ||',
     'tests/learning',
   ),
   broken(
@@ -1254,8 +1275,8 @@ export const BROKEN: Broken[] = [
   broken(
     'A failed comparison never stops the model that trades',
     'server/agents/usage.ts',
-    `if (call.job === 'trial') return`,
-    ``,
+    `if (call.job === 'trial' || call.job === 'pick') return`,
+    `if (call.job === 'pick') return`,
     'seventhReview',
   ),
   broken(

@@ -131,7 +131,7 @@ export interface DeskDeps {
     Tryouts,
     'note' | 'mints' | 'onPrices' | 'record' | 'origins' | 'targets' | 'clear'
   > &
-    Partial<Pick<Tryouts, 'all' | 'picks' | 'followPick' | 'wasPicked'>>
+    Partial<Pick<Tryouts, 'all' | 'picks' | 'followPick' | 'wasPicked' | 'hasRoomForPick'>>
   /** Repeats trades with real money when the user has turned that on. */
   live?: Pick<LiveBroker, 'paperBought' | 'paperSold'> & Partial<Pick<LiveBroker, 'hasCopy'>>
   /** Whether a strategy passed its tests. Until then it trades at half size. */
@@ -180,8 +180,10 @@ export class Desk {
   #review: SearchReview = emptyReview()
   #reviewedAt = 0
   #piloting: Promise<void> | null = null
-  #picking = false
+  #picking: Promise<void> | null = null
   #pickedAt = 0
+  /** Comparisons in a row without a usable answer. Each one doubles the wait for the next. */
+  #failedPicks = 0
   #pilotedAt = 0
   #pilot: Pilot
   /** While it is the user, the agents do nothing except run stops. */
@@ -623,48 +625,49 @@ export class Desk {
    */
   async pickTurn(): Promise<void> {
     const { judges, tryouts } = this.#deps
-    if (!judges.pick || !tryouts?.followPick || this.#picking || !this.#mayPick()) return
+    if (!judges.pick || this.#picking || !this.#mayPick()) return
+    // Without a place to follow it, a pick would be paid for and lost.
+    if (!tryouts?.followPick || tryouts.hasRoomForPick === false) return
     const provider = judges.picker?.(this.settings)
-    if (!provider || this.#now() - this.#pickedAt < CAPACITY[provider].everyMs) return
+    if (!provider) return
+    const waitMs = CAPACITY[provider].everyMs * 2 ** Math.min(this.#failedPicks, 4)
+    if (this.#now() - this.#pickedAt < waitMs) return
     const offered = this.#pickable(CAPACITY[provider].coins)
     // One coin alone cannot be compared with anything.
     if (offered.length < 2) return
-    this.#picking = true
     this.#pickedAt = this.#now()
     const { signal } = this.#abort
-    try {
-      const { strategy } = this.pool
-      const question = questionOf(this.#infoOf(strategy).exit, this.settings.hardStopPct)
-      const picked = await judges.pick(
-        offered.map(({ coin }) => coin),
-        question,
-        this.settings,
-      )
-      if (!picked || this.#interrupted(signal)) return
-      const { coin, among, model, why } = picked
-      if (!coin)
-        return this.say(picked.provider, 'info', `Compared ${among} coins and would buy none.`)
-      const { priority } = offered.find((entry) => entry.coin.mint === coin.mint)!
-      tryouts.followPick(coin, strategy, {
-        ...{ provider: picked.provider, model, among },
-        priority: Math.min(100, Math.max(0, priority)),
+    this.#picking = this.#pickOne(offered, signal)
+      .catch((error: unknown) => {
+        if (!this.#interrupted(signal))
+          this.say('desk', 'warn', `Comparing the feed failed: ${(error as Error).message}`)
       })
-      this.say(
-        picked.provider,
-        'info',
-        `Picked ${coin.symbol} out of ${among} coins. ${why}`,
-        coin.mint,
-      )
-      const hasRoom = this.positions.length < this.settings.maxOpenCoins
-      if (hasRoom && this.checkUsage()) {
-        const outcome = await this.#consider(coin, signal)
-        this.say('desk', 'info', `${coin.symbol}, the pick of the feed: ${outcome}.`, coin.mint)
-      }
-    } catch (error) {
-      if (!this.#interrupted(signal))
-        this.say('desk', 'warn', `Comparing the feed failed: ${(error as Error).message}`)
-    } finally {
-      this.#picking = false
+      .finally(() => (this.#picking = null))
+    await this.#picking
+  }
+  async #pickOne(offered: RankedCoin[], signal: AbortSignal): Promise<void> {
+    const { judges, tryouts } = this.#deps
+    const { strategy } = this.pool
+    const question = questionOf(this.#infoOf(strategy).exit, this.settings.hardStopPct)
+    const coins = offered.map(({ coin }) => coin)
+    const picked = await judges.pick!(coins, question, this.settings)
+    if (this.#interrupted(signal)) return
+    this.#failedPicks = picked?.coin ? 0 : this.#failedPicks + 1
+    if (!picked) return
+    const { coin, among, model, provider, why } = picked
+    if (!coin)
+      return this.say(provider, 'info', `Compared ${among} coins, but gave no usable answer.`)
+    const { priority } = offered.find((entry) => entry.coin.mint === coin.mint)!
+    const isFollowed = tryouts!.followPick!(coin, strategy, {
+      ...{ provider, model, among },
+      priority: Math.min(100, Math.max(0, priority)),
+    })
+    if (!isFollowed) return
+    this.say(provider, 'info', `Picked ${coin.symbol} out of ${among} coins. ${why}`, coin.mint)
+    const hasRoom = this.positions.length < this.settings.maxOpenCoins
+    if (hasRoom && this.checkUsage()) {
+      const outcome = await this.#consider(coin, signal, true)
+      this.say('desk', 'info', `${coin.symbol}, the pick of the feed: ${outcome}.`, coin.mint)
     }
   }
   #mayPick = () =>
@@ -681,7 +684,7 @@ export class Desk {
     return coin ? this.#consider(coin, signal) : 'No market data for this coin yet'
   }
   /** Its price is read again before anything is bought, so these figures may be some seconds old. */
-  async #consider(coin: Candidate, signal: AbortSignal): Promise<string> {
+  async #consider(coin: Candidate, signal: AbortSignal, isPick = false): Promise<string> {
     const { engine, store } = this.#deps
     const refused = whyNotBuyable(coin, this.settings)
     if (refused) return `Not allowed: ${refused}`
@@ -707,7 +710,7 @@ export class Desk {
     if (!passed) return `Turned down: ${rejections[0]?.detail ?? 'filters'}`
     const inspected = await this.#inspect(passed, signal)
     if (!inspected) return 'Turned down by a safety check'
-    await this.#decide(inspected, signal)
+    await this.#decide(inspected, signal, isPick)
     const decision = this.#pending.findLast((entry) => entry.mint === coin.mint)
     return decision?.action === 'buy'
       ? 'Bought on paper'
@@ -1000,7 +1003,8 @@ export class Desk {
   async scan() {
     if (this.#scanning === this.#abort || !this.running || this.control === 'user') return
     this.#scanning = this.#abort
-    await Promise.race([this.#piloting, sleep(PILOT_PATIENCE_MS)])
+    // Neither may judge a coin that the scan judges at the same moment.
+    await Promise.race([Promise.all([this.#piloting, this.#picking]), sleep(PILOT_PATIENCE_MS)])
     if (this.#interrupted(this.#scanning.signal)) return
     const settings = this.#searchSettings()
     const { engine, store } = this.#deps
@@ -1154,7 +1158,8 @@ export class Desk {
     }
   }
 
-  async #decide(scored: ScoredCandidate, signal: AbortSignal) {
+  /** isPick: a model chose it out of the feed by itself. The pool then only learns from it. */
+  async #decide(scored: ScoredCandidate, signal: AbortSignal, isPick = false) {
     const settings = this.settings
     const { judges, store } = this.#deps
     const before = scored.candidate
@@ -1196,7 +1201,7 @@ export class Desk {
     const verdict = combine(answers, failures, neededOdds(settings.minConfidence, question))
     // Until a strategy is proven a lower bar is enough, at half size, so there is something to learn.
     // A coin that only nearly meets the rules proves nothing about them, and never costs real money.
-    const isPractice = isNear || !(this.#deps.isProven?.(this.pool.strategy) ?? false)
+    const isPractice = isPick || isNear || !(this.#deps.isProven?.(this.pool.strategy) ?? false)
     const isToLearn =
       isPractice &&
       settings.practiceBuys &&
