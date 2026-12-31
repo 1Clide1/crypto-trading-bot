@@ -14,6 +14,12 @@ The user's message of 30 December 2026, as sent. What they changed afterwards co
 - The PC's sleep settings are left alone, so time asleep counts as downtime.
 - **More strategies.** Any strategy with provable or historic evidence that it works is added and tried under the same tests. The source of the evidence is saved with it.
 - **More models, not a focus.** The app works with one provider or several. All testing uses Claude and Grok, which the user has subscriptions for. Gemini and OpenAI (ChatGPT) only get an optional sign-in, with the same usage tracking and limits, and can be tested with fake answers only.
+- **Exchange listings.** For every coin in the feed, show which exchanges list it. A coin on several exchanges counts as more valuable until the results prove otherwise, because it signals attention.
+  - Count centralised exchanges (such as Coinbase, Kraken, Binance, Bybit, OKX, KuCoin, Gate, MEXC) apart from Solana's own trading pools, which anyone can open.
+  - Match a listing by the coin's address, never by its ticker alone: many coins share a name. Without an address match it is unknown, not "not listed".
+  - Save when each listing was first seen, so a new listing can be told from an old one, and because buying after the news can be too late.
+  - It moves a coin up the feed and goes into the briefings. It never skips a safety check, and is never a reason to buy by itself.
+  - Results are measured by number of listings and by time since the newest one. The loop raises or drops the bonus on at least 20 coins per group.
 - **The worst stay out.** Strategies with the worst profitability rating are not in the active rotation. They keep running in the background and can return with better results.
 - A separate code reviewer thread writes property tests and reports problems.
 
