@@ -84,6 +84,19 @@ The user's message of 30 December 2026, as sent. What they changed afterwards co
   - In the blind test the agent that answers is never the one that improves strategies. The improving agent only hears pass or fail.
   - The loop: agents propose a change, code tests it with and without agents, only a change that beats the current version goes on to the blind test and then to paper trading. What was learned is saved and given to the agents before the next decision. Agents never change code, limits or the rules of a test.
   - Rules alone go first, because they cost nothing. Agents are only asked about a sample of the strategies that are left, within the usage limits, and live trading goes first.
+- **AI models on this computer.** Next to the cloud, and shown apart from it: "Cloud" uses the limits of a plan, "On this computer" is free.
+  - It takes only what it needs from the user's own Local AI Agent: finding models, running one with llama-server, the measured options that make it quick, and searching and downloading from Hugging Face with a check of every file. The folder of that app is only read, and its program and models are never touched or pushed off the graphics card.
+  - A local model can do everything a cloud model does, and works by itself without asking. With both on, it runs the screen and the feed and gives the second opinion, which saves cloud usage, and the cloud judges. Alone, it does everything.
+  - How many agents it can be at once depends on the room on the graphics card. When that is one, that one does all the work.
+  - Every local model is compared with the cloud on the same questions. After 20 questions it is refused when over 20% fail or it is slower than 11 seconds; after 50 graded answers when it is no better than guessing and worse than the cloud. A refused model cannot be chosen any more.
+  - Real money still needs both cloud models to agree.
+- **A first start that explains itself.** Built last, when everything it explains is there.
+  - The first time the app opens: a splash screen, and then a short guide with animations, led by one of the agent characters. A pointer moves to what it talks about, and that is highlighted and circled. It can be skipped, and started again from Settings. It respects the reduced-motion setting.
+  - It leads into Settings to choose a cloud provider, or to download a local model that is recommended for the graphics card and memory of this computer. It goes on once one of them works.
+  - Then it explains the other settings, also real money: what it is, how to make a separate wallet, where the key goes, and that it stays off. The guide never turns real money on and never asks for a key itself.
+  - It ends on the main screen, and paper trading starts by itself.
+  - A new user starts with an empty database of their own and fills it by using the app. Nothing of another user's trades or keys comes along.
+  - When a strategy has proven to be profitable for hours, days or months, it is highlighted and chosen from the start, with the results it rests on. Until one has, the app says that none has.
 - **The worst stay out.** Strategies with the worst profitability rating are not in the active rotation. They keep running in the background and can return with better results.
 - A separate code reviewer thread writes property tests and reports problems.
 

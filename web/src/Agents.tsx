@@ -192,6 +192,10 @@ function Character({ agent, mood }: { agent: AgentActivity; mood: Mood }) {
 }
 
 function speech(agent: AgentActivity, mood: Mood, desk: DeskSnapshot): string {
+  if (mood === 'asleep' && agent.provider === 'local')
+    return desk.local.problem?.startsWith('Another program')
+      ? 'Waiting until the graphics card is free.'
+      : 'Choose a model for me in Settings.'
   if (mood === 'asleep')
     return desk.signIns[agent.provider].waiting
       ? 'Approve me in your browser and I will wake up.'

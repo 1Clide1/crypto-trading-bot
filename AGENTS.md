@@ -12,6 +12,7 @@
 - Real money goes only through `server/live`. It is off at every launch, and only the user can turn it on, in the app, with a typed confirmation and their own limits. Agents have no command that reaches it, and no one turns it on for the user. The switch stays locked until every readiness check passes on paper (`notProven`).
 - The wallet key comes from the app's Real money tab or from the user's own `.env` file, which git ignores. Only `server/live/savedKey.ts` reads that file. Never put the key in code, comments, tests, `process.env`, logs, the database, a reply or a prompt, and never ask for it in a chat.
 - Claude decides every buy and early sale. Grok runs the feed and can block a coin, but never holds Claude up for more than `RULES.secondOpinionSeconds`. Each does the other’s job when it is stuck or out of usage.
+- A model on this computer (`server/local`) may do every job on paper. For real money only the two cloud models count. The folder and the program of the user's Local AI Agent are only read and started, never changed, and no other program is ever pushed off the graphics card.
 - Real money copies a trade only when both models checked it and the strategy is proven (`isProven`).
 - There is one paper pool of $100, traded by one strategy at a time. The rules are in `server/engine/pool.ts` and `RULES`. Code decides when a strategy has to go and when the pool is empty; a model only chooses among the strategies code allows.
 - The pool is refilled only when it is empty and nothing is open. Every refill is counted, and is never shown as profit.
