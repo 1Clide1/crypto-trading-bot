@@ -40,10 +40,11 @@ account for Grok. Both together work best.
    }
    ```
 
-3. **Create the tables, once, and start.**
+3. **Create the tables and start.** After you update the code, run the first line again. It only adds what is
+   missing and keeps your records.
 
    ```bash
-   node server/db/setup.ts
+   npm run db:setup
    npm start
    ```
 
@@ -126,8 +127,9 @@ keep their stops. Press **Hand back to agents** and they start a fresh loop.
 ## The trading screen
 
 The centre of the app is one live feed of Solana coins, best first, with a page and a chart for each. It
-merges what is trending, most traded and most bought by real people on Jupiter, from every launchpad, and leaves out coins that break
-your size and safety limits. Each coin has a priority from 0 to 100 and the reason for it:
+merges what is trending, most traded and most bought by real people on Jupiter, and leaves out coins that break
+your size and safety limits or come from a launchpad you did not switch on. Filter it by size or launchpad.
+Each coin has a priority from 0 to 100 and the reason for it:
 
 - **Ready, 50 to 100:** a strategy wants to buy it now. Quality and the strength of the signal decide the order.
 - **Waiting, up to 50:** within the limits, but no strategy wants it yet.
@@ -146,6 +148,29 @@ Claude works the feed in front of you, from the top. You see its pointer move, a
 underneath. It gives one command at a time: open the feed, scroll, open a coin, consider buying, sell, or
 wait. Code checks the command and carries it out. When a coin becomes Ready, the desk looks at it right away
 instead of waiting for the next scan.
+
+### Launchpads
+
+![The launchpads tab](docs/launchpads.png)
+
+A launchpad is a site where anyone can create a coin. **Settings → Launchpads** lists them from oldest to
+newest, with a switch that only you can change:
+
+- **Off:** its coins are never shown, judged, followed or bought.
+- **Test:** shown with a Test label and followed without money, so you can see how they do first.
+- **Full:** may be bought with paper money, and with real money once that is unlocked.
+
+A launchpad the app has not met before starts as Off, and the app tells you. When a coin's launchpad is not
+known, the app looks it up on Solana and leaves the coin out until it is confirmed.
+
+**No coin worth less than $1,000,000 is shown or bought.** This, and the switches, are checked at every step,
+and the database refuses such a buy as well.
+
+Some coins take a share of every transfer, often 1% or 3%. The app reads that from the coin itself and counts
+it twice, for the buy and the sale. Until it is known, the coin is not bought.
+
+While the app is open, it saves the price of every coin in the feed once a minute, and keeps following coins
+that left for 14 days. Without the ones that failed, every test on that data would look too good.
 
 ## Study one coin
 
@@ -219,10 +244,12 @@ stay the same, with a range instead of a single promise. It stays blank until a 
 ```
 shared/          types shared by server, engine and web
 shared/playbook.ts  the rules, for the page, the agents and the code
+shared/coinRules.ts  which coins may be shown and bought
 server/engine/   market data, scoring, strategies, limits, paper fills, analytics
 server/agents/   Claude, Grok, usage tracking
 server/live/     real trades through Jupiter, off by default
 server/terminal.ts  the trading screen the agents work
+server/priceLog.ts  saves prices once a minute
 server/tryouts.ts   follows every coin a strategy wants, bought or not
 server/desk.ts   the loop that ties it together
 server/store.ts  the only way to the records
@@ -236,6 +263,7 @@ web/             React and Tailwind interface
 | `npm run check`       | Types, lint, formatting and tests               |
 | `npm run format`      | Formats everything with Prettier                |
 | `npm run test:broken` | Breaks each rule and checks that a test notices |
+| `npm run db:setup`    | Creates or updates the tables                   |
 | `npm run secrets`     | Looks for keys and passwords                    |
 
 ### Where the records go
