@@ -47,3 +47,18 @@ it('nor does one that only names how often the target really came', () => {
   // One that tells the coins apart does.
   expect(beatsGuessing(says((index) => (isEveryFourth(index) ? 0.4 : 0.2)))).toBe(true)
 })
+
+it('only Claude and Grok can show that they are good enough for real money', () => {
+  const [first] = STRATEGIES
+  const question = questionOf(first!.exit, 10)
+  // Sure and right every time.
+  const knowingAll = (provider: JudgeAnswer['provider']) =>
+    guesses(question, 0.5).map((decision) => ({
+      ...decision,
+      answers: [{ provider, pUpFirst: decision.outcome ? 1 : 0 } as JudgeAnswer],
+    }))
+  const passes = (provider: JudgeAnswer['provider']) => beatsGuessing(knowingAll(provider))
+  expect((['claude', 'grok', 'openai', 'local'] as const).map(passes)).toEqual([
+    ...[true, true, false, false],
+  ])
+})

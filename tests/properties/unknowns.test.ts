@@ -144,7 +144,7 @@ describe('unknowns', () => {
       expect([winRatePct, avgPnlPct, profitFactor, confidenceProfitablePct]).toEqual(
         Array(4).fill(null),
       )
-    expect(judges.map(({ brier }) => brier)).toEqual([null, null, null])
+    expect(judges.map(({ brier }) => brier)).toEqual(Array(4).fill(null))
     expect(best).toBeNull()
     expect(readiness.checks.filter(({ passed }) => passed)).toEqual([])
   })

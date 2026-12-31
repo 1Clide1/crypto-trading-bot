@@ -1517,6 +1517,13 @@ export const BROKEN: Broken[] = [
     'true',
     'tests/modelAdvice',
   ),
+  broken(
+    'No other model than Claude and Grok makes the desk ready for real money',
+    'server/engine/analytics.ts',
+    "judges.filter(({ provider }) => provider === 'claude' || provider === 'grok')",
+    'judges',
+    'fifteenthReview',
+  ),
 ]
 
 /** Breaks the rule numbered BREAK while the file is loaded. Nothing on disk changes. */

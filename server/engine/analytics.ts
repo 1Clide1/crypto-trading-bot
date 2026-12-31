@@ -289,7 +289,9 @@ function readinessFor(
   styleOf: (strategy: StrategyId) => TradeStyle,
 ): Readiness {
   const rows = stats ? trades.filter((stat) => stat.strategy === stats.strategy) : trades
-  const calibrated = judges.some(
+  // Real money needs Claude and Grok, so what another model knows says nothing about it.
+  const judging = judges.filter(({ provider }) => provider === 'claude' || provider === 'grok')
+  const calibrated = judging.some(
     ({ resolved, brier, guessing }) =>
       // How hard a question is depends on its target and stop, so both are scored on the same ones.
       resolved >= 100 && brier !== null && guessing !== null && brier < guessing - ROUNDING,
@@ -373,9 +375,9 @@ function readinessFor(
     },
     {
       key: 'calibration',
-      label: 'An agent beats guessing over 100 graded calls',
+      label: 'Claude or Grok beats guessing over 100 graded calls',
       passed: calibrated,
-      detail: judges
+      detail: judging
         .map(
           (judge) =>
             `${NAME[judge.provider]}: ${judge.resolved} graded${judge.brier === null ? '' : `, error ${judge.brier.toFixed(3)}, guessing ${judge.guessing!.toFixed(3)}`}`,
