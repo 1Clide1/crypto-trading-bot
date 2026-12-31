@@ -1,0 +1,478 @@
+import { sql } from 'kysely'
+import type { Kysely } from 'kysely'
+import type { Migration } from 'kysely/migration'
+
+const TABLES = `
+create table launchpads (
+  id text primary key,
+  name text not null unique,
+  jupiter_label text unique,
+  released_on date,
+  date_note text,
+  source_url text,
+  is_active boolean,
+  access text not null default 'off' check (access in ('off', 'test', 'full')),
+  added_at timestamptz not null default now(),
+  access_changed_at timestamptz
+);
+
+create table coins (
+  mint text primary key check (length(mint) between 1 and 44),
+  symbol text,
+  name text,
+  launchpad_id text references launchpads,
+  origin text not null default 'unknown' check (origin in ('unknown', 'reported', 'confirmed')),
+  origin_checked_at timestamptz,
+  token_program text,
+  transfer_fee_pct numeric check (transfer_fee_pct between 0 and 100),
+  created_at timestamptz,
+  first_seen_at timestamptz not null default now()
+);
+
+create table prices (
+  mint text not null references coins,
+  at timestamptz not null,
+  source text not null,
+  price_usd numeric not null check (price_usd > 0),
+  mcap_usd numeric check (mcap_usd >= 0),
+  liquidity_usd numeric check (liquidity_usd >= 0),
+  change_5m_pct numeric check (change_5m_pct >= -100),
+  change_1h_pct numeric check (change_1h_pct >= -100),
+  change_24h_pct numeric check (change_24h_pct >= -100),
+  buys_5m integer check (buys_5m >= 0),
+  sells_5m integer check (sells_5m >= 0),
+  buy_volume_5m_usd numeric check (buy_volume_5m_usd >= 0),
+  sell_volume_5m_usd numeric check (sell_volume_5m_usd >= 0),
+  holders integer check (holders >= 0),
+  top_holders_pct numeric check (top_holders_pct between 0 and 100),
+  primary key (mint, at, source)
+);
+create index prices_at on prices (at);
+
+create table candle_series (
+  id integer generated always as identity primary key,
+  mint text references coins,
+  benchmark text check (benchmark in ('BTC', 'SOL')),
+  minutes integer not null check (minutes > 0),
+  source text not null,
+  check (num_nonnulls(mint, benchmark) = 1),
+  unique nulls not distinct (mint, benchmark, minutes, source)
+);
+create table candles (
+  series_id integer not null references candle_series,
+  at timestamptz not null,
+  open numeric not null check (open > 0),
+  high numeric not null check (high > 0),
+  low numeric not null check (low > 0),
+  close numeric not null check (close > 0),
+  volume_usd numeric check (volume_usd >= 0),
+  primary key (series_id, at),
+  check (high >= greatest(open, close, low) and low <= least(open, close, high))
+);
+
+create table bundler_checks (
+  id text primary key,
+  mint text not null references coins,
+  at timestamptz not null,
+  source text not null,
+  wallets integer check (wallets >= 0),
+  groups integer check (groups >= 0),
+  held_pct numeric check (held_pct between 0 and 100),
+  launch_bought_pct numeric check (launch_bought_pct between 0 and 100),
+  direction text check (direction in ('buying', 'selling', 'steady')),
+  problem text
+);
+create index bundler_checks_mint on bundler_checks (mint, at desc);
+create table linked_wallets (
+  check_id text not null references bundler_checks on delete cascade,
+  wallet text not null,
+  group_no integer not null check (group_no > 0),
+  held_pct numeric check (held_pct between 0 and 100),
+  primary key (check_id, wallet)
+);
+
+create table tracked_wallets (
+  address text primary key,
+  label text,
+  sources text[] not null check (cardinality(sources) > 0),
+  status text not null default 'candidate' check (status in ('candidate', 'on', 'off', 'dropped')),
+  trust numeric check (trust between 0 and 1),
+  trades_30d integer check (trades_30d >= 0),
+  launchpad_split jsonb,
+  added_at timestamptz not null default now(),
+  checked_at timestamptz,
+  note text
+);
+create table wallet_trades (
+  signature text not null,
+  wallet text not null references tracked_wallets,
+  mint text not null references coins,
+  side text not null check (side in ('buy', 'sell')),
+  at timestamptz not null,
+  seen_at timestamptz not null,
+  tokens numeric not null check (tokens > 0),
+  price_usd numeric check (price_usd > 0),
+  mcap_usd numeric check (mcap_usd >= 0),
+  amount_usd numeric check (amount_usd >= 0),
+  primary key (signature, wallet, mint, side)
+);
+create index wallet_trades_mint on wallet_trades (mint, at desc);
+
+create table strategies (
+  id text primary key,
+  name text not null,
+  style text not null check (style in ('day', 'swing', 'hold')),
+  evidence text
+);
+create table strategy_versions (
+  id text primary key,
+  strategy_id text not null references strategies,
+  version integer not null check (version > 0),
+  settings jsonb not null,
+  status text not null default 'unproven' check (status in ('unproven', 'proven', 'retired')),
+  parent_id text references strategy_versions,
+  created_at timestamptz not null default now(),
+  created_by text not null,
+  reason text,
+  unique (strategy_id, version)
+);
+
+create table pools (
+  id integer generated by default as identity primary key,
+  kind text not null check (kind in ('pool', 'bank')),
+  strategy_id text references strategies,
+  start_usd numeric not null check (start_usd > 0),
+  cash_usd numeric not null check (cash_usd >= 0),
+  day_start_usd numeric not null check (day_start_usd >= 0),
+  day_started_at timestamptz,
+  value_usd numeric not null check (value_usd >= 0),
+  status text not null default 'open' check (status in ('open', 'empty', 'closed')),
+  started_at timestamptz not null default now(),
+  ended_at timestamptz,
+  note text,
+  check ((kind = 'bank') = (strategy_id is not null)),
+  check ((status = 'closed') = (ended_at is not null))
+);
+create unique index one_open_pool on pools (kind) where kind = 'pool' and status <> 'closed';
+create unique index one_open_bank on pools (strategy_id) where kind = 'bank' and status <> 'closed';
+create table pool_values (
+  pool_id integer not null references pools,
+  at timestamptz not null,
+  value_usd numeric not null check (value_usd >= 0),
+  primary key (pool_id, at)
+);
+create table strategy_switches (
+  id text primary key,
+  pool_id integer not null references pools,
+  at timestamptz not null,
+  from_version text references strategy_versions,
+  to_version text not null references strategy_versions,
+  trigger text not null,
+  reason text not null,
+  chosen_by text not null,
+  pool_usd numeric not null check (pool_usd >= 0),
+  check (from_version is distinct from to_version)
+);
+
+create table briefings (
+  id text primary key,
+  at timestamptz not null,
+  role text not null,
+  provider text check (provider in ('claude', 'grok')),
+  tokens integer check (tokens >= 0),
+  content text not null
+);
+create table shortlists (
+  id text primary key,
+  at timestamptz not null,
+  strategy_version_id text references strategy_versions,
+  picked_mint text references coins,
+  chosen_by text not null,
+  reason text not null
+);
+create table shortlist_coins (
+  shortlist_id text not null references shortlists on delete cascade,
+  mint text not null references coins,
+  place integer not null check (place > 0),
+  facts jsonb not null,
+  primary key (shortlist_id, mint),
+  unique (shortlist_id, place)
+);
+
+create table decisions (
+  id text primary key,
+  at timestamptz not null,
+  mint text not null references coins,
+  strategy_version_id text references strategy_versions,
+  shortlist_id text references shortlists,
+  price_usd numeric not null check (price_usd > 0),
+  score numeric not null check (score between 0 and 100),
+  confidence numeric check (confidence between 0 and 1),
+  action text not null check (action in ('buy', 'skip')),
+  reason text not null,
+  strategies text[] not null,
+  outcome boolean,
+  resolved_at timestamptz,
+  check (outcome is null or resolved_at is not null)
+);
+create index decisions_at on decisions (at);
+create table model_answers (
+  decision_id text not null references decisions on delete cascade,
+  place integer not null check (place >= 0),
+  provider text not null check (provider in ('claude', 'grok')),
+  seat text not null,
+  model text,
+  briefing_id text references briefings,
+  p_up_first numeric check (p_up_first between 0 and 1),
+  p_move_spent numeric check (p_move_spent between 0 and 1),
+  p_manipulated numeric check (p_manipulated between 0 and 1),
+  best_strategy text,
+  note text,
+  error text,
+  latency_ms integer not null check (latency_ms >= 0),
+  tokens integer check (tokens >= 0),
+  primary key (decision_id, place),
+  check ((error is null) = (p_up_first is not null))
+);
+
+create table trades (
+  id text primary key,
+  pool_id integer not null references pools,
+  strategy_version_id text not null references strategy_versions,
+  mint text not null references coins,
+  decision_id text references decisions,
+  status text not null check (status in ('open', 'closed', 'void')),
+  opened_at timestamptz not null,
+  closed_at timestamptz,
+  cost_usd numeric not null check (cost_usd > 0),
+  fees_usd numeric not null check (fees_usd >= 0),
+  entry_price numeric check (entry_price > 0),
+  entry_mcap_usd numeric check (entry_mcap_usd > 0),
+  tokens numeric check (tokens > 0),
+  tokens_left numeric check (tokens_left >= 0),
+  realized_usd numeric check (realized_usd >= 0),
+  best_price numeric check (best_price > 0),
+  worst_price numeric check (worst_price > 0),
+  last_price numeric check (last_price > 0),
+  last_price_at timestamptz,
+  targets_hit integer check (targets_hit >= 0),
+  liquidity_usd numeric check (liquidity_usd >= 0),
+  round_trip_pct numeric check (round_trip_pct >= 0),
+  confidence numeric check (confidence between 0 and 1),
+  picked_by text check (picked_by in ('rule', 'agents', 'both')),
+  is_practice boolean not null default false,
+  proceeds_usd numeric check (proceeds_usd >= 0),
+  pnl_usd numeric,
+  pnl_pct numeric check (pnl_pct >= -100),
+  exit_reason text,
+  void_reason text,
+  story jsonb,
+  check ((status = 'open') = (closed_at is null)),
+  check (closed_at is null or closed_at >= opened_at),
+  check (status = 'open' or num_nulls(proceeds_usd, pnl_usd, pnl_pct, exit_reason) = 0),
+  check (status <> 'open' or num_nulls(entry_price, tokens, tokens_left, last_price) = 0),
+  check (tokens_left <= tokens),
+  check (abs(pnl_usd - (proceeds_usd - cost_usd)) < 0.000001),
+  check ((status = 'void') = (void_reason is not null))
+);
+create index trades_closed on trades (closed_at);
+create table trade_costs (
+  trade_id text not null references trades on delete cascade,
+  at timestamptz not null,
+  side text not null check (side in ('buy', 'sell')),
+  fee_usd numeric not null check (fee_usd >= 0),
+  impact_pct numeric check (impact_pct >= 0),
+  is_estimate boolean not null,
+  primary key (trade_id, at, side)
+);
+
+create table background_trades (
+  id text primary key,
+  strategy_version_id text not null references strategy_versions,
+  mint text not null references coins,
+  at timestamptz not null,
+  price_usd numeric not null check (price_usd > 0),
+  status text not null check (status in ('open', 'done', 'missed')),
+  result_pct numeric check (result_pct >= -100),
+  up_first text not null check (up_first in ('pending', 'yes', 'no', 'neither')),
+  peak_pct numeric check (peak_pct >= 0),
+  end_pct numeric check (end_pct >= -100),
+  checked_at timestamptz,
+  launchpad_label text,
+  bundled_pct numeric check (bundled_pct between 0 and 100),
+  position jsonb,
+  unknown_fields text[] not null default '{}'
+);
+create index background_trades_at on background_trades (at);
+
+create table feed_picks (
+  id text primary key,
+  mint text not null references coins,
+  place text not null check (place in ('ready', 'top', 'rest')),
+  at timestamptz not null,
+  price_usd numeric not null check (price_usd > 0),
+  outcome text not null check (outcome in ('pending', 'known', 'missed')),
+  change_pct numeric check (change_pct >= -100),
+  facts jsonb,
+  check ((outcome = 'known') = (change_pct is not null))
+);
+create index feed_picks_at on feed_picks (at);
+
+create table backtests (
+  id text primary key,
+  at timestamptz not null,
+  strategy_version_id text references strategy_versions,
+  stage text not null check (stage in ('backtest-1', 'backtest-2', 'blind', 'system')),
+  trades integer not null check (trades >= 0),
+  average_pct numeric,
+  won_pct numeric check (won_pct between 0 and 100),
+  has_passed boolean,
+  details jsonb not null
+);
+create table projections (
+  id text primary key,
+  at timestamptz not null,
+  kind text not null check (kind in ('trade', 'strategy', 'pool', 'backtest')),
+  decision_id text references decisions,
+  pool_id integer references pools,
+  strategy_version_id text references strategy_versions,
+  days numeric check (days > 0),
+  target_first numeric check (target_first between 0 and 1),
+  low numeric not null,
+  middle numeric not null,
+  high numeric not null,
+  based_on integer not null check (based_on >= 0),
+  actual numeric,
+  resolved_at timestamptz,
+  check (low <= middle and middle <= high),
+  check ((actual is null) = (resolved_at is null))
+);
+create table lessons (
+  id text primary key,
+  at timestamptz not null,
+  lesson text not null,
+  based_on integer not null check (based_on >= 20),
+  status text not null check (status in ('testing', 'used', 'dropped')),
+  evidence jsonb not null
+);
+create table improvements (
+  id text primary key,
+  at timestamptz not null,
+  area text not null,
+  idea text not null,
+  change jsonb not null,
+  fingerprint text not null unique,
+  status text not null check (status in ('testing', 'following', 'kept', 'undone', 'rejected', 'for-the-user')),
+  reason text,
+  from_version text references strategy_versions,
+  to_version text references strategy_versions,
+  finished_at timestamptz
+);
+
+create table system_checks (
+  id text primary key,
+  at timestamptz not null,
+  part text not null,
+  status text not null check (status in ('working', 'not-working', 'not-enough-data')),
+  reason text not null,
+  took_ms integer check (took_ms >= 0)
+);
+create table usage_calls (
+  id text primary key,
+  at timestamptz not null,
+  provider text not null check (provider in ('claude', 'grok')),
+  tokens integer not null check (tokens >= 0),
+  latency_ms integer not null check (latency_ms >= 0),
+  is_ok boolean not null
+);
+create index usage_calls_at on usage_calls (at);
+create table uptime (
+  started_at timestamptz primary key,
+  last_seen_at timestamptz not null,
+  end_reason text,
+  check (last_seen_at >= started_at)
+);
+create table data_issues (
+  id text primary key,
+  at timestamptz not null,
+  source text not null,
+  reason text not null,
+  record jsonb,
+  resolved_at timestamptz,
+  resolution text
+);
+create index data_issues_at on data_issues (at);
+create table settings (
+  id text primary key,
+  value jsonb not null,
+  changed_at timestamptz not null
+);
+create table live_ledgers (
+  id text primary key,
+  value jsonb not null,
+  changed_at timestamptz not null
+);
+`
+
+/** Prices kept back for blind tests. The agents' login cannot even see that this exists. */
+const BLIND = `
+create schema blind;
+create table blind.candles (like public.candles including all);
+alter table blind.candles add foreign key (series_id) references public.candle_series;
+create table blind.blocks (
+  id text primary key,
+  from_at timestamptz not null,
+  to_at timestamptz not null,
+  versions_tested integer not null default 0 check (versions_tested between 0 and 5),
+  opened_at timestamptz,
+  check (to_at > from_at)
+);
+`
+
+/** What the agents may read. Everything else, the wallet and blind data included, is refused. */
+const READABLE = [
+  'launchpads',
+  'coins',
+  'prices',
+  'candle_series',
+  'candles',
+  'bundler_checks',
+  'tracked_wallets',
+  'wallet_trades',
+  'strategies',
+  'strategy_versions',
+  'pools',
+  'pool_values',
+  'strategy_switches',
+  'shortlists',
+  'shortlist_coins',
+  'decisions',
+  'model_answers',
+  'trades',
+  'trade_costs',
+  'background_trades',
+  'feed_picks',
+  'projections',
+  'lessons',
+  'improvements',
+  'system_checks',
+  'uptime',
+]
+
+export const records: Migration = {
+  async up(db: Kysely<unknown>) {
+    await sql.raw(TABLES).execute(db)
+    await sql.raw(BLIND).execute(db)
+    await sql.raw(`revoke all on schema blind from public`).execute(db)
+    await sql
+      .raw(
+        `do $$ begin
+          if exists (select from pg_roles where rolname = 'desk_agents') then
+            grant usage on schema public to desk_agents;
+            grant select on ${READABLE.join(', ')} to desk_agents;
+          end if;
+        end $$`,
+      )
+      .execute(db)
+  },
+}

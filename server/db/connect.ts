@@ -1,0 +1,65 @@
+import { readFileSync } from 'node:fs'
+import { Kysely, PostgresDialect } from 'kysely'
+import { Migrator } from 'kysely/migration'
+import pg from 'pg'
+import { z } from 'zod'
+import { records } from './migrations/0001_records.ts'
+import type { Tables } from './tables.ts'
+
+export type Database = Kysely<Tables>
+
+const login = z.object({ user: z.string(), password: z.string() })
+const configSchema = z.object({
+  host: z.literal('127.0.0.1'),
+  port: z.number(),
+  admin: login,
+  app: login,
+  agents: login,
+  test: login,
+})
+export type DatabaseConfig = z.infer<typeof configSchema>
+export type Role = 'admin' | 'app' | 'agents' | 'test'
+
+const CONNECT_MS = 3_000
+/** A stuck statement must not hold up everything waiting behind it. */
+const STATEMENT_MS = 20_000
+
+/** null when the file is not there. It holds passwords, so git ignores it. */
+export function databaseConfig(file = 'database.local.json'): DatabaseConfig | null {
+  try {
+    return configSchema.parse(JSON.parse(readFileSync(file, 'utf8')))
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+    // The original error can quote the file, and the file holds passwords.
+    // eslint-disable-next-line preserve-caught-error
+    throw new Error(`${file} could not be read as database settings.`)
+  }
+}
+
+export function openDatabase(config: DatabaseConfig, role: Role, database: string): Database {
+  const pool = new pg.Pool({
+    ...config[role],
+    host: config.host,
+    port: config.port,
+    database,
+    max: 5,
+    connectionTimeoutMillis: CONNECT_MS,
+    statement_timeout: STATEMENT_MS,
+  })
+  // Without a listener, a server that goes away while a connection rests would end the app.
+  pool.on('error', () => {})
+  return new Kysely<Tables>({ dialect: new PostgresDialect({ pool }) })
+}
+
+/** Applied in this order, each exactly once. Never edit one that has been used: add the next. */
+const MIGRATIONS = { '0001_records': records }
+
+export async function migrate(database: Database): Promise<string[]> {
+  const migrator = new Migrator({
+    db: database,
+    provider: { getMigrations: () => Promise.resolve(MIGRATIONS) },
+  })
+  const { error, results } = await migrator.migrateToLatest()
+  if (error) throw error instanceof Error ? error : new Error('A migration failed.')
+  return (results ?? []).map(({ migrationName }) => migrationName)
+}

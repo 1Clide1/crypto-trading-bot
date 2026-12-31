@@ -1,0 +1,171 @@
+import type { ColumnType, Generated } from 'kysely'
+
+/** Exact in the database. It arrives as text, so no digits are lost on the way. */
+type Exact = ColumnType<string, number | string, number | string>
+type MaybeExact = ColumnType<string | null, number | string | null, number | string | null>
+type Json = ColumnType<unknown, string | null, string | null>
+
+export interface Tables {
+  launchpads: {
+    id: string
+    name: string
+    jupiter_label: string | null
+    released_on: Date | null
+    date_note: string | null
+    source_url: string | null
+    is_active: boolean | null
+    access: Generated<string>
+    added_at: Generated<Date>
+    access_changed_at: Date | null
+  }
+  coins: {
+    mint: string
+    symbol: string | null
+    name: string | null
+    launchpad_id: string | null
+    origin: Generated<string>
+    origin_checked_at: Date | null
+    token_program: string | null
+    transfer_fee_pct: MaybeExact
+    created_at: Date | null
+    first_seen_at: Generated<Date>
+  }
+  strategies: { id: string; name: string; style: string; evidence: string | null }
+  strategy_versions: {
+    id: string
+    strategy_id: string
+    version: number
+    settings: Json
+    status: Generated<string>
+    parent_id: string | null
+    created_at: Generated<Date>
+    created_by: string
+    reason: string | null
+  }
+  pools: {
+    id: Generated<number>
+    kind: string
+    strategy_id: string | null
+    start_usd: Exact
+    cash_usd: Exact
+    day_start_usd: Exact
+    day_started_at: Date | null
+    value_usd: Exact
+    status: Generated<string>
+    started_at: Generated<Date>
+    ended_at: Date | null
+    note: string | null
+  }
+  pool_values: { pool_id: number; at: Date; value_usd: Exact }
+  decisions: {
+    id: string
+    at: Date
+    mint: string
+    strategy_version_id: string | null
+    shortlist_id: string | null
+    price_usd: Exact
+    score: Exact
+    confidence: MaybeExact
+    action: string
+    reason: string
+    strategies: string[]
+    outcome: boolean | null
+    resolved_at: Date | null
+  }
+  model_answers: {
+    decision_id: string
+    place: number
+    provider: string
+    seat: string
+    model: string | null
+    briefing_id: string | null
+    p_up_first: MaybeExact
+    p_move_spent: MaybeExact
+    p_manipulated: MaybeExact
+    best_strategy: string | null
+    note: string | null
+    error: string | null
+    latency_ms: number
+    tokens: number | null
+  }
+  trades: {
+    id: string
+    pool_id: number
+    strategy_version_id: string
+    mint: string
+    decision_id: string | null
+    status: string
+    opened_at: Date
+    closed_at: Date | null
+    cost_usd: Exact
+    fees_usd: Exact
+    entry_price: MaybeExact
+    entry_mcap_usd: MaybeExact
+    tokens: MaybeExact
+    tokens_left: MaybeExact
+    realized_usd: MaybeExact
+    best_price: MaybeExact
+    worst_price: MaybeExact
+    last_price: MaybeExact
+    last_price_at: Date | null
+    targets_hit: number | null
+    liquidity_usd: MaybeExact
+    round_trip_pct: MaybeExact
+    confidence: MaybeExact
+    picked_by: string | null
+    is_practice: boolean
+    proceeds_usd: MaybeExact
+    pnl_usd: MaybeExact
+    pnl_pct: MaybeExact
+    exit_reason: string | null
+    void_reason: string | null
+    story: Json
+  }
+  background_trades: {
+    id: string
+    strategy_version_id: string
+    mint: string
+    at: Date
+    price_usd: Exact
+    status: string
+    result_pct: MaybeExact
+    up_first: string
+    peak_pct: MaybeExact
+    end_pct: MaybeExact
+    checked_at: Date | null
+    launchpad_label: string | null
+    bundled_pct: MaybeExact
+    position: Json
+    unknown_fields: Generated<string[]>
+  }
+  feed_picks: {
+    id: string
+    mint: string
+    place: string
+    at: Date
+    price_usd: Exact
+    outcome: string
+    change_pct: MaybeExact
+    facts: Json
+  }
+  usage_calls: {
+    id: string
+    at: Date
+    provider: string
+    tokens: number
+    latency_ms: number
+    is_ok: boolean
+  }
+  uptime: { started_at: Date; last_seen_at: Date; end_reason: string | null }
+  data_issues: {
+    id: string
+    at: Date
+    source: string
+    reason: string
+    record: Json
+    resolved_at: Date | null
+    resolution: string | null
+  }
+  settings: { id: string; value: Json; changed_at: Date }
+  live_ledgers: { id: string; value: Json; changed_at: Date }
+}
