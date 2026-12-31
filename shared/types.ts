@@ -427,6 +427,8 @@ export interface Settings {
   pilotSeconds: number
   /** Start the agents by themselves once a model is signed in. */
   autoStart: boolean
+  /** False until the tour of the first start ended or was skipped. Nothing trades before that. */
+  hasSeenGuide: boolean
   /** What a new pool starts with. */
   poolStartUsd: number
   /** Percent of the bank lost if a stop fills exactly at its level. */
@@ -490,6 +492,7 @@ export const DEFAULT_SETTINGS: Settings = {
   agentPilot: true,
   pilotSeconds: 30,
   autoStart: true,
+  hasSeenGuide: false,
   poolStartUsd: 100,
   riskPerTradePct: 1,
   maxCoinPct: 25,

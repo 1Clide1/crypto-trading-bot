@@ -573,6 +573,10 @@ describe('desk', () => {
     desk.startIfReady()
     expect(desk.running).toBe(false)
     usage.setConfigured('claude', true)
+    // A new user first gets the tour, and nothing trades behind it.
+    desk.startIfReady()
+    expect(desk.running).toBe(false)
+    desk.updateSettings({ ...desk.settings, hasSeenGuide: true })
     desk.startIfReady()
     expect(desk.running).toBe(true)
     desk.stop()

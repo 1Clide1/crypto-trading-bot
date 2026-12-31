@@ -244,6 +244,10 @@ function Models({ desk }: { desk: DeskSnapshot }) {
         </p>
       </div>
       <Numbers fields={USAGE} desk={desk} />
+      <div>
+        <Button onClick={() => save({ hasSeenGuide: false })}>Show the tour again</Button>
+        <p className="mt-1 text-soft">The agents go on working while you look around.</p>
+      </div>
     </div>
   )
 }
@@ -451,6 +455,10 @@ const TABS = [
   'System check',
 ] as const
 export type Tab = (typeof TABS)[number]
+/** Pages that the tour of the first start shows as a whole. */
+const GUIDED: Partial<Record<Tab, string>> = {
+  ...{ Launchpads: 'launchpads', Trading: 'trading', 'Real money': 'real-money' },
+}
 
 export function Settings(props: {
   desk: DeskSnapshot
@@ -498,6 +506,7 @@ export function Settings(props: {
       <div
         role="tabpanel"
         aria-label={props.tab}
+        data-guide={GUIDED[props.tab]}
         className="min-h-0 flex-1 overflow-y-auto p-5 sm:p-6"
       >
         {body[props.tab]}

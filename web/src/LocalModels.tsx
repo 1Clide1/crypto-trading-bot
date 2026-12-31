@@ -260,7 +260,7 @@ export function LocalModels({ desk }: { desk: DeskSnapshot }) {
   const save = (changes: Partial<Settings>) => void run(() => post('settings', changes))
   const isWorking = settings.providers.local && !local.problem
   return (
-    <section className="space-y-5">
+    <section data-guide="local" className="space-y-5">
       <div>
         <h3 className="text-lg font-semibold">Local AI, on this computer</h3>
         <p className={isWorking ? 'text-up' : 'text-soft'}>

@@ -198,7 +198,7 @@ export function CloudModels({ desk }: { desk: DeskSnapshot }) {
     stopPct: desk.settings.usageStopPct,
   }
   return (
-    <section>
+    <section data-guide="cloud">
       <h2 className="text-xl font-semibold">Cloud models</h2>
       <p className="mb-3 max-w-prose text-soft">
         The strongest ones. They use the limits of your own plans.

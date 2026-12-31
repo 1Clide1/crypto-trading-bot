@@ -1587,6 +1587,13 @@ export const BROKEN: Broken[] = [
     'this.#local.mayDo === null',
     'tests/localModels',
   ),
+  broken(
+    'Nothing trades before a new user saw the tour',
+    'server/desk.ts',
+    '!autoStart || !hasSeenGuide',
+    '!autoStart',
+    'tests/desk',
+  ),
 ]
 
 /** Breaks the rule numbered BREAK while the file is loaded. Nothing on disk changes. */

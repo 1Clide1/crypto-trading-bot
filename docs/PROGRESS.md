@@ -81,7 +81,7 @@ What was asked for, and where it stands. The plan itself is in [LEARNING_LOOP.md
 | Is a dearer model worth it, on the same real coins                             | Built. The desk moves by itself. Needs 50 shared results                                                              |
 | Models pick coins from the whole feed, and get stricter when that is proven    | Built. Followed without money, bought on paper after the judges                                                       |
 | The feed offers as many coins as the model can compare                         | Built                                                                                                                 |
-| Splash screen and guided first start with a character                          | Not started. Comes last                                                                                               |
+| Splash screen and guided first start with a character                          | Built: ten steps, can be skipped and seen again. The design overhaul looks at it once more                            |
 | ChatGPT looks for improvements in the learning loop once it is finished        | Not started, step 12                                                                                                  |
 | Local models do every job of an agent, and are examined in each                | Built: seven jobs, saved in the database. The harness is improved with it                                             |
 | Qwen4 35B, which is larger than the graphics card                              | Built. Locked in RAM only while 3 GB stay free, otherwise out of the file cache                                       |

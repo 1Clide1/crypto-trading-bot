@@ -12,6 +12,7 @@ export function View({ desk, theme }: { desk: DeskSnapshot; theme: string }) {
   return (
     <section
       aria-label="Trading screen"
+      data-guide="feed"
       className="glass flex min-h-[26rem] w-full min-w-0 flex-col overflow-hidden rounded-3xl"
     >
       <header
@@ -47,13 +48,15 @@ export function View({ desk, theme }: { desk: DeskSnapshot; theme: string }) {
           </ol>
           <p className="mt-1 text-sm font-medium">{current.detail}</p>
         </div>
-        <Button
-          look={mine ? 'solid' : 'main'}
-          disabled={busy || !desk.running}
-          onClick={() => void run(() => post(mine ? 'desk/hand-back' : 'desk/take-over'))}
-        >
-          {mine ? 'Hand back to agents' : 'Take over'}
-        </Button>
+        <span data-guide="take-over">
+          <Button
+            look={mine ? 'solid' : 'main'}
+            disabled={busy || !desk.running}
+            onClick={() => void run(() => post(mine ? 'desk/hand-back' : 'desk/take-over'))}
+          >
+            {mine ? 'Hand back to agents' : 'Take over'}
+          </Button>
+        </span>
         <Problem>{error}</Problem>
       </header>
       <Terminal desk={desk} theme={theme} />

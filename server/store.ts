@@ -471,6 +471,8 @@ export class Store {
     return {
       ...DEFAULT_SETTINGS,
       ...(isOwnChoice ? { claudeJudgeAuto: false } : {}),
+      // Whoever has settings from before there was a tour knows the app already.
+      hasSeenGuide: saved !== undefined,
       ...saved,
       // A model that was added since is off until the user turns it on.
       providers: { ...DEFAULT_SETTINGS.providers, openai: false, ...saved?.providers },

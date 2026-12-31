@@ -103,7 +103,15 @@ const FIZZ = [
   [26, 6, 4.2],
 ] as const
 
-function Character({ agent, mood, model }: { agent: AgentActivity; mood: Mood; model: string }) {
+export function Character({
+  agent,
+  mood,
+  model,
+}: {
+  agent: AgentActivity
+  mood: Mood
+  model: string
+}) {
   const { color } = jobOf(agent)
   const id = `${agent.provider}-${agent.seat}`
   const isAsleep = mood === 'asleep' || mood === 'spent'

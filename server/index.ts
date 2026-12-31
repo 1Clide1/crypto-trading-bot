@@ -703,6 +703,7 @@ const savedCoin = z.object({
 const settingsSchema: z.ZodType<Settings> = z
   .object({
     autoStart: z.boolean(),
+    hasSeenGuide: z.boolean(),
     agentTuning: z.boolean(),
     practiceBuys: z.boolean(),
     agentPilot: z.boolean(),

@@ -6,6 +6,7 @@ import { AgentRing } from './Agents.tsx'
 import { Coins, Feed, Judges, Trades } from './Desk.tsx'
 import { CoinIcon } from './CoinIcon.tsx'
 import { PoolBar, PoolHistory, StrategyNews } from './Pool.tsx'
+import { Guide } from './Guide.tsx'
 import { Settings } from './Settings.tsx'
 import type { Tab } from './Settings.tsx'
 import { MarketBar } from './Market.tsx'
@@ -88,7 +89,9 @@ function Bar({
   return (
     <header className="glass flex flex-wrap items-center gap-x-8 gap-y-3 rounded-2xl px-4 py-3">
       <h1 className="sr-only">Trading desk, paper money</h1>
-      <PoolBar desk={desk} />
+      <div data-guide="pool" className="flex flex-wrap items-center gap-x-8 gap-y-3">
+        <PoolBar desk={desk} />
+      </div>
       <Stat
         className="flex-1 basis-56"
         label={
@@ -187,6 +190,7 @@ function App() {
       {tab && (
         <Settings desk={desk} theme={theme} tab={tab} onTab={setTab} onClose={() => setTab(null)} />
       )}
+      {!desk.settings.hasSeenGuide && <Guide desk={desk} tab={tab} onTab={setTab} />}
     </main>
   )
 }

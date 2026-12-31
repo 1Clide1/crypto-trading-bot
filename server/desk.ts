@@ -506,7 +506,8 @@ export class Desk {
   }
   /** Starts by itself once a model is signed in, unless the user pressed Stop. */
   startIfReady() {
-    if (this.running || this.stoppedByUser || !this.settings.autoStart) return
+    const { autoStart, hasSeenGuide } = this.settings
+    if (this.running || this.stoppedByUser || !autoStart || !hasSeenGuide) return
     if (this.control === 'user' || !this.#deps.usage.routing(this.settings).active.length) return
     this.start()
   }
