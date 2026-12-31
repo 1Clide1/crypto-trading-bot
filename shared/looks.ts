@@ -10,6 +10,8 @@ export const LOOK_REASONS = {
   trial: { label: 'Used to compare models', isSafety: false },
   wanted: { label: 'A strategy wanted it', isSafety: false },
   close: { label: 'Nearly met the rules', isSafety: false },
+  /** Only to see whether following well-known wallets would pay. */
+  wallets: { label: 'Bought by tracked wallets', isSafety: false },
   'no-entry': { label: 'No strategy wanted it yet', isSafety: false },
   'min-score': { label: 'Quality too low', isSafety: false },
   judges: { label: 'Claude or Grok said no', isSafety: false },

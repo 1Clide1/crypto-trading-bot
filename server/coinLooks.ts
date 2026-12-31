@@ -7,6 +7,7 @@ import type { Store } from './store.ts'
 const HOUR = 60 * 60_000
 const AGAIN_MS = 6 * HOUR
 const SETTLE_EVERY_MS = 2 * 60_000
+const JUST_BOUGHT_MS = 10 * 60_000
 
 interface LookDeps {
   store: Pick<Store, 'saveLook' | 'looksSince' | 'settleLooks' | 'health'>
@@ -48,6 +49,9 @@ export class CoinLooks {
     for (const coin of coins) {
       const reason = whatWeThinkOf(coin, settings, this.#now())
       if (reason) this.#add(coin.mint, reason)
+      // Follows the price from when the app saw the buy, which is what a copier would have paid.
+      if (coin.wallets && this.#now() - coin.wallets.lastBuyAt < JUST_BOUGHT_MS)
+        this.#add(coin.mint, 'wallets')
     }
   }
   /** A no that needed more than the lists: the safety report, or the models. */

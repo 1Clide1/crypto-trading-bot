@@ -28,6 +28,16 @@ const LISTING_POINTS = 2
 const MOST_LISTING_POINTS = 10
 /** Points for a coin whose project really pays its holders back. Also until results say otherwise. */
 const GIVES_BACK_POINTS = 5
+/** Points for every person on the wallet list who bought it and still holds it. A clue, so not many. */
+const WALLET_POINTS = 3
+const MOST_WALLET_POINTS = 9
+function walletPoints({ wallets }: Candidate): number {
+  if (!wallets) return 0
+  // Well-known traders can sell to the people who follow them.
+  return wallets.selling > wallets.holding
+    ? 0
+    : Math.min(MOST_WALLET_POINTS, wallets.holding * WALLET_POINTS)
+}
 /** Points for a size that day trading looks at first. */
 const FOCUS_POINTS = 5
 /** How much more a trait counts when the agents ask for it. */
@@ -65,6 +75,7 @@ export function priorityOf(scored: ScoredCandidate, plan: FeedPlan = NO_PLAN): n
     (launchpad !== null && launchpad === plan.launchpad ? LAUNCHPAD_POINTS : 0) +
     (group && FOCUS_GROUPS.includes(group) ? FOCUS_POINTS : 0) +
     (paysHolders(scored.candidate) ? GIVES_BACK_POINTS : 0) +
+    walletPoints(scored.candidate) +
     Math.min(MOST_LISTING_POINTS, (listedOn(scored.candidate)?.length ?? 0) * LISTING_POINTS)
   const quality = qualityFor(scored.score, plan)
   const signal = bestSignal(scored, plan)

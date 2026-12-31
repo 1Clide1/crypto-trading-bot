@@ -46,6 +46,9 @@ import { PickRecord } from './pickRecord.ts'
 import { PriceLog } from './priceLog.ts'
 import { Tryouts } from './tryouts.ts'
 import { Terminal } from './terminal.ts'
+import { WalletWatch } from './walletWatch.ts'
+import { parseWallets } from '../shared/wallets.ts'
+import type { WalletRow } from '../shared/wallets.ts'
 import { MOST_SAVED, SavedCoins } from './savedCoins.ts'
 import { RANGE_NAMES } from '../shared/chartRanges.ts'
 import { Locals, OWN_FOLDER } from './local/locals.ts'
@@ -87,8 +90,24 @@ const earlyRises = new EarlyRises({ store })
 const bundlers = new BundlerScans({ store, settings: () => desk.settings })
 const listings = new Listings({ store, settings: () => desk.settings })
 const marketWatch = new MarketWatch({ store })
+const walletWatch = new WalletWatch({
+  store,
+  settings: () => desk.settings,
+  solUsd: () => marketWatch.mood?.watched.find(({ symbol }) => symbol === 'SOL')?.priceUsd ?? null,
+  launchpadsOf: async (mints) => {
+    const found = new Map(
+      origins.fill(await fetchCoins(mints)).map(({ mint, launchpadId }) => [mint, launchpadId]),
+    )
+    // Every coin made on pump.fun has an address that ends like this, also when no list knows it.
+    return new Map(
+      mints.map((mint) => [mint, found.get(mint) ?? (mint.endsWith('pump') ? 'pump-fun' : null)]),
+    )
+  },
+})
 const fill = (coins: Candidate[]) =>
-  marketWatch.fill(listings.fill(bundlers.fill(earlyRises.fill(origins.fill(coins)))))
+  walletWatch.fill(
+    marketWatch.fill(listings.fill(bundlers.fill(earlyRises.fill(origins.fill(coins))))),
+  )
 /** The safety facts of one coin, measured now. */
 const enrich: typeof engine.enrich = async (coin, signal) =>
   bundlers.measure(await engine.enrich(coin, signal))
@@ -100,7 +119,8 @@ const market = {
   byMint: async (mints: string[]) => fill(await fetchCoins(mints)),
 }
 const met = { mints: [] as string[], at: 0 }
-alsoFollow(() => met.mints)
+// What tracked wallets buy comes first, because only so many can be followed.
+alsoFollow(() => [...new Set([...walletWatch.popular, ...met.mints])])
 /** Which coins stay in the feed after they left the lists. Prices are saved once a minute. */
 async function refreshMet() {
   if (Date.now() - met.at < 5 * 60_000 || !store.health.isUp) return
@@ -403,6 +423,7 @@ setInterval(() => {
   void refreshMet().catch(() => {})
   void looks.work().catch(() => {})
   void trials.work().catch(() => {})
+  void walletWatch.work().catch(() => {})
   void saved.work().catch(() => {})
   void marketWatch.work().catch(() => {})
   void candleLog.work().catch(() => {})
@@ -604,6 +625,28 @@ const actions: Record<string, (body: Body) => unknown> = {
     return locals.download(repo, file)
   },
   'local/cancel': () => locals.downloads.cancel(),
+  'wallets/add': (body) => {
+    const { wallets, skipped } = parseWallets(z.string().max(200_000).parse(body['list']))
+    if (!wallets.length) throw new Error('There is no Solana address in that text.')
+    const fresh = wallets.filter(({ address }) => !store.wallets().has(address))
+    if (store.wallets().size + fresh.length > MOST_WALLETS)
+      throw new Error(`At most ${MOST_WALLETS} wallets can be followed for free.`)
+    for (const wallet of fresh)
+      store.saveWallet({
+        ...{ ...wallet, sources: ['user'], status: 'candidate', note: 'Not checked yet' },
+        ...{ trades30d: 0, split: {}, addedAt: Date.now(), readTo: 0 },
+      })
+    return { added: fresh.length, known: wallets.length - fresh.length, skipped }
+  },
+  'wallets/switch': (body) => {
+    const { address, isOn } = z
+      .object({ address: z.string().max(50), isOn: z.boolean() })
+      .parse(body)
+    const wallet = store.wallets().get(address)
+    if (!wallet) throw new Error('That wallet is not on the list.')
+    const note = isOn ? 'Being checked again' : 'You switched it off'
+    store.saveWallet({ ...wallet, status: isOn ? 'candidate' : 'off', note })
+  },
   'local/delete': async (body) => {
     const id = z.string().max(200).parse(body['id'])
     await locals.remove(id)
@@ -627,6 +670,19 @@ const actions: Record<string, (body: Body) => unknown> = {
   'models/refresh': () => signIns.refresh(),
   'models/sign-in': (body) => signIns.start(provider.parse(body['provider'])),
   'models/test': (body) => signIns.test(provider.parse(body['provider'])),
+}
+
+const MOST_WALLETS = 300
+async function walletRows(): Promise<{ rows: WalletRow[]; waiting: number }> {
+  const results = await store.walletResults()
+  const last = new Map(store.walletTrades().map(({ wallet, at }) => [wallet, at]))
+  const rows = [...store.wallets().values()].map((wallet) => ({
+    ...{ address: wallet.address, label: wallet.label, status: wallet.status, note: wallet.note },
+    ...{ trades30d: wallet.trades30d, split: wallet.split },
+    lastTradeAt: last.get(wallet.address) ?? null,
+    ...(results.get(wallet.address) ?? { graded: 0, up: 0 }),
+  }))
+  return { rows, waiting: walletWatch.waiting }
 }
 
 function sendUpdate() {
@@ -696,6 +752,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
         200,
         await locals.search((url.searchParams.get('words') ?? '').slice(0, 100)),
       )
+    if (req.method === 'GET' && name === 'wallets') return json(res, 200, await walletRows())
     if (req.method === 'GET' && name === 'tests') return json(res, 200, await store.testResults())
     if (req.method === 'GET' && name === 'periods')
       return json(res, 200, await store.periodResults())

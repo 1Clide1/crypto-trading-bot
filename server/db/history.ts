@@ -1,3 +1,5 @@
+import { WALLET_RULES } from '../../shared/wallets.ts'
+import type { TrackedWallet, WalletTrade } from '../../shared/wallets.ts'
 import type {
   CoinOrigin,
   BundlerCheck,
@@ -49,6 +51,9 @@ export interface History {
   moods: MarketMood[]
   /** The latest of each coin. */
   earnings: CoinEarnings[]
+  wallets: TrackedWallet[]
+  /** Of the days that count. The database keeps them all. */
+  walletTrades: WalletTrade[]
   /** null when nothing was ever saved. */
   settings: unknown
   live: unknown
@@ -82,6 +87,8 @@ export async function readHistory(db: Database, callsSince: number): Promise<His
     bundlerChecks,
     moods,
     earnings,
+    wallets,
+    walletTrades,
   ] = await Promise.all([
     used.selectAll().orderBy('number').execute(),
     db
@@ -157,6 +164,13 @@ export async function readHistory(db: Database, callsSince: number): Promise<His
       .orderBy('mint')
       .orderBy('checked_at', 'desc')
       .execute(),
+    db.selectFrom('tracked_wallets').selectAll().execute(),
+    db
+      .selectFrom('wallet_trades')
+      .selectAll()
+      .where('at', '>', new Date(Date.now() - WALLET_RULES.days * 24 * 60 * 60_000))
+      .orderBy('at')
+      .execute(),
   ])
   const answersOf = Map.groupBy(answers, (answer) => answer.decision_id)
   return {
@@ -190,6 +204,27 @@ export async function readHistory(db: Database, callsSince: number): Promise<His
       beatBtcPct: maybe(row.beat_btc_pct),
       watched: row.watched as MarketMood['watched'],
     })),
+    wallets: wallets.map((row) => ({
+      ...{ address: row.address, label: row.label ?? row.address, sources: row.sources },
+      ...{ status: row.status as TrackedWallet['status'], note: row.note ?? '' },
+      ...{
+        trades30d: row.trades_30d ?? 0,
+        split: (row.launchpad_split ?? {}) as TrackedWallet['split'],
+      },
+      ...{ addedAt: row.added_at.getTime(), readTo: row.checked_at?.getTime() ?? 0 },
+    })),
+    walletTrades: walletTrades.flatMap((row) =>
+      row.price_usd === null || row.amount_usd === null
+        ? []
+        : [
+            {
+              ...{ signature: row.signature, wallet: row.wallet, mint: row.mint },
+              ...{ side: row.side as WalletTrade['side'], tokens: number(row.tokens) },
+              ...{ at: row.at.getTime(), seenAt: row.seen_at.getTime() },
+              ...{ priceUsd: number(row.price_usd), amountUsd: number(row.amount_usd) },
+            },
+          ],
+    ),
     earnings: earnings.map((row) => ({
       mint: row.mint,
       name: row.name,

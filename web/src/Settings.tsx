@@ -12,6 +12,7 @@ import { describePlan, playbook } from '../../shared/playbook.ts'
 import { Analytics } from './Analytics.tsx'
 import { Launchpads } from './Launchpads.tsx'
 import { RealMoney } from './RealMoney.tsx'
+import { Wallets } from './Wallets.tsx'
 import { Button, MODEL, Problem, STRATEGY, post, useAction } from './lib.tsx'
 
 type NumberKey = { [Key in keyof Values]: Values[Key] extends number ? Key : never }[keyof Values]
@@ -500,6 +501,7 @@ const TABS = [
   'Analytics',
   'Playbook',
   'Launchpads',
+  'Wallets',
   'Trading',
   'Agents and usage',
   'Real money',
@@ -519,6 +521,7 @@ export function Settings(props: {
     Analytics: <Analytics desk={props.desk} theme={props.theme} />,
     Playbook: <Playbook desk={props.desk} />,
     Launchpads: <Launchpads desk={props.desk} />,
+    Wallets: <Wallets />,
     Trading: <Trading desk={props.desk} />,
     'Agents and usage': <Models desk={props.desk} />,
     'Real money': <RealMoney desk={props.desk} />,

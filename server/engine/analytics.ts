@@ -1,3 +1,4 @@
+import { ENOUGH_TRADES, WIN_RATE } from '../../shared/profit.ts'
 import { isDeskTrade } from '../../shared/types.ts'
 import type {
   AnalyticsReport,
@@ -277,8 +278,9 @@ function readinessFor(
     },
     {
       key: 'won',
-      label: 'At least 80% of its trades made money',
-      passed: (stats?.trades ?? 0) >= 20 && (stats?.winRatePct ?? 0) >= 80,
+      label: `At least ${WIN_RATE.realMoney}% of its trades made money`,
+      passed:
+        (stats?.trades ?? 0) >= ENOUGH_TRADES && (stats?.winRatePct ?? 0) >= WIN_RATE.realMoney,
       detail:
         stats?.winRatePct == null
           ? 'No finished trades yet'

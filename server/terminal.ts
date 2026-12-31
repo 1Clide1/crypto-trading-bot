@@ -47,7 +47,8 @@ function lineOf(coin: FeedCoin): string {
   const name = coin.symbol.replace(/[^\p{L}\p{N}]/gu, '').slice(0, 14)
   const changes = [coin.change5mPct, coin.change1hPct, coin.change24hPct].map(change).join(' / ')
   const status = coin.status === 'close' ? `close ${coin.fitPct}%` : coin.status
-  return `${name} ${short(coin.mcapUsd)}, ${changes}, ${coin.buys}-${coin.sells}, ${short(coin.liquidityUsd)}, ${Math.round(coin.priority)}, ${status}, ${coin.why}`
+  const people = coin.wallets?.bought ? `, ${coin.wallets.bought} known traders bought` : ''
+  return `${name} ${short(coin.mcapUsd)}, ${changes}, ${coin.buys}-${coin.sells}, ${short(coin.liquidityUsd)}, ${Math.round(coin.priority)}, ${status}, ${coin.why}${people}`
 }
 
 /**

@@ -1,3 +1,4 @@
+import type { TrackedWallet, WalletTrade } from '../../shared/wallets.ts'
 import type { Transaction } from 'kysely'
 import { z } from 'zod'
 import type {
@@ -64,6 +65,8 @@ export interface Records {
   trial: TrialAnswer & { mint: string; at: number; isLater: boolean }
   question: TrialQuestion
   earnings: CoinEarnings
+  wallet: TrackedWallet
+  walletTrade: WalletTrade
   candles: CandleRecord
   price: {
     mint: string
@@ -405,6 +408,16 @@ export const SCHEMAS: { [Name in Kind]: z.ZodType<Records[Name]> } = {
     toHoldersUsd: z.number().nullable(),
     checkedAt: time,
   }),
+  wallet: z.strictObject({
+    ...{ address: text.min(32), label: text.min(1), sources: z.array(text).min(1) },
+    status: z.enum(['candidate', 'on', 'off', 'dropped']),
+    ...{ note: text, trades30d: amount.int(), split: z.record(text, percent) },
+    ...{ addedAt: time, readTo: z.number().nonnegative() },
+  }),
+  walletTrade: z.strictObject({
+    ...{ signature: text.min(1), wallet: text.min(32), mint: text.min(1), at: time, seenAt: time },
+    ...{ side: z.enum(['buy', 'sell']), tokens: price, priceUsd: price, amountUsd: price },
+  }),
   look: z.strictObject({
     mint: text.min(1),
     symbol: text,
@@ -499,6 +512,8 @@ export const idOf: { [Name in Kind]: (record: Records[Name]) => string } = {
   trial: ({ mint, at, model }) => [mint, at, model].join(':'),
   question: ({ mint, at }) => [mint, at].join(':'),
   earnings: (record) => record.mint,
+  wallet: ({ address }) => address,
+  walletTrade: ({ signature, wallet, mint, side }) => [signature, wallet, mint, side].join(':'),
   look: (record) => [record.reason, record.mint, record.at].join(':'),
   candles: ({ mint, benchmark, minutes, bars }) =>
     [mint ?? benchmark, minutes, bars[0]?.at ?? 'none'].join(':'),
@@ -958,6 +973,30 @@ export const WRITERS: { [Name in Kind]: (trx: Write, record: Records[Name]) => P
         name,
         revenue_30d_usd: revenueUsd,
         to_holders_30d_usd: toHoldersUsd,
+      })
+      .onConflict((conflict) => conflict.doNothing())
+      .execute()
+  },
+  wallet: async (trx, wallet) => {
+    const row = {
+      ...{ label: wallet.label, sources: wallet.sources, status: wallet.status, note: wallet.note },
+      ...{ trades_30d: wallet.trades30d, launchpad_split: json(wallet.split) },
+      checked_at: on(wallet.readTo),
+    }
+    await trx
+      .insertInto('tracked_wallets')
+      .values({ address: wallet.address, added_at: on(wallet.addedAt), ...row })
+      .onConflict((conflict) => conflict.column('address').doUpdateSet(row))
+      .execute()
+  },
+  walletTrade: async (trx, trade) => {
+    await knowCoin(trx, trade.mint)
+    await trx
+      .insertInto('wallet_trades')
+      .values({
+        ...{ signature: trade.signature, wallet: trade.wallet, mint: trade.mint, side: trade.side },
+        ...{ at: on(trade.at), seen_at: on(trade.seenAt), tokens: trade.tokens },
+        ...{ price_usd: trade.priceUsd, amount_usd: trade.amountUsd },
       })
       .onConflict((conflict) => conflict.doNothing())
       .execute()

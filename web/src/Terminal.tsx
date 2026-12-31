@@ -151,6 +151,14 @@ function Row({ coin, act }: { coin: FeedCoin; act: Act }) {
             {coin.mcapUsd < MIN_MCAP_USD && (
               <b className="rounded-full bg-well px-2 text-[13px] leading-tight">Under $1M</b>
             )}
+            {!!coin.wallets?.bought && (
+              <b
+                className="shrink-0 rounded-full bg-well px-2 text-[13px] leading-tight"
+                title={`${coin.wallets.bought} tracked traders bought it in 24 hours, ${coin.wallets.holding} still hold it, ${coin.wallets.selling} sold in the last hour`}
+              >
+                {coin.wallets.bought} {coin.wallets.bought === 1 ? 'trader' : 'traders'}
+              </b>
+            )}
             {paysHolders(coin) && (
               <b
                 className="shrink-0 rounded-full bg-mint px-2 text-[13px] leading-tight text-on-fill"
@@ -276,7 +284,7 @@ interface SectionInfo {
   hint: string
   has: (coin: FeedCoin, desk: DeskSnapshot) => boolean
 }
-const SECTION_NAMES = ['all', 'ready', 'close', 'rising', 'falling', 'saved'] as const
+const SECTION_NAMES = ['all', 'ready', 'close', 'rising', 'falling', 'traders', 'saved'] as const
 type Section = (typeof SECTION_NAMES)[number]
 /** Parts of the feed, for a user who chooses by hand. The agents read all of it as one list. */
 const SECTIONS: Record<Section, SectionInfo> = {
@@ -301,6 +309,11 @@ const SECTIONS: Record<Section, SectionInfo> = {
     label: 'Falling',
     hint: 'Down 10% or more in the last hour',
     has: ({ change1hPct }) => (change1hPct ?? 0) <= -10,
+  },
+  traders: {
+    label: 'Traders bought',
+    hint: 'Tracked wallets bought it in the last day',
+    has: ({ wallets }) => !!wallets?.bought,
   },
   saved: {
     label: 'Saved',

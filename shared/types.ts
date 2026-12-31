@@ -4,6 +4,7 @@
  * `null` means "we could not find out". It never means zero and never means fine.
  */
 
+import type { WalletInterest } from './wallets.ts'
 import type { ChartRange } from './chartRanges.ts'
 import type { LookReason, LookResult } from './looks.ts'
 import type { LocalState } from './localModels.ts'
@@ -51,6 +52,8 @@ export interface Candidate {
   listings?: CoinListings
   /** Missing: no project with known income uses this coin. */
   earnings?: CoinEarnings
+  /** What tracked wallets do with it. Missing: none of them was seen with it. */
+  wallets?: WalletInterest
   /** Jupiter's own label for where the coin was created. null: it has none, usually an older coin. */
   launchpad: string | null
   /** Our name for the launchpad, from the label or confirmed on Solana. null: not known. */
@@ -617,6 +620,7 @@ export interface FeedCoin {
   /** null: not known. */
   listings: CoinListings | null
   earnings: CoinEarnings | null
+  wallets: WalletInterest | null
   /** About what buying and selling costs. An estimate until a live quote is asked for. */
   aboutCostPct: number | null
   liquidityUsd: number

@@ -167,6 +167,28 @@ export interface Tables {
     problem: string | null
     group_shares: Json
   }
+  tracked_wallets: {
+    address: string
+    label: string | null
+    sources: string[]
+    status: string
+    trades_30d: number | null
+    launchpad_split: Json
+    added_at: Generated<Date>
+    checked_at: Date | null
+    note: string | null
+  }
+  wallet_trades: {
+    signature: string
+    wallet: string
+    mint: string
+    side: string
+    at: Date
+    seen_at: Date
+    tokens: Exact
+    price_usd: MaybeExact
+    amount_usd: MaybeExact
+  }
   strategies: { id: string; name: string; style: string; evidence: string | null }
   strategy_versions: {
     id: string

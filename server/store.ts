@@ -1,3 +1,5 @@
+import { walletResults } from './db/wallets.ts'
+import type { TrackedWallet, WalletTrade } from '../shared/wallets.ts'
 import { randomUUID } from 'node:crypto'
 import { MIN_MCAP_USD } from '../shared/coinRules.ts'
 import { DEFAULT_SETTINGS } from '../shared/types.ts'
@@ -103,6 +105,8 @@ const emptyMemory = (): Kept => ({
   trial: new Map(),
   question: new Map(),
   earnings: new Map(),
+  wallet: new Map(),
+  walletTrade: new Map(),
   candles: new Map(),
   price: new Map(),
   restart: new Map(),
@@ -184,6 +188,8 @@ export class Store {
       this.#merge('listing', history.listings)
       this.#merge('mood', history.moods)
       this.#merge('earnings', history.earnings)
+      this.#merge('wallet', history.wallets)
+      this.#merge('walletTrade', history.walletTrades)
       this.#setHealth(true, null)
       return true
     } catch (error) {
@@ -508,6 +514,21 @@ export class Store {
   }
   saveMood(mood: MarketMood) {
     this.#save('mood', mood)
+  }
+  wallets(): ReadonlyMap<string, TrackedWallet> {
+    return this.#memory.wallet
+  }
+  saveWallet(wallet: TrackedWallet) {
+    this.#save('wallet', wallet)
+  }
+  walletTrades(): WalletTrade[] {
+    return this.#list('walletTrade')
+  }
+  saveWalletTrade(trade: WalletTrade) {
+    this.#save('walletTrade', trade)
+  }
+  async walletResults(): Promise<Map<string, { graded: number; up: number }>> {
+    return this.#database ? walletResults(this.#database) : new Map()
   }
   earnings(): ReadonlyMap<string, CoinEarnings> {
     return this.#memory.earnings

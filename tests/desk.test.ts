@@ -82,6 +82,7 @@ const feedCoin: FeedCoin = {
   bundlers: null,
   listings: null,
   earnings: null,
+  wallets: null,
   aboutCostPct: 1.6,
   mcapUsd: 5e6,
   liquidityUsd: 5e5,
