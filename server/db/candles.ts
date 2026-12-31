@@ -1,5 +1,6 @@
 import type { Transaction } from 'kysely'
 import { sql } from 'kysely'
+import type { Series } from '../engine/lab.ts'
 import type { Database } from './connect.ts'
 import type { Tables } from './tables.ts'
 
@@ -75,32 +76,77 @@ export async function writeCandles(trx: Transaction<Tables>, record: CandleRecor
         .execute()
 }
 
+/** One size of one coin that has to be read, or read further. */
 export interface HistoryNeed {
   mint: string
-  symbol: string
-  /** null: its history was never read. */
+  minutes: number
+  /** null: it was never read to the end. */
   readAt: number | null
+  oldest: number | null
+  newest: number | null
 }
-/** Coins the app has met, from launchpads that are on: never read first, then the longest ago. */
-export async function coinsNeedingCandles(
+/**
+ * Coins the app has met, from launchpads that are on. Never read comes first, and long candles
+ * before short ones: a few questions then give every coin a history.
+ */
+export async function historiesNeeded(
   database: Database,
   readBefore: number,
-  most: number,
+  most = 100,
 ): Promise<HistoryNeed[]> {
-  const { rows } = await sql<{ mint: string; symbol: string | null; read_at: Date | null }>`
-    select coins.mint, coins.symbol, min(candle_series.read_at) as read_at
+  const { rows } = await sql<{
+    mint: string
+    minutes: number
+    read_at: Date | null
+    oldest: Date | null
+    newest: Date | null
+  }>`
+    select coins.mint, sizes.minutes, series.read_at,
+      least((select min(at) from candles where series_id = series.id),
+        (select min(at) from blind.candles where series_id = series.id)) as oldest,
+      greatest((select max(at) from candles where series_id = series.id),
+        (select max(at) from blind.candles where series_id = series.id)) as newest
     from coins
     join launchpads on launchpads.id = coins.launchpad_id and launchpads.access <> 'off'
-    left join candle_series on candle_series.mint = coins.mint
+    cross join (values (5), (60), (1440)) as sizes (minutes)
+    left join candle_series as series
+      on series.mint = coins.mint and series.minutes = sizes.minutes
     -- Smaller coins were only met on the way, and are never traded.
     where exists (select from prices where prices.mint = coins.mint and prices.mcap_usd >= 1000000)
-    group by coins.mint, coins.symbol, coins.first_seen_at
-    having min(candle_series.read_at) is null or min(candle_series.read_at) < ${new Date(readBefore)}
-    order by min(candle_series.read_at) nulls first, coins.first_seen_at
+      and (series.read_at is null or series.read_at < ${new Date(readBefore)})
+    order by series.read_at is not null, sizes.minutes desc, coins.first_seen_at, coins.mint
     limit ${most}`.execute(database)
-  return rows.map(({ mint, symbol, read_at }) => ({
+  return rows.map(({ mint, minutes, read_at, oldest, newest }) => ({
+    ...{ mint, minutes, readAt: read_at?.getTime() ?? null },
+    ...{ oldest: oldest?.getTime() ?? null, newest: newest?.getTime() ?? null },
+  }))
+}
+
+/** When all sizes were last read. null: at least one never was. */
+export async function benchmarkReadAt(
+  database: Database,
+  benchmark: 'BTC' | 'SOL',
+): Promise<number | null> {
+  const rows = await database
+    .selectFrom('candle_series')
+    .select('read_at')
+    .where('benchmark', '=', benchmark)
+    .execute()
+  const times = rows.flatMap(({ read_at }) => read_at?.getTime() ?? [])
+  return rows.length && times.length === rows.length ? Math.min(...times) : null
+}
+
+/** Only candles that are not hidden for the blind test. */
+export async function readSeries(database: Database, minutes: number): Promise<Series[]> {
+  const { rows } = await sql<{ mint: string; bars: [number, ...number[]][] }>`
+    select mint, json_agg(json_build_array(extract(epoch from at) * 1000, open::float8,
+      high::float8, low::float8, close::float8, volume_usd::float8) order by at) as bars
+    from candle_series join candles on candles.series_id = candle_series.id
+    where minutes = ${minutes} and mint is not null group by mint`.execute(database)
+  return rows.map(({ mint, bars }) => ({
     mint,
-    symbol: symbol ?? '',
-    readAt: read_at?.getTime() ?? null,
+    bars: bars.map(([at, open, high, low, close, volume]) => ({
+      ...{ t: at, o: open!, h: high!, l: low!, c: close!, v: volume ?? null },
+    })),
   }))
 }

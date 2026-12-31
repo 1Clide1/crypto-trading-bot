@@ -824,10 +824,10 @@ export const BROKEN: Broken[] = [
     'tests/candleLog',
   ),
   broken(
-    'A broken reading does not count as a whole history',
+    'A history counts as read only when it was read to the start',
     'server/candleLog.ts',
-    `!problems.length && !this.#stop.signal.aborted`,
-    `!this.#stop.signal.aborted`,
+    `isLast ? 'read to the start' : null`,
+    `'read to the start'`,
     'tests/candleLog',
   ),
   broken(
@@ -857,6 +857,20 @@ export const BROKEN: Broken[] = [
     `Number(count) ?`,
     `Number(count) > 1 ?`,
     'tests/models',
+  ),
+  broken(
+    'The backtester sees nothing from after its period',
+    'server/engine/lab.ts',
+    `.filter(({ t: at }) => at < period.to)`,
+    ``,
+    'engine/lab',
+  ),
+  broken(
+    'A strategy that knows the future does not pass',
+    'server/engine/lab.ts',
+    `looksAhead(strategy, series)`,
+    `(false as boolean)`,
+    'engine/lab',
   ),
 ]
 

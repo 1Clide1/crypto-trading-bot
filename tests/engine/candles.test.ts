@@ -5,11 +5,12 @@ import {
   aggregateBars,
   benchmarkHistory,
   checkSeries,
-  coinHistory,
+  candlePage,
   deepestPool,
   parseCoinbaseCandles,
   parseGeckoOhlcv,
   parseTokenPools,
+  poolOf,
   replayGap,
   resetCandlesForTests,
   type CandleBar,
@@ -259,31 +260,28 @@ describe('history fetch', () => {
     expect(pools.map((pool) => pool.dex)).toEqual(['pumpswap', 'pump-fun'])
   })
 
-  it('follows an older curve pool when the deepest pool starts later', async () => {
-    vi.stubGlobal('fetch', async (input: string | URL) => {
-      const url = String(input)
-      if (url.includes('/tokens/MintTest111/pools')) {
-        return new Response(JSON.stringify(load('gecko-token-pools.json')), { status: 200 })
-      }
-      if (url.includes('/pools/DeepPool111/ohlcv/')) {
-        return new Response(JSON.stringify(load('gecko-ohlcv-deep.json')), { status: 200 })
-      }
-      if (url.includes('/pools/CurvePool111/ohlcv/')) {
-        return new Response(JSON.stringify(load('gecko-ohlcv-curve.json')), { status: 200 })
-      }
-      return new Response('missing', { status: 404 })
-    })
-
-    const history = await coinHistory('MintTest111', {
-      now: 1_700_000_300_000,
-      minIntervalMs: 0,
-      lookbackMs: 10 * 60_000,
-      maxPages: 2,
-    })
-    expect(history.deepestPool?.pool).toBe('DeepPool111')
-    expect(history.sizes['1m'].poolsUsed).toEqual(['DeepPool111', 'CurvePool111'])
-    expect(history.sizes['1m'].bars[0]!.t).toBe(1_700_000_000_000)
-    expect(history.sizes['1m'].stoppedBecause).toMatch(/older pool/)
+  it('asks for candles before a moment, in the pool of the coin, and only when it is quiet', async () => {
+    const asked: [string, unknown][] = []
+    const read = async (url: string, options: unknown) => {
+      asked.push([url, options])
+      return load(url.includes('/tokens/') ? 'gecko-token-pools.json' : 'gecko-ohlcv-deep.json')
+    }
+    const pool = await poolOf('MintTest111', read)
+    expect(pool!.pool).toBe('DeepPool111')
+    expect((await candlePage(pool!, '5m', 1_700_000_600_000, read)).length).toBeGreaterThan(0)
+    const [url, options] = asked[1]!
+    expect(url).toContain('/pools/DeepPool111/ohlcv/minute?aggregate=5&limit=1000')
+    expect(url).toContain('before_timestamp=1700000600')
+    expect(options).toMatchObject({ priority: 'low' })
+  })
+  it('tells a coin without a pool from an answer that is no answer', async () => {
+    const missing = () => Promise.reject(new Error('HTTP 404 from somewhere'))
+    expect(await poolOf('MintTest111', missing)).toBeNull()
+    const busy = () => Promise.reject(new Error('HTTP 429 from somewhere'))
+    await expect(poolOf('MintTest111', busy)).rejects.toThrow(/429/)
+    await expect(poolOf('MintTest111', async () => ({ error: 'busy' }))).rejects.toThrow()
+    const [pool] = parseTokenPools(load('gecko-token-pools.json'), 'MintTest111')
+    await expect(candlePage(pool!, '1h', NOW, async () => ({ error: 'x' }))).rejects.toThrow()
   })
 
   it('retries a 429 using retry-after and keeps going', async () => {
@@ -313,14 +311,10 @@ describe('history fetch', () => {
 
   it('returns what it read when one page fails, and does not throw', async () => {
     vi.stubGlobal('fetch', async (input: string | URL) => {
-      const url = String(input)
-      if (url.includes('/tokens/MintTest111/pools')) {
-        return new Response(JSON.stringify(load('gecko-token-pools.json')), { status: 200 })
-      }
-      return new Response('nope', { status: 500 })
+      return new Response(`nope: ${String(input)}`, { status: 500 })
     })
 
-    const history = await coinHistory('MintTest111', {
+    const history = await benchmarkHistory('SOL', {
       now: NOW,
       minIntervalMs: 0,
       lookbackMs: 10 * 60_000,
@@ -337,7 +331,7 @@ describe('history fetch', () => {
     vi.stubGlobal('fetch', async () => {
       throw new Error('fetch should not run after abort')
     })
-    const history = await coinHistory('MintTest111', {
+    const history = await benchmarkHistory('SOL', {
       signal: abort.signal,
       now: NOW,
       minIntervalMs: 0,

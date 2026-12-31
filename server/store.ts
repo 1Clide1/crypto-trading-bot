@@ -26,7 +26,7 @@ import type { Transaction } from 'kysely'
 import type { Database } from './db/connect.ts'
 import type { Tables } from './db/tables.ts'
 import { readHistory } from './db/history.ts'
-import { coinsNeedingCandles } from './db/candles.ts'
+import { benchmarkReadAt, historiesNeeded } from './db/candles.ts'
 import type { CandleRecord, HistoryNeed } from './db/candles.ts'
 import { modelScores, trialScores } from './db/models.ts'
 import { lookResults, settleLooks } from './db/looks.ts'
@@ -518,8 +518,11 @@ export class Store {
     this.#save('candles', candles)
     this.#memory.candles.clear()
   }
-  async coinsNeedingCandles(readBefore: number, most: number): Promise<HistoryNeed[]> {
-    return this.#database ? coinsNeedingCandles(this.#database, readBefore, most) : []
+  async historiesNeeded(readBefore: number): Promise<HistoryNeed[]> {
+    return this.#database ? historiesNeeded(this.#database, readBefore) : []
+  }
+  async benchmarkReadAt(benchmark: 'BTC' | 'SOL'): Promise<number | null> {
+    return this.#database ? benchmarkReadAt(this.#database, benchmark) : null
   }
   async looksSince(since: number): Promise<Pick<CoinLook, 'mint' | 'reason' | 'at'>[]> {
     if (!this.#database) return []

@@ -1,8 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { CandleLog, KEPT_SIZES } from '../server/candleLog.ts'
-import type { CandleRecord } from '../server/db/candles.ts'
-import { checkSeries } from '../server/engine/candles.ts'
-import type { BarSize, CandleBar, HistoryOpts, SizeHistory } from '../server/engine/candles.ts'
+import { CandleLog, PAGE } from '../server/candleLog.ts'
+import type { BarSize, PoolRef } from '../server/engine/candles.ts'
 import { Store } from '../server/store.ts'
 import type { LaunchpadAccess } from '../shared/types.ts'
 import { MemoryDatabase } from './memoryDatabase.ts'
@@ -10,7 +8,6 @@ import { MemoryDatabase } from './memoryDatabase.ts'
 const NOW = Date.now()
 const HOUR = 60 * 60_000
 const DAY = 24 * HOUR
-const isUp = { isUp: true, waiting: 0, issues: 0, problem: null }
 const postgres = new MemoryDatabase()
 beforeAll(async () => {
   await postgres.start()
@@ -21,86 +18,115 @@ beforeEach(async () => {
 })
 afterAll(() => postgres.stop())
 
-const bar = (at: number): CandleBar => ({ t: at, o: 1, h: 2, l: 0.5, c: 1.5, v: 10 })
-const history = (size: BarSize, bars: CandleBar[]): SizeHistory => ({
-  ...{ size, bars, from: null, to: null, wantedFrom: 0, reachedWantedFrom: true },
-  ...{ stoppedBecause: 'done', pagesRead: 1, poolsUsed: [], check: checkSeries(bars, size, NOW) },
-})
-const found = (bars: CandleBar[], detail?: string) => ({
-  sizes: {
-    ...{ '1m': history('1m', []), '5m': history('5m', bars), '15m': history('15m', []) },
-    ...{ '1h': history('1h', []), '1d': history('1d', []) },
-  },
-  problems: detail ? [{ where: 'test', detail }] : [],
-})
-type Read = (mint: string, opts: HistoryOpts) => Promise<ReturnType<typeof found>>
-const none = () => Promise.resolve(found([]))
-
+const pool: PoolRef = {
+  ...{ pool: 'Pool', mint: 'Coin', dex: null, liquidityUsd: 1, createdAt: null },
+  ...{ baseMint: 'Coin', quoteMint: null },
+}
 const turns = async (log: CandleLog, left: number): Promise<void> => {
   if (!left) return
-  await log.work()
+  await log.work().catch(() => {})
   await turns(log, left - 1)
 }
 
 describe('reading candles', () => {
-  const setup = (coin: Read) => {
+  const MINUTES: Partial<Record<BarSize, number>> = { '5m': 5, '1h': 60, '1d': 1440 }
+  /** A coin that was made some days ago, on a source that gives full pages. */
+  const setup = async (ageDays: number) => {
+    const { database } = postgres.connect()
+    const store = new Store(':memory:', { database })
+    await store.open()
+    await postgres.run(`
+      insert into launchpads (id, name, access) values ('pad', 'pad', 'full');
+      insert into coins (mint, launchpad_id) values ('Coin', 'pad');
+      insert into prices (mint, at, source, price_usd, mcap_usd)
+        values ('Coin', now(), 'jupiter', 1, 2000000)`)
     const clock = { now: NOW }
-    const saved: CandleRecord[] = []
-    const need = vi.fn<Store['coinsNeedingCandles']>(async () => [
-      { mint: 'Failed', symbol: 'F', readAt: null },
-      { mint: 'Known', symbol: 'K', readAt: NOW - 8 * DAY },
-    ])
-    const log = new CandleLog({
-      store: {
-        saveCandles: (record) => void saved.push(record),
-        coinsNeedingCandles: need,
-        health: isUp,
-      },
-      coin,
-      benchmark: none,
-      now: () => clock.now,
+    const asked: string[] = []
+    const problem: { next: Error | null } = { next: null }
+    const born = NOW - ageDays * DAY
+    const page = vi.fn(async (_pool: PoolRef, size: BarSize, before: number) => {
+      asked.push(size)
+      const { next } = problem
+      problem.next = null
+      if (next) throw next
+      const step = MINUTES[size]! * 60_000
+      const last = Math.ceil(Math.min(before, clock.now) / step) - 1
+      return Array.from({ length: PAGE }, (_, back) => (last - back) * step)
+        .filter((at) => at >= born && at < before)
+        .map((at) => [at / 1_000, 1, 2, 0.5, 1.5, 10])
     })
-    return { clock, saved, log }
+    const nothing = { sizes: {} as never, problems: [{ where: 'test', detail: 'off' }] }
+    const start = () =>
+      new CandleLog({
+        store,
+        pool: async () => pool,
+        page,
+        benchmark: async () => {
+          throw new Error(nothing.problems[0]!.detail)
+        },
+        now: () => clock.now,
+      })
+    const total = async (minutes: number) =>
+      (await postgres.count(
+        `candles join candle_series on id = series_id where minutes = ${minutes}`,
+      )) +
+      (await postgres.count(
+        `blind.candles join candle_series on id = series_id where minutes = ${minutes}`,
+      ))
+    return { store, clock, asked, problem, page, start, total }
   }
-  it('starts with what coins are compared with, then reads one coin after another', async () => {
-    const coin = vi.fn<Read>(none)
-    const { saved, log } = setup(coin)
+
+  it('reads page by page to the start, and goes on where it was after a restart', async () => {
+    const { store, asked, start, total, page } = await setup(10)
+    const log = start()
+    // Two for the comparisons, one for the pool, then days, hours and the first five minutes.
+    await turns(log, 6)
+    expect(asked).toEqual(['1d', '1h', '5m'])
+    expect(await total(5)).toBe(PAGE - 1)
+    log.stop()
+    await turns(start(), 6)
+    expect(asked).toEqual(['1d', '1h', '5m', '5m', '5m'])
+    // Every five minutes of ten days, without the one that is not finished.
+    const wanted = Math.floor(NOW / 300_000) - Math.ceil((NOW - 10 * DAY) / 300_000)
+    expect(await total(5)).toBe(wanted)
+    expect(page).toHaveBeenCalledTimes(5)
+    expect(await postgres.count('candle_series where read_at is not null')).toBe(3)
+    expect(store.health.issues).toBe(0)
+    await store.close()
+  })
+  it('later reads only what is new, and leaves no hole', async () => {
+    const { store, clock, asked, start, total } = await setup(10)
+    const log = start()
+    await turns(log, 10)
+    asked.length = 0
+    clock.now += 8 * DAY
+    await turns(log, 12)
+    // Eight days of five minutes are three pages. The others need one.
+    expect(asked.toSorted()).toEqual(['1d', '1h', '5m', '5m', '5m'])
+    const wanted = Math.floor(clock.now / 300_000) - Math.ceil((NOW - 10 * DAY) / 300_000)
+    expect(await total(5)).toBe(wanted)
+    await store.close()
+  })
+  it('leaves a coin alone for a while after a problem, and does not call it read', async () => {
+    const { store, clock, asked, problem, start } = await setup(1)
+    const log = start()
+    await turns(log, 3)
+    problem.next = new Error('HTTP 429')
     await turns(log, 5)
-    expect(saved.slice(0, 2 * KEPT_SIZES.length).map(({ benchmark }) => benchmark)).toEqual([
-      ...['BTC', 'BTC', 'BTC', 'SOL', 'SOL', 'SOL'],
-    ])
-    expect(coin.mock.calls.map(([mint]) => mint)).toEqual(['Failed', 'Known'])
-    // Six months the first time. Later only what came after, and the day it ended in.
-    const looksBack = coin.mock.calls.map(([, { lookbackMs }]) => lookbackMs! / DAY)
-    expect(looksBack).toEqual([183, 9])
-  })
-  it('keeps what it got from a broken reading, but does not call it read', async () => {
-    const start = NOW - DAY
-    const { clock, saved, log } = setup(async () => found([bar(start)], 'HTTP 500'))
-    await turns(log, 3)
-    const own = saved.filter(({ mint }) => mint === 'Failed')
-    expect(own.map(({ bars, read }) => [bars.length, read])).toEqual([[1, null]])
-    await log.work()
-    await log.work()
-    // Both had trouble, so neither is asked again at once.
-    expect(saved.filter(({ mint }) => mint).length).toBe(2)
-    clock.now += 7 * HOUR
-    await log.work()
-    expect(saved.filter(({ mint }) => mint === 'Failed')).toHaveLength(2)
-  })
-  it('leaves out the candle that is not finished, because it would never be corrected', async () => {
-    const { saved, log } = setup(async () => found([bar(NOW - 5 * 60_000), bar(NOW - 60_000)]))
-    await turns(log, 3)
-    const [first] = saved.filter(({ mint }) => mint)
-    expect(first!.bars.map(({ at }) => at)).toEqual([NOW - 5 * 60_000])
-    expect(first!.read?.note).toContain('done')
+    expect(asked).toEqual(['1d'])
+    expect(await postgres.count('candle_series where read_at is not null')).toBe(0)
+    clock.now += 11 * 60_000
+    await turns(log, 6)
+    expect(asked).toEqual(['1d', '1d', '1h', '5m'])
+    await store.close()
   })
   it('stops when the app does', async () => {
-    const coin = vi.fn(none)
-    const { log } = setup(coin)
+    const { store, page, start } = await setup(1)
+    const log = start()
     log.stop()
-    await log.work()
-    expect(coin).not.toHaveBeenCalled()
+    await turns(log, 5)
+    expect(page).not.toHaveBeenCalled()
+    await store.close()
   })
 })
 
@@ -167,12 +193,22 @@ describe('candles in the database', () => {
     await add('Off', 'off', 2e6, 1)
     await add('Small', 'full', 9e5, 1)
     await add('Read', 'test', 2e6, 1)
-    store.saveCandles({ ...series, mint: 'Read', bars: [], read: { at: NOW - 9 * DAY, note: '' } })
+    store.saveCandles({
+      ...series,
+      mint: 'Read',
+      minutes: 60,
+      bars: [],
+      read: { at: NOW - 9 * DAY, note: '' },
+    })
     await store.settle()
-    const asked = await store.coinsNeedingCandles(NOW - 7 * DAY, 10)
-    expect(asked.map(({ mint }) => mint)).toEqual(['Fell', 'Newer', 'Read'])
-    expect(asked[2]!.readAt).toBe(NOW - 9 * DAY)
-    expect(await store.coinsNeedingCandles(NOW - 10 * DAY, 10)).toHaveLength(2)
+    const asked = await store.historiesNeeded(NOW - 7 * DAY)
+    // Days before hours before minutes, so every coin soon has some history.
+    expect(asked.map(({ mint, minutes }) => `${mint} ${minutes}`)).toEqual([
+      ...['Read 1440', 'Fell 1440', 'Newer 1440', 'Fell 60', 'Newer 60'],
+      ...['Read 5', 'Fell 5', 'Newer 5', 'Read 60'],
+    ])
+    expect(asked.at(-1)!.readAt).toBe(NOW - 9 * DAY)
+    expect(await store.historiesNeeded(NOW - 10 * DAY)).toHaveLength(8)
     await database.destroy()
   })
 })

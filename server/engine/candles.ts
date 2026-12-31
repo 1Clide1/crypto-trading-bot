@@ -5,7 +5,8 @@
  * comparison. The app never trades BTC or SOL. Gaps are reported, never filled.
  */
 
-import { asRecord, num, str } from './http.ts'
+import { asRecord, fetchJson, num, str } from './http.ts'
+import type { FetchJsonOpts } from './http.ts'
 
 export type BarSize = '1m' | '5m' | '15m' | '1h' | '1d'
 
@@ -123,14 +124,6 @@ export type SizeHistory = {
   check: SeriesCheck
 }
 
-export type CoinHistory = {
-  mint: string
-  deepestPool: PoolRef | null
-  pools: PoolRef[]
-  sizes: Record<BarSize, SizeHistory>
-  problems: HistoryProblem[]
-}
-
 export type BenchmarkAsset = 'BTC' | 'SOL'
 
 export type BenchmarkHistory = {
@@ -167,6 +160,8 @@ export const WICK_RATIO = 10
 const GECKO = 'https://api.geckoterminal.com/api/v2'
 const COINBASE = 'https://api.exchange.coinbase.com'
 const GECKO_PAGE = 1000
+/** Everything else goes first. */
+const QUIET: FetchJsonOpts = { timeoutMs: 15_000, priority: 'low' }
 const COINBASE_PAGE = 300
 const DEFAULT_MAX_PAGES = 400
 const RETRIES_429 = 3
@@ -738,221 +733,38 @@ type PageWalk = {
   problems: HistoryProblem[]
 }
 
-async function walkGeckoPool(
+/** The coin's deepest pool. null: it has none. */
+export async function poolOf(mint: string, read = fetchJson): Promise<PoolRef | null> {
+  const answer = await read(`${GECKO}/networks/solana/tokens/${mint}/pools`, QUIET).catch(
+    (error: unknown) => {
+      if (error instanceof Error && error.message.startsWith('HTTP 404')) return { data: [] }
+      throw error
+    },
+  )
+  if (!Array.isArray(asRecord(answer)?.data)) throw new Error('GeckoTerminal did not list pools.')
+  return deepestPool(parseTokenPools(answer, mint))
+}
+
+/** One page of candles from before a moment. Fewer than a full page: there are no older ones. */
+export async function candlePage(
   pool: PoolRef,
   size: BarSize,
-  wantedFrom: number,
-  opts: HistoryOpts,
-  before: number | null,
-  acc: PageWalk,
-): Promise<PageWalk> {
-  const maxPages = opts.maxPages ?? DEFAULT_MAX_PAGES
-  if (opts.signal?.aborted) {
-    return { ...acc, stoppedBecause: 'aborted' }
-  }
-  if (acc.pagesRead >= maxPages) {
-    return { ...acc, stoppedBecause: `stopped at the ${maxPages}-page cap` }
-  }
-  const query = geckoQuery(size)
+  before: number,
+  read = fetchJson,
+): Promise<unknown[]> {
+  const { timeframe, aggregate } = geckoQuery(size)
   const params = new URLSearchParams({
-    aggregate: String(query.aggregate),
+    aggregate: String(aggregate),
     limit: String(GECKO_PAGE),
     currency: 'usd',
     token: tokenParam(pool),
+    before_timestamp: String(Math.floor(before / 1000)),
   })
-  if (before !== null) params.set('before_timestamp', String(Math.floor(before / 1000) - 1))
-  const url = `${GECKO}/networks/solana/pools/${pool.pool}/ohlcv/${query.timeframe}?${params}`
-  const read = await readJson(url, opts)
-  if (read.problem) {
-    return {
-      ...acc,
-      stoppedBecause: `page failed: ${read.problem}`,
-      problems: [...acc.problems, { where: `${pool.pool} ${size}`, detail: read.problem }],
-    }
-  }
-  const page = parseGeckoOhlcv(read.data)
-  const pagesRead = acc.pagesRead + 1
-  if (page.length === 0) {
-    return {
-      raw: acc.raw,
-      pagesRead,
-      stoppedBecause: 'source returned an empty page',
-      problems: acc.problems,
-    }
-  }
-  const stamps = page.flatMap((row) => {
-    const bar = asBar(row)
-    return bar ? [bar.t] : []
-  })
-  const oldest = stamps.length > 0 ? Math.min(...stamps) : null
-  const raw = [...acc.raw, ...page]
-  if (oldest === null) {
-    return {
-      raw,
-      pagesRead,
-      stoppedBecause: 'page had no readable timestamps',
-      problems: acc.problems,
-    }
-  }
-  if (oldest <= wantedFrom) {
-    return {
-      raw,
-      pagesRead,
-      stoppedBecause: 'reached the start of the window',
-      problems: acc.problems,
-    }
-  }
-  if (page.length < GECKO_PAGE) {
-    return {
-      raw,
-      pagesRead,
-      stoppedBecause: 'source ran out of older bars',
-      problems: acc.problems,
-    }
-  }
-  return walkGeckoPool(pool, size, wantedFrom, opts, oldest, {
-    raw,
-    pagesRead,
-    stoppedBecause: acc.stoppedBecause,
-    problems: acc.problems,
-  })
-}
-
-function olderPools(pools: PoolRef[], deepest: PoolRef): PoolRef[] {
-  const deepestCreated = deepest.createdAt
-    ? Date.parse(deepest.createdAt)
-    : Number.POSITIVE_INFINITY
-  return pools
-    .filter((pool) => pool.pool !== deepest.pool)
-    .filter((pool) => {
-      if (!pool.createdAt) return true
-      const created = Date.parse(pool.createdAt)
-      return Number.isFinite(created) ? created <= deepestCreated : true
-    })
-    .toSorted((left, right) => {
-      const leftAt = left.createdAt ? Date.parse(left.createdAt) : 0
-      const rightAt = right.createdAt ? Date.parse(right.createdAt) : 0
-      return leftAt - rightAt
-    })
-    .slice(0, 2)
-}
-
-function stitchRaw(primary: unknown[], older: unknown[]): unknown[] {
-  const primaryTimes = new Set(
-    primary.flatMap((row) => {
-      const bar = asBar(row)
-      return bar ? [bar.t] : []
-    }),
-  )
-  const extra = older.filter((row) => {
-    const bar = asBar(row)
-    return bar !== null && !primaryTimes.has(bar.t)
-  })
-  return [...extra, ...primary]
-}
-
-async function coinSizeHistory(
-  pools: PoolRef[],
-  deepest: PoolRef,
-  size: BarSize,
-  wantedFrom: number,
-  opts: HistoryOpts,
-  now: number,
-): Promise<{ history: SizeHistory; problems: HistoryProblem[] }> {
-  const first = await walkGeckoPool(deepest, size, wantedFrom, opts, null, {
-    raw: [],
-    pagesRead: 0,
-    stoppedBecause: 'not started',
-    problems: [],
-  })
-  const firstCheck = checkSeries(first.raw, size, now)
-  const oldest = firstCheck.bars[0]?.t ?? null
-  const needsOlder =
-    oldest === null || oldest > wantedFrom + BAR_MS[size] ? olderPools(pools, deepest) : []
-
-  const follow = async (
-    index: number,
-    raw: unknown[],
-    pagesRead: number,
-    stoppedBecause: string,
-    problems: HistoryProblem[],
-    poolsUsed: string[],
-  ): Promise<{ history: SizeHistory; problems: HistoryProblem[] }> => {
-    const pool = needsOlder[index]
-    if (!pool) {
-      const stitched = raw
-      const history = finishSize(
-        size,
-        stitched,
-        wantedFrom,
-        stoppedBecause,
-        pagesRead,
-        poolsUsed,
-        now,
-      )
-      const why =
-        history.reachedWantedFrom || needsOlder.length === 0
-          ? stoppedBecause
-          : `${stoppedBecause}; older pools did not reach the 6-month window`
-      return { history: { ...history, stoppedBecause: why }, problems }
-    }
-    const walked = await walkGeckoPool(pool, size, wantedFrom, opts, null, {
-      raw: [],
-      pagesRead: 0,
-      stoppedBecause: 'not started',
-      problems: [],
-    })
-    return follow(
-      index + 1,
-      stitchRaw(raw, walked.raw),
-      pagesRead + walked.pagesRead,
-      walked.raw.length > 0
-        ? `${stoppedBecause}; followed older pool ${pool.pool} (${walked.stoppedBecause})`
-        : stoppedBecause,
-      [...problems, ...walked.problems],
-      walked.raw.length > 0 ? [...poolsUsed, pool.pool] : poolsUsed,
-    )
-  }
-
-  return follow(0, first.raw, first.pagesRead, first.stoppedBecause, first.problems, [deepest.pool])
-}
-
-export async function coinHistory(mint: string, opts: HistoryOpts = {}): Promise<CoinHistory> {
-  const now = opts.now ?? Date.now()
-  const lookback = opts.lookbackMs ?? LOOKBACK_MS
-  const wantedFrom = now - lookback
-  const problems: HistoryProblem[] = []
-  const blank = (reason: string): CoinHistory => ({
-    mint,
-    deepestPool: null,
-    pools: [],
-    sizes: emptySizes(wantedFrom, reason),
-    problems,
-  })
-
-  const listed = await readJson(`${GECKO}/networks/solana/tokens/${mint}/pools`, opts)
-  if (listed.problem) {
-    problems.push({ where: 'token pools', detail: listed.problem })
-    return blank(`could not list pools: ${listed.problem}`)
-  }
-  const pools = parseTokenPools(listed.data, mint)
-  const deepest = deepestPool(pools)
-  if (!deepest) {
-    problems.push({ where: 'token pools', detail: 'no pools returned for this mint' })
-    return { ...blank('no pools returned for this mint'), pools }
-  }
-
-  const sizes = emptySizes(wantedFrom, 'not asked for')
-  const load = async (index: number): Promise<void> => {
-    const size = (opts.sizes ?? SIZES)[index]
-    if (!size) return
-    const loaded = await coinSizeHistory(pools, deepest, size, wantedFrom, opts, now)
-    sizes[size] = loaded.history
-    problems.push(...loaded.problems)
-    await load(index + 1)
-  }
-  await load(0)
-  return { mint, deepestPool: deepest, pools, sizes, problems }
+  const url = `${GECKO}/networks/solana/pools/${pool.pool}/ohlcv/${timeframe}?${params}`
+  const answer = await read(url, QUIET)
+  if (!Array.isArray(asRecord(asRecord(asRecord(answer)?.data)?.attributes)?.ohlcv_list))
+    throw new Error('GeckoTerminal gave no candles.')
+  return parseGeckoOhlcv(answer)
 }
 
 async function walkCoinbase(
@@ -964,7 +776,11 @@ async function walkCoinbase(
   acc: PageWalk,
 ): Promise<PageWalk> {
   const maxPages = opts.maxPages ?? DEFAULT_MAX_PAGES
-  if (opts.signal?.aborted) return { ...acc, stoppedBecause: 'aborted' }
+  if (opts.signal?.aborted)
+    return {
+      ...{ ...acc, stoppedBecause: 'aborted' },
+      problems: [...acc.problems, { where: `${product} ${size}`, detail: 'aborted' }],
+    }
   if (acc.pagesRead >= maxPages) {
     return { ...acc, stoppedBecause: `stopped at the ${maxPages}-page cap` }
   }

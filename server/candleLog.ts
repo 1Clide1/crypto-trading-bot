@@ -1,5 +1,12 @@
-import { BAR_MS, LOOKBACK_MS, benchmarkHistory, coinHistory } from './engine/candles.ts'
-import type { BarSize, BenchmarkAsset, HistoryOpts, SizeHistory } from './engine/candles.ts'
+import {
+  BAR_MS,
+  LOOKBACK_MS,
+  benchmarkHistory,
+  candlePage,
+  checkSeries,
+  poolOf,
+} from './engine/candles.ts'
+import type { BarSize, BenchmarkAsset, CandleBar, HistoryOpts, PoolRef } from './engine/candles.ts'
 import type { CandleRecord, HistoryNeed } from './db/candles.ts'
 import type { Store } from './store.ts'
 
@@ -9,30 +16,37 @@ const DAY = 24 * HOUR
 export const KEPT_SIZES: BarSize[] = ['5m', '1h', '1d']
 const COIN_AGAIN_MS = 7 * DAY
 const BENCHMARK_AGAIN_MS = DAY
-const RETRY_MS = 6 * HOUR
-/** Read again where the last reading ended, because its newest candle was not finished. */
-const OVERLAP_MS = DAY
+const RETRY_MS = 10 * 60_000
+const NOTHING_TO_DO_MS = 10 * 60_000
+/** The largest page of the source. A shorter one is the last. */
+export const PAGE = 1_000
 const PER_RECORD = 500
-const MOST_COINS = 50
 const BENCHMARKS: BenchmarkAsset[] = ['BTC', 'SOL']
 
-type Histories = Pick<Awaited<ReturnType<typeof coinHistory>>, 'sizes' | 'problems'>
 interface CandleDeps {
-  store: Pick<Store, 'saveCandles' | 'coinsNeedingCandles' | 'health'>
-  coin?: (mint: string, opts: HistoryOpts) => Promise<Histories>
-  benchmark?: (asset: BenchmarkAsset, opts: HistoryOpts) => Promise<Histories>
+  store: Pick<Store, 'saveCandles' | 'historiesNeeded' | 'benchmarkReadAt' | 'settle' | 'health'>
+  pool?: (mint: string) => Promise<PoolRef | null>
+  page?: (pool: PoolRef, size: BarSize, before: number) => Promise<unknown[]>
+  benchmark?: (
+    asset: BenchmarkAsset,
+    opts: HistoryOpts,
+  ) => Promise<Pick<Awaited<ReturnType<typeof benchmarkHistory>>, 'sizes' | 'problems'>>
   now?: () => number
 }
 
 /**
- * Reads up to six months of candles, one coin after another, slowly enough for a free source.
- * Coins that failed since are read as well, because leaving them out makes any test look too good.
+ * Reads up to six months of candles, one page at a time and only when nothing else needs the free
+ * source. Every page is saved at once, so after a restart it goes on where it was. Coins that failed
+ * since are read as well, because leaving them out makes any test look too good.
  */
 export class CandleLog {
   #deps: CandleDeps
   #stop = new AbortController()
   #isBusy = false
   #notBefore = new Map<string, number>()
+  #pools = new Map<string, PoolRef>()
+  /** Newer candles of a history that was read before. Saved once they reach what is known. */
+  #newer = new Map<string, CandleBar[]>()
   constructor(deps: CandleDeps) {
     this.#deps = deps
   }
@@ -48,77 +62,94 @@ export class CandleLog {
       const asset = BENCHMARKS.find((name) => this.#isDue(name))
       if (asset) return await this.#readBenchmark(asset)
       if (!this.#isDue('coins')) return
-      const waiting = await this.#deps.store.coinsNeedingCandles(
-        this.#now() - COIN_AGAIN_MS,
-        MOST_COINS,
-      )
-      const coin = waiting.find(({ mint }) => this.#isDue(mint))
-      if (coin) await this.#readCoin(coin)
-      else this.#notBefore.set('coins', this.#now() + HOUR / 6)
+      const needed = await this.#deps.store.historiesNeeded(this.#now() - COIN_AGAIN_MS)
+      const next = needed.find(({ mint }) => this.#isDue(mint))
+      if (!next) this.#wait('coins', NOTHING_TO_DO_MS)
+      else
+        await this.#readPage(next).catch((error: unknown) => {
+          this.#wait(next.mint, RETRY_MS)
+          throw error
+        })
+      // The next page starts where this one ends, so it has to be in the database first.
+      await this.#deps.store.settle()
     } finally {
       this.#isBusy = false
     }
   }
   #isDue = (name: string) => this.#now() >= (this.#notBefore.get(name) ?? 0)
-  #options = (readAt: number | null): HistoryOpts => ({
-    signal: this.#stop.signal,
-    now: this.#now(),
-    sizes: KEPT_SIZES,
-    lookbackMs:
-      readAt === null ? LOOKBACK_MS : Math.min(LOOKBACK_MS, this.#now() - readAt + OVERLAP_MS),
-  })
+  #wait = (name: string, ms: number) => void this.#notBefore.set(name, this.#now() + ms)
 
   async #readBenchmark(asset: BenchmarkAsset) {
-    this.#notBefore.set(asset, this.#now() + BENCHMARK_AGAIN_MS)
-    const read = await (this.#deps.benchmark ?? benchmarkHistory)(asset, this.#options(null))
-    if (read.problems.length) this.#notBefore.set(asset, this.#now() + RETRY_MS)
-    this.#save({ mint: null, benchmark: asset, source: 'coinbase' }, read)
-  }
-  async #readCoin({ mint, readAt }: HistoryNeed) {
-    this.#notBefore.set(mint, this.#now() + RETRY_MS)
-    const read = await (this.#deps.coin ?? coinHistory)(mint, this.#options(readAt))
-    this.#save({ mint, benchmark: null, source: 'geckoterminal' }, read)
-  }
-
-  /** What was read is kept, but only a reading without a problem counts as read. */
-  #save(
-    series: Pick<CandleRecord, 'mint' | 'benchmark' | 'source'>,
-    { sizes, problems }: Histories,
-  ) {
+    this.#wait(asset, RETRY_MS)
+    const readAt = await this.#deps.store.benchmarkReadAt(asset)
+    const now = this.#now()
+    if (readAt !== null && now - readAt < BENCHMARK_AGAIN_MS)
+      return this.#wait(asset, readAt + BENCHMARK_AGAIN_MS - now)
+    const { sizes, problems } = await (this.#deps.benchmark ?? benchmarkHistory)(asset, {
+      ...{ signal: this.#stop.signal, now, sizes: KEPT_SIZES },
+      // Again from the day it ended in.
+      lookbackMs: readAt === null ? LOOKBACK_MS : Math.min(LOOKBACK_MS, now - readAt + DAY),
+    })
     const isWhole = !problems.length && !this.#stop.signal.aborted
     for (const size of KEPT_SIZES) {
-      const history = sizes[size]
-      const minutes = BAR_MS[size] / 60_000
-      const bars = this.#finished(history, size)
-      const parts = Array.from(
-        { length: Math.max(1, Math.ceil(bars.length / PER_RECORD)) },
-        (_, part) => bars.slice(part * PER_RECORD, (part + 1) * PER_RECORD),
-      )
-      for (const [index, part] of parts.entries()) {
-        const isLast = isWhole && index === parts.length - 1
-        if (!part.length && !isLast) continue
-        this.#deps.store.saveCandles({
-          ...series,
-          minutes,
-          bars: part.map((bar) => ({
-            ...{ at: bar.t, open: bar.o, high: bar.h, low: bar.l, close: bar.c },
-            // Coinbase counts coins, not dollars.
-            volumeUsd: series.benchmark ? null : bar.v,
-          })),
-          read: isLast ? { at: this.#now(), note: noteOf(history) } : null,
-        })
-      }
+      const { bars, stoppedBecause } = sizes[size]
+      // Coinbase counts coins, not dollars.
+      const inCoins = bars.map((bar) => ({ ...bar, v: null }))
+      const series = { mint: null, benchmark: asset, source: 'coinbase' }
+      this.#save(series, size, inCoins, isWhole ? stoppedBecause : null)
+    }
+    if (isWhole) this.#wait(asset, BENCHMARK_AGAIN_MS)
+  }
+
+  async #readPage({ mint, minutes, readAt, oldest, newest }: HistoryNeed) {
+    const size = KEPT_SIZES.find((kept) => BAR_MS[kept] === minutes * 60_000)!
+    const series = { mint, benchmark: null, source: 'geckoterminal' }
+    const pool = this.#pools.get(mint) ?? (await (this.#deps.pool ?? poolOf)(mint))
+    if (!pool) return this.#save(series, size, [], 'no pool')
+    const isNew = !this.#pools.has(mint)
+    this.#pools.set(mint, pool)
+    // One question a turn. The next turn asks for the first page.
+    if (isNew) return
+    const key = `${mint}:${size}`
+    const gathered = this.#newer.get(key) ?? []
+    const isUpdate = readAt !== null && newest !== null
+    const before = (isUpdate ? gathered[0]?.t : oldest) ?? this.#now()
+    const rows = await (this.#deps.page ?? candlePage)(pool, size, before)
+    const wantedFrom = isUpdate ? newest : this.#now() - LOOKBACK_MS
+    const { bars } = checkSeries(rows, size, this.#now())
+    const own = bars.filter(({ t: at }) => at >= wantedFrom && at < before)
+    // A page without anything older would be asked for again and again.
+    const isLast = rows.length < PAGE || !own.length || bars[0]!.t <= wantedFrom
+    if (!isUpdate) return this.#save(series, size, own, isLast ? 'read to the start' : null)
+    if (!isLast) return void this.#newer.set(key, [...own, ...gathered])
+    this.#newer.delete(key)
+    this.#save(series, size, [...own, ...gathered], 'brought up to date')
+  }
+
+  /** With a note, the history counts as read. */
+  #save(
+    series: Pick<CandleRecord, 'mint' | 'benchmark' | 'source'>,
+    size: BarSize,
+    bars: CandleBar[],
+    note: string | null,
+  ) {
+    // The candle of this moment still changes, and what is saved is never replaced.
+    const finished = bars.filter(({ t: startedAt }) => startedAt + BAR_MS[size] <= this.#now())
+    const parts = Array.from(
+      { length: Math.max(1, Math.ceil(finished.length / PER_RECORD)) },
+      (_, part) => finished.slice(part * PER_RECORD, (part + 1) * PER_RECORD),
+    )
+    for (const [index, part] of parts.entries()) {
+      const isRead = note !== null && index === parts.length - 1
+      if (!part.length && !isRead) continue
+      this.#deps.store.saveCandles({
+        ...series,
+        minutes: BAR_MS[size] / 60_000,
+        bars: part.map((bar) => ({
+          ...{ at: bar.t, open: bar.o, high: bar.h, low: bar.l, close: bar.c, volumeUsd: bar.v },
+        })),
+        read: isRead ? { at: this.#now(), note } : null,
+      })
     }
   }
-  /** The candle of this moment still changes, and what is saved is never replaced. */
-  #finished = ({ bars }: SizeHistory, size: BarSize) =>
-    bars.filter(({ t: startedAt }) => startedAt + BAR_MS[size] <= this.#now())
 }
-
-const noteOf = ({ stoppedBecause, check }: SizeHistory) =>
-  [
-    stoppedBecause,
-    `${check.gaps.length} gaps`,
-    `${check.jumps.length} jumps`,
-    `${check.rejected.length} candles refused`,
-  ].join(', ')

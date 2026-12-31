@@ -2,16 +2,16 @@
 
 `server/engine/candles.ts` reads GeckoTerminal coin candles and Coinbase BTC and SOL candles. BTC and SOL are for comparison only. The app never trades them.
 
-`server/candleLog.ts` runs it while the app is on: BTC and SOL once a day, then one coin after another, each again after a week. It keeps five-minute, hourly and daily candles, also of coins that failed since. The newest fifth of the six months goes to `blind.candles`, which the agents' login cannot read.
+`server/candleLog.ts` runs it while the app is on: BTC and SOL once a day, and coins one page at a time, only when nothing else needs the source. Every page is saved at once, so a restart goes on where it was. Days come before hours and minutes, and each history is brought up to date after a week. The newest fifth of the six months goes to `blind.candles`, which the agents' login cannot read. GeckoTerminal allows about 10 questions a minute, so `server/engine/http.ts` keeps the whole app under that.
 
 ## What it does
 
 - Asks for up to 183 days. Each size reports `from`, `to`, `reachedWantedFrom` and `stoppedBecause`, so a short history is visible.
-- If the deepest pool starts later than the window, it follows up to two older pools and keeps the deeper pool's bar when both have the same time.
+- Only the deepest pool of a coin is read. What came before it was on the bonding curve, far below $1M.
 - `checkSeries` drops bars that are missing, non-positive, inverted, in the future, or duplicated. It reports gaps and jumps. It does not fill a gap.
 - `aggregateBars` builds a larger bar only when every smaller bar in that bucket is present. An incomplete bucket is reported, not treated as finished.
 - `replayGap` walks bars after a trade opened. A stop wins if the stop and a target share a bar. If the bar opens beyond a level, the fill is the open. Missing bars are reported.
-- Requests wait 12 seconds between GeckoTerminal calls and 0.5 seconds between Coinbase calls. HTTP 429 waits for `retry-after`, up to three retries. An `AbortSignal` stops the walk and the result still comes back.
+- Coinbase is asked every 0.5 seconds. After a refusal the app waits, and longer after each refusal in a row.
 
 ## Live check on 30 December 2026
 
