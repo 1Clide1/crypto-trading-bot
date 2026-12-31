@@ -3,6 +3,8 @@ import type { Candidate, FeedCoin, MarketFeed, RankedCoin } from '../shared/type
 
 const REFRESH_MS = 8_000
 const SHOWN = 40
+/** Under $1M, below the others. */
+const SMALL_SHOWN = 15
 
 interface FeedDeps {
   coins: () => Promise<Candidate[]>
@@ -45,7 +47,11 @@ export class LiveMarketFeed {
     this.#askedAt = Date.now()
     const before = new Map(this.current.coins.map((coin) => [coin.mint, coin.priceUsd]))
     try {
-      const listed = this.#deps.rank(await this.#deps.coins()).slice(0, SHOWN)
+      const all = this.#deps.rank(await this.#deps.coins())
+      const listed = [
+        ...all.filter(({ status }) => status !== 'small').slice(0, SHOWN),
+        ...all.filter(({ status }) => status === 'small').slice(0, SMALL_SHOWN),
+      ]
       // Coins that may no longer be shown leave at once, with or without new prices.
       const isListed = new Set(listed.map(({ coin }) => coin.mint))
       this.show(({ mint }) => isListed.has(mint))
@@ -62,7 +68,7 @@ export class LiveMarketFeed {
           ...entry,
           coin: atPrice(entry.coin, prices?.get(entry.coin.mint) ?? entry.coin.priceUsd),
         }))
-        .filter(({ coin }) => !(coin.mcapUsd < MIN_MCAP_USD))
+        .filter(({ coin, status }) => status === 'small' || !(coin.mcapUsd < MIN_MCAP_USD))
       this.#deps.onRanked(ranked)
       this.current = {
         at: Date.now(),
@@ -89,6 +95,7 @@ export class LiveMarketFeed {
           launchpad: coin.launchpad,
           launchpadId: coin.launchpadId,
           isTest,
+          earlyRise: coin.earlyRise ?? 'unchecked',
           priority,
           status,
           why,

@@ -5,7 +5,7 @@ import type {
   ScoredCandidate,
   Settings,
 } from '../../shared/types.ts'
-import { whyHidden } from '../../shared/coinRules.ts'
+import { isEarlyRiseKnown, whyHidden, whyNotShown } from '../../shared/coinRules.ts'
 import { RULES } from '../../shared/playbook.ts'
 import { transferCostPct } from './fills.ts'
 import { isExcludedToken } from './exclusions.ts'
@@ -30,8 +30,9 @@ function transferFeeProblem(coin: Candidate, now: number): Rejection | null {
   return rejection(coin, 'facts', 'transfer-fee', detail, 120, now)
 }
 
-export function preEnrichFacts(coin: Candidate, settings: Settings, now: number): Rejection | null {
-  const hidden = whyHidden(coin, settings)
+/** Facts that keep a coin off the screen. The size is checked by who asks. */
+export function shownFacts(coin: Candidate, settings: Settings, now: number): Rejection | null {
+  const hidden = whyNotShown(coin, settings)
   // Not benched: a switch the user turns on counts at once.
   if (hidden) return rejection(coin, 'free', 'launchpad', hidden, 0, now)
   const feeProblem = transferFeeProblem(coin, now)
@@ -62,6 +63,13 @@ export function preEnrichFacts(coin: Candidate, settings: Settings, now: number)
   return null
 }
 
+export function preEnrichFacts(coin: Candidate, settings: Settings, now: number): Rejection | null {
+  const hidden = whyHidden(coin, settings)
+  return hidden
+    ? rejection(coin, 'free', 'launchpad', hidden, 0, now)
+    : shownFacts(coin, settings, now)
+}
+
 export function factCheck(coin: Candidate, settings: Settings, now: number): Rejection | null {
   const hidden = whyHidden(coin, settings)
   if (hidden) return rejection(coin, 'free', 'launchpad', hidden, 0, now)
@@ -73,6 +81,15 @@ export function factCheck(coin: Candidate, settings: Settings, now: number): Rej
       'facts',
       'transfer-fee',
       'what it takes per transfer is not known yet',
+      0,
+      now,
+    )
+  if (!isEarlyRiseKnown(coin))
+    return rejection(
+      coin,
+      'facts',
+      'early-rise',
+      'how fast it rose at first is not checked yet',
       0,
       now,
     )

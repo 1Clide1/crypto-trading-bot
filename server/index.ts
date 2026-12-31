@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { extname, join, normalize, sep } from 'node:path'
 import { json as readJson } from 'node:stream/consumers'
 import { z } from 'zod'
-import { MIN_MCAP_USD, whyHidden, whyNotBuyable } from '../shared/coinRules.ts'
+import { MIN_MCAP_USD, whyNotBuyable, whyNotShown } from '../shared/coinRules.ts'
 import { DEFAULT_SETTINGS } from '../shared/types.ts'
 import type { Candidate, Settings } from '../shared/types.ts'
 import { notProven } from './engine/analytics.ts'
@@ -21,6 +21,7 @@ import { closeGrok } from './agents/grok.ts'
 import { SignIns } from './agents/signIn.ts'
 import { fetchCoins, latestCoins, minuteBars, screenCoins, screenPrices } from './coinFeed.ts'
 import { launchpadRows } from './launchpadRows.ts'
+import { EarlyRises } from './earlyRises.ts'
 import { Origins } from './origins.ts'
 import { PickRecord } from './pickRecord.ts'
 import { PriceLog } from './priceLog.ts'
@@ -58,22 +59,25 @@ const store = new Store(process.env['DESK_LOCAL'], {
 })
 await store.open()
 const origins = new Origins({ store })
+const earlyRises = new EarlyRises({ store })
+const fill = (coins: Candidate[]) => earlyRises.fill(origins.fill(coins))
 /** Every way a coin gets into the app goes through here, so its launchpad is always filled in. */
 const market = {
-  universe: async () => origins.fill(await latestCoins(SCAN_AGE_MS)),
+  universe: async () => fill(await latestCoins(SCAN_AGE_MS)),
   screen: async () =>
-    origins.fill(await screenCoins(SCREEN_AGE_MS[desk.positions.length ? 'trading' : 'quiet'])),
-  byMint: async (mints: string[]) => origins.fill(await fetchCoins(mints)),
+    fill(await screenCoins(SCREEN_AGE_MS[desk.positions.length ? 'trading' : 'quiet'])),
+  byMint: async (mints: string[]) => fill(await fetchCoins(mints)),
 }
 const usage = new UsageTracker(store)
 const judges = new Judges(usage)
 judges.onActivity = changed
 const terminal: Terminal = new Terminal({
-  rows: () => marketFeed.current.coins,
+  // Agents only work with coins they could buy. The small ones are for the user to see.
+  rows: () => marketFeed.current.coins.filter(({ status }) => status !== 'small'),
   coin: async (mint) => {
     const [coin] = await market.byMint([mint])
     const isHeld = desk.positions.some((position) => position.mint === mint)
-    if (!coin || (!isHeld && whyHidden(coin, desk.settings))) return null
+    if (!coin || (!isHeld && whyNotShown(coin, desk.settings))) return null
     return engine.enrich(coin)
   },
   bars: minuteBars,
@@ -84,8 +88,16 @@ const live = new LiveBroker({
   store,
   openPaperIds: () => desk.positions.map((position) => position.id),
   announce: (good, text) => desk.say('broker', good ? 'good' : 'bad', text),
-  mayNotCopy: ({ launchpadId, entryMcapUsd }) =>
-    whyNotBuyable({ launchpadId: launchpadId ?? null, mcapUsd: entryMcapUsd ?? 0 }, desk.settings),
+  mayNotCopy: ({ mint, launchpadId, entryMcapUsd }) =>
+    whyNotBuyable(
+      {
+        launchpadId: launchpadId ?? null,
+        mcapUsd: entryMcapUsd ?? 0,
+        // The paper buy already needed an answer. Only a later one can change that.
+        earlyRise: store.earlyRises().get(mint)?.verdict ?? 'old',
+      },
+      desk.settings,
+    ),
   notProven: (strategy) => notProven(desk.analytics().readiness, strategy),
   onChange: changed,
 })
@@ -253,6 +265,7 @@ setInterval(() => {
   void terminal.refreshCoin()
   live.reconcile()
   void origins.work().catch(() => {})
+  void earlyRises.work().catch(() => {})
   void priceLog.work().catch(() => {})
   void refreshLaunchpads().catch(() => {})
   void picks.check()
@@ -385,8 +398,8 @@ const actions: Record<string, (body: Body) => unknown> = {
     desk.setLaunchpad(change.id, change.access)
     pads.at = 0
     pads.rows = launchpadRows(pads.coins, tryouts.origins.launchpads, desk.settings)
-    const isShown = (coin: Pick<Candidate, 'launchpadId' | 'mcapUsd'>) =>
-      whyHidden(coin, desk.settings) === null
+    const isShown = (coin: Pick<Candidate, 'launchpadId' | 'mcapUsd' | 'earlyRise'>) =>
+      whyNotShown(coin, desk.settings) === null
     marketFeed.show(isShown)
     const open = terminal.state.coin?.details
     const isHeld = desk.positions.some(({ mint }) => mint === open?.mint)

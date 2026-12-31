@@ -1,4 +1,10 @@
-import { JOIN_MCAP_USD, accessOf, capGroupOf } from '../../shared/coinRules.ts'
+import {
+  JOIN_MCAP_USD,
+  MIN_MCAP_USD,
+  SMALL_LIQUIDITY_USD,
+  accessOf,
+  capGroupOf,
+} from '../../shared/coinRules.ts'
 import { FOCUS_GROUPS, TRAITS } from '../../shared/playbook.ts'
 import type {
   Candidate,
@@ -8,7 +14,7 @@ import type {
   ScoredCandidate,
   Settings,
 } from '../../shared/types.ts'
-import { funnel, preEnrichFacts } from './funnel.ts'
+import { funnel, preEnrichFacts, shownFacts } from './funnel.ts'
 import { scoreCandidate } from './score.ts'
 import { signalsFor, strategyById } from './strategies.ts'
 
@@ -71,6 +77,16 @@ export interface Known {
   shown?: ReadonlySet<string>
 }
 
+/** Only to look at, below all others. */
+const smallRow = (coin: Candidate, settings: Settings, isTest: boolean): RankedCoin => ({
+  coin,
+  status: 'small',
+  wantedBy: [],
+  isTest,
+  priority: scoreCandidate(coin, settings).total * 0.1,
+  why: 'Under $1M: only shown, never bought',
+})
+
 /** The one feed, best first. Coins that break a size or safety limit are left out. */
 export function rankCoins(
   coins: Candidate[],
@@ -81,9 +97,13 @@ export function rankCoins(
 ): RankedCoin[] {
   return coins
     .flatMap((coin): RankedCoin[] => {
-      if (preEnrichFacts(coin, settings, now)) return []
-      if (shown && !shown.has(coin.mint) && coin.mcapUsd < JOIN_MCAP_USD) return []
       const isTest = accessOf(coin, settings) === 'test'
+      const isJoining = shown !== undefined && !shown.has(coin.mint)
+      if (coin.mcapUsd < (isJoining ? JOIN_MCAP_USD : MIN_MCAP_USD))
+        return coin.liquidityUsd >= SMALL_LIQUIDITY_USD && !shownFacts(coin, settings, now)
+          ? [smallRow(coin, settings, isTest)]
+          : []
+      if (preEnrichFacts(coin, settings, now)) return []
       const { survivors, rejections } = funnel([coin], settings, new Set(), now)
       const check = rejections[0]?.check
       if (!survivors.length && check !== 'no-entry' && check !== 'min-score') return []
@@ -129,5 +149,9 @@ export function rankCoins(
         },
       ]
     })
-    .toSorted((left, right) => right.priority - left.priority)
+    .toSorted(
+      (left, right) =>
+        Number(left.status === 'small') - Number(right.status === 'small') ||
+        right.priority - left.priority,
+    )
 }

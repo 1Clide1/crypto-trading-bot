@@ -1157,7 +1157,9 @@ export class Desk {
       held: new Set(this.positions.map((position) => position.mint)),
       bought: this.#bought,
       benched: this.#deps.store.benched(this.#now()),
-      shown: new Set(this.#ranked.map(({ coin }) => coin.mint)),
+      shown: new Set(
+        this.#ranked.flatMap(({ coin, status }) => (status === 'small' ? [] : [coin.mint])),
+      ),
     }
     return rankCoins(
       coins,

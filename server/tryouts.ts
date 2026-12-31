@@ -12,7 +12,7 @@ import type {
   TargetRecord,
   Tryout,
 } from '../shared/types.ts'
-import { whyHidden } from '../shared/coinRules.ts'
+import { isEarlyRiseKnown, whyHidden } from '../shared/coinRules.ts'
 import { nameOfLaunchpad } from '../shared/launchpads.ts'
 import { transferCostPct } from './engine/fills.ts'
 import type { Store } from './store.ts'
@@ -95,7 +95,10 @@ export class Tryouts {
     const { engine, store } = this.#deps
     const settings = this.#deps.settings()
     const allowed = ranked.filter(
-      ({ coin }) => whyHidden(coin, settings) === null && transferCostPct(coin) !== null,
+      ({ coin }) =>
+        whyHidden(coin, settings) === null &&
+        isEarlyRiseKnown(coin) &&
+        transferCostPct(coin) !== null,
     )
     const now = this.#now()
     const recent = new Set(

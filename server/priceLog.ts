@@ -1,4 +1,4 @@
-import { whyHidden } from '../shared/coinRules.ts'
+import { MIN_MCAP_USD, whyHidden } from '../shared/coinRules.ts'
 import type { Candidate, Settings } from '../shared/types.ts'
 import type { Store } from './store.ts'
 
@@ -45,7 +45,10 @@ export class PriceLog {
       const listed = await this.#deps.coins()
       const settings = this.#deps.settings()
       const shown = listed.filter((coin) => whyHidden(coin, settings) === null)
-      for (const { mint } of shown) this.#lastSeen.set(mint, now)
+      const keptOut = listed.filter(
+        (coin) => coin.earlyRise === 'jumped' && coin.mcapUsd >= MIN_MCAP_USD,
+      )
+      for (const { mint } of [...shown, ...keptOut]) this.#lastSeen.set(mint, now)
       for (const [mint, at] of this.#lastSeen)
         if (now - at > FOLLOW_MS) {
           this.#lastSeen.delete(mint)

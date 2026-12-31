@@ -45,6 +45,7 @@ export function candidate(over: Partial<Candidate> = {}): Candidate {
     launchpad: 'pump.fun',
     launchpadId: 'pump-fun',
     transferFeePct: 0,
+    earlyRise: 'fine',
     mintAuthorityDisabled: true,
     freezeAuthorityDisabled: true,
     lpLockedPct: 90,
