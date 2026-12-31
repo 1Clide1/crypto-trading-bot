@@ -1,3 +1,4 @@
+import { isAddress } from '@solana/kit'
 import { MIN_MCAP_USD } from '../shared/coinRules.ts'
 import type { Candidate, CoinOrigin } from '../shared/types.ts'
 import { MOST_FEES, confirmOrigin, transferFeesBps } from './engine/origin.ts'
@@ -32,6 +33,8 @@ export class Origins {
   /** Not before this time. */
   #confirmAgainAt = new Map<string, number>()
   #feeAgainAt = new Map<string, number>()
+  /** Smaller after a failure, until the one coin that Solana refuses is asked about alone. */
+  #feesAtOnce = MOST_FEES
   #askedAt = 0
   #isBusy = false
   constructor(deps: OriginDeps) {
@@ -46,7 +49,7 @@ export class Origins {
     return coins.map((coin) => {
       const origin = known.get(coin.mint)
       const launchpadId = origin?.launchpadId ?? coin.launchpadId
-      if (coin.mcapUsd >= MIN_MCAP_USD) {
+      if (coin.mcapUsd >= MIN_MCAP_USD && isAddress(coin.mint)) {
         if (now >= (this.#feeAgainAt.get(coin.mint) ?? 0))
           this.#needsFee.set(coin.mint, coin.symbol)
         const isDue = !origin || now - origin.checkedAt >= DAY_MS
@@ -77,13 +80,22 @@ export class Origins {
   }
 
   async #readFees() {
-    const asked = [...this.#needsFee].slice(0, MOST_FEES)
+    const asked = [...this.#needsFee].slice(0, this.#feesAtOnce)
     for (const [mint] of asked) {
       this.#needsFee.delete(mint)
       this.#feeAgainAt.set(mint, this.#now() + RETRY_MS)
     }
     const read = this.#deps.readFees ?? transferFeesBps
-    const fees = await read(asked.map(([mint]) => mint))
+    const fees = await read(asked.map(([mint]) => mint)).catch((error: unknown) => {
+      this.#feesAtOnce = Math.max(1, Math.ceil(asked.length / 2))
+      if (asked.length > 1)
+        for (const [mint, symbol] of asked) {
+          this.#feeAgainAt.delete(mint)
+          this.#needsFee.set(mint, symbol)
+        }
+      throw error
+    })
+    this.#feesAtOnce = Math.min(MOST_FEES, this.#feesAtOnce * 2)
     for (const [mint, symbol] of asked) {
       const feeBps = fees.get(mint) ?? null
       if (feeBps === null) continue
