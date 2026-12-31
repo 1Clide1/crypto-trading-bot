@@ -33,6 +33,9 @@ describe('what a trade may bring', () => {
     })
     const wide = projectTrade(scalp, coin, [...other, ...same.slice(1)])
     expect(wide).toMatchObject({ basedOn: 49, alike: 'of every kind' })
+    // Older records name the launchpad the way Jupiter does.
+    const mixed = [...same.slice(10), ...many(10, 3, { launchpad: 'pump.fun' })]
+    expect(projectTrade(scalp, coin, [...other, ...mixed])).toMatchObject({ basedOn: 20 })
     // An unknown launchpad is not a group of its own.
     const unknown = { launchpadId: null, bundledPct: null }
     const nowhere = many(25, 9, { launchpad: null, bundledPct: null })

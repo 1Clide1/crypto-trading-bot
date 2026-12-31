@@ -26,7 +26,11 @@ export function projectTrade(
   const own = followed.filter(({ strategy, resultPct }) => strategy === id && resultPct !== null)
   const { launchpadId } = coin
   const band = bandOf(coin.bundledPct)
-  const isPad = ({ launchpad }: Tryout) => launchpadId !== null && launchpad === launchpadId
+  // Older records hold the label of Jupiter instead of the id, and the name is the same for both.
+  const isPad = ({ launchpad }: Tryout) =>
+    launchpadId !== null &&
+    !!launchpad &&
+    nameOfLaunchpad(launchpad) === nameOfLaunchpad(launchpadId)
   const isBand = ({ bundledPct }: Tryout) =>
     band !== 'unknown' && bandOf(bundledPct ?? null) === band
   const pad = launchpadId === null ? '' : `from ${nameOfLaunchpad(launchpadId)}`
