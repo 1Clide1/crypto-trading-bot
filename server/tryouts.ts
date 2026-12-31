@@ -94,7 +94,9 @@ export class Tryouts {
   note(ranked: RankedCoin[]) {
     const { engine, store } = this.#deps
     const settings = this.#deps.settings()
-    const allowed = ranked.filter(({ coin }) => whyHidden(coin, settings) === null)
+    const allowed = ranked.filter(
+      ({ coin }) => whyHidden(coin, settings) === null && transferCostPct(coin) !== null,
+    )
     const now = this.#now()
     const recent = new Set(
       this.#all
@@ -108,7 +110,7 @@ export class Tryouts {
       .slice(0, Math.max(0, room))
     for (const { coin, strategy } of found) {
       const id = randomUUID()
-      const feePct = settings.feePct + transferCostPct(coin) / 2
+      const feePct = settings.feePct + (transferCostPct(coin) ?? 0) / 2
       const { position } = engine.buy({
         strategy,
         candidate: coin,

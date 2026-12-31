@@ -142,7 +142,22 @@ function feeBpsOf(raw: unknown): number | null {
 
 /** 0 means the mint was read and has no transfer-fee extension. null means the mint could not be read. */
 export async function transferFeeBps(read: OriginRead, mint: string): Promise<number | null> {
-  const value = asRecord(await read('getAccountInfo', [mint, { encoding: 'jsonParsed' }]))
+  return feeOfMint(await read('getAccountInfo', [mint, { encoding: 'jsonParsed' }]))
+}
+/** As many as Solana gives in one answer. */
+export const MOST_FEES = 100
+/** The same for many coins with one question. */
+export async function transferFeesBps(
+  mints: string[],
+  read: OriginRead = rpc,
+): Promise<Map<string, number | null>> {
+  const accounts = await read('getMultipleAccounts', [mints, { encoding: 'jsonParsed' }])
+  if (!Array.isArray(accounts) || accounts.length !== mints.length)
+    throw new Error('Solana did not answer for every coin.')
+  return new Map(mints.map((mint, index) => [mint, feeOfMint(accounts[index])]))
+}
+function feeOfMint(account: unknown): number | null {
+  const value = asRecord(account)
   const info = asRecord(asRecord(asRecord(value?.data)?.parsed)?.info)
   if (!info) return null
   const extensions = info.extensions
@@ -261,6 +276,7 @@ function brandFromMeteora(feeClaimer: string, leftover: string, feeBps: number |
 /**
  * Confirms which launchpad created a coin. A mint ending in "pump" is ignored.
  * partnerConfig is only a hint: the config account itself must name the brand.
+ * Throws when Solana does not answer, because that says nothing about the coin.
  */
 export async function confirmOrigin(
   mint: string,
@@ -275,56 +291,46 @@ export async function confirmOrigin(
     return unknown('The mint address could not be read.')
   }
   const mintBytes = bytesOf(mint)
-  try {
-    const feeBps = await transferFeeBps(read, mint)
-    const pump = await ownedCurve(read, PUMP, [Buffer.from('bonding-curve'), mintBytes])
-    if (pump)
-      return confirmed(
-        'pump-fun',
-        `pump.fun bonding curve ${pump} is owned by the pump program.`,
-        feeBps,
-      )
-
-    const moon = await ownedCurve(read, MOONSHOT, [Buffer.from('token'), mintBytes])
-    if (moon)
-      return confirmed(
-        'moonshot',
-        `Moonshot curve ${moon} is owned by the Moonshot program.`,
-        feeBps,
-      )
-
-    const boop = await ownedCurve(read, BOOP, [Buffer.from('bonding_curve'), mintBytes])
-    if (boop)
-      return confirmed('boop', `Boop bonding curve ${boop} is owned by the Boop program.`, feeBps)
-
-    const launchLab = await launchLabOrigin(mint, read, scan)
-    if (launchLab) return launchLab
-    const clmm = await clmmOrigin(mint, read, scan)
-    if (clmm) return clmm
-
-    if (partnerConfig && MINT.test(partnerConfig)) {
-      const config = await readAccount(read, partnerConfig)
-      if (config?.owner === LAUNCHLAB)
-        return unknown(
-          'The partner account is a LaunchLab platform, but no LaunchLab pool named this coin.',
-          feeBps,
-        )
-      if (config?.owner !== METEORA)
-        return unknown('The partner config account is missing or not owned by Meteora.', feeBps)
-      const feeClaimer = keyAt(config.data, CONFIG_FEE_CLAIMER_AT)
-      const leftover = keyAt(config.data, CONFIG_LEFTOVER_AT)
-      if (!feeClaimer || !leftover)
-        return unknown('The Meteora config account was too short to read.', feeBps)
-      return brandFromMeteora(feeClaimer, leftover, feeBps)
-    }
-
-    return unknown(
-      'No pump, Moonshot, Boop or LaunchLab curve account matched, and no Meteora config was confirmed.',
+  const feeBps = await transferFeeBps(read, mint)
+  const pump = await ownedCurve(read, PUMP, [Buffer.from('bonding-curve'), mintBytes])
+  if (pump)
+    return confirmed(
+      'pump-fun',
+      `pump.fun bonding curve ${pump} is owned by the pump program.`,
       feeBps,
     )
-  } catch (error) {
-    return unknown(
-      `Solana could not be read (${error instanceof Error ? error.message : 'unknown error'}).`,
-    )
+
+  const moon = await ownedCurve(read, MOONSHOT, [Buffer.from('token'), mintBytes])
+  if (moon)
+    return confirmed('moonshot', `Moonshot curve ${moon} is owned by the Moonshot program.`, feeBps)
+
+  const boop = await ownedCurve(read, BOOP, [Buffer.from('bonding_curve'), mintBytes])
+  if (boop)
+    return confirmed('boop', `Boop bonding curve ${boop} is owned by the Boop program.`, feeBps)
+
+  const launchLab = await launchLabOrigin(mint, read, scan)
+  if (launchLab) return launchLab
+  const clmm = await clmmOrigin(mint, read, scan)
+  if (clmm) return clmm
+
+  if (partnerConfig && MINT.test(partnerConfig)) {
+    const config = await readAccount(read, partnerConfig)
+    if (config?.owner === LAUNCHLAB)
+      return unknown(
+        'The partner account is a LaunchLab platform, but no LaunchLab pool named this coin.',
+        feeBps,
+      )
+    if (config?.owner !== METEORA)
+      return unknown('The partner config account is missing or not owned by Meteora.', feeBps)
+    const feeClaimer = keyAt(config.data, CONFIG_FEE_CLAIMER_AT)
+    const leftover = keyAt(config.data, CONFIG_LEFTOVER_AT)
+    if (!feeClaimer || !leftover)
+      return unknown('The Meteora config account was too short to read.', feeBps)
+    return brandFromMeteora(feeClaimer, leftover, feeBps)
   }
+
+  return unknown(
+    'No pump, Moonshot, Boop or LaunchLab curve account matched, and no Meteora config was confirmed.',
+    feeBps,
+  )
 }

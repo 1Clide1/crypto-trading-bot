@@ -25,7 +25,7 @@ function rejection(
 
 function transferFeeProblem(coin: Candidate, now: number): Rejection | null {
   const costPct = transferCostPct(coin)
-  if (costPct <= RULES.maxCostPct) return null
+  if (costPct === null || costPct <= RULES.maxCostPct) return null
   const detail = `the coin itself takes ${costPct.toFixed(1)}% to buy and sell`
   return rejection(coin, 'facts', 'transfer-fee', detail, 120, now)
 }
@@ -67,6 +67,15 @@ export function factCheck(coin: Candidate, settings: Settings, now: number): Rej
   if (hidden) return rejection(coin, 'free', 'launchpad', hidden, 0, now)
   const feeProblem = transferFeeProblem(coin, now)
   if (feeProblem) return feeProblem
+  if (transferCostPct(coin) === null)
+    return rejection(
+      coin,
+      'facts',
+      'transfer-fee',
+      'what it takes per transfer is not known yet',
+      0,
+      now,
+    )
   if (coin.mintAuthorityDisabled !== true) {
     return rejection(
       coin,

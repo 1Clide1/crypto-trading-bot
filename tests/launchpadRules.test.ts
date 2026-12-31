@@ -180,11 +180,11 @@ describe('what the coin itself takes from every transfer', () => {
   it('counts twice in the cost, and keeps out a coin that costs over 3%', () => {
     const plain = candidate()
     const at = (transferFeePct: number | null) => candidate({ transferFeePct })
-    const added = (transferFeePct: number | null) =>
-      aboutCostPct(at(transferFeePct), 10, settings) - aboutCostPct(plain, 10, settings)
-    expect([added(null), added(0), added(1)].map((pct) => Number(pct.toFixed(9)))).toEqual([
-      0, 0, 2,
-    ])
+    const added = (transferFeePct: number) =>
+      aboutCostPct(at(transferFeePct), 10, settings)! - aboutCostPct(plain, 10, settings)!
+    expect([added(0), added(1)].map((pct) => Number(pct.toFixed(9)))).toEqual([0, 2])
+    expect(aboutCostPct(at(null), 10, settings)).toBeNull()
+    expect(factCheck(at(null), settings, NOON)).toMatchObject({ check: 'transfer-fee' })
     expect(rankCoins([at(1.5)], settings, nothing, NOON)).toHaveLength(1)
     expect(rankCoins([at(1.6)], settings, nothing, NOON)).toEqual([])
     expect(factCheck(at(1.6), settings, NOON)).toMatchObject({ check: 'transfer-fee' })
@@ -223,36 +223,62 @@ describe('Origins', () => {
       evidence: '',
       transferFeeBps: 100,
     }))
-    const origins = new Origins({ store, confirm, now: () => clock.now })
-    return { clock, store, confirm, origins }
+    const readFees = vi.fn(async (mints: string[]) => new Map(mints.map((mint) => [mint, 100])))
+    const origins = new Origins({ store, confirm, readFees, now: () => clock.now })
+    /** Fees come first, in one question for all coins. Where a coin was made is asked after. */
+    const askBoth = async () => {
+      await origins.work()
+      clock.now += 12_000
+      await origins.work()
+    }
+    return { clock, store, confirm, readFees, origins, askBoth }
   }
   const blank = candidate({ mint: 'Blankpump', launchpad: null, launchpadId: null })
 
   it('keeps a coin out until its origin is confirmed, then remembers it', async () => {
-    const { origins, confirm, clock } = setup('pump-fun')
+    const { origins, confirm, clock, askBoth } = setup('pump-fun')
     expect(origins.fill([blank])[0]!.launchpadId).toBeNull()
-    await origins.work()
+    await askBoth()
     expect(origins.fill([blank])[0]).toMatchObject({ launchpadId: 'pump-fun', transferFeePct: 1 })
     clock.now += 60_000
     await origins.work()
     expect(confirm).toHaveBeenCalledTimes(1)
   })
   it('stays unknown when it cannot be confirmed, and asks again a day later', async () => {
-    const { origins, confirm, clock } = setup(null)
+    const { origins, confirm, clock, askBoth } = setup(null)
     origins.fill([blank])
-    await origins.work()
+    await askBoth()
     expect(origins.fill([blank])[0]!.launchpadId).toBeNull()
     clock.now += 25 * 60 * 60_000
     origins.fill([blank])
-    await origins.work()
+    await askBoth()
     expect(confirm).toHaveBeenCalledTimes(2)
   })
+  it('keeps what Solana confirmed when Jupiter gives another label', async () => {
+    const { origins, askBoth } = setup('bags')
+    origins.fill([blank])
+    await askBoth()
+    expect(origins.fill([{ ...blank, launchpadId: 'met-dbc' }])[0]!.launchpadId).toBe('bags')
+  })
+  it('reads the fee again after a day, because it can be raised', async () => {
+    const { origins, readFees, clock } = setup('bags')
+    const labelled = { ...blank, launchpadId: 'bags' }
+    origins.fill([labelled])
+    await origins.work()
+    expect(origins.fill([labelled])[0]!.transferFeePct).toBe(1)
+    readFees.mockImplementation(async (mints) => new Map(mints.map((mint) => [mint, 300])))
+    clock.now += 25 * 60 * 60_000
+    origins.fill([labelled])
+    await origins.work()
+    expect(origins.fill([labelled])[0]!.transferFeePct).toBe(3)
+  })
   it('asks slowly, and only about coins that are large enough', async () => {
-    const { origins, confirm } = setup('pump-fun')
+    const { origins, confirm, readFees, askBoth } = setup('pump-fun')
     origins.fill([blank, { ...blank, mint: 'Other' }, { ...blank, mint: 'Small', mcapUsd: 9e5 }])
     expect(origins.waiting).toBe(2)
+    await askBoth()
     await origins.work()
-    await origins.work()
+    expect(readFees.mock.calls).toEqual([[['Blankpump', 'Other']]])
     expect(confirm).toHaveBeenCalledTimes(1)
   })
 })

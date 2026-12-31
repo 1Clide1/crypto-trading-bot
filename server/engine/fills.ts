@@ -29,17 +29,21 @@ export function sellFillPrice(
   return { price: mid * (1 - impact / 100), impactPct: impact }
 }
 
-/** Some coins take a share of every transfer, so once for the buy and once for the sale. */
-export const transferCostPct = (coin: { transferFeePct?: number | null }): number =>
-  2 * (coin.transferFeePct ?? 0)
+/** Some coins take a share of every transfer: of the buy and of the sale. null: not read yet. */
+export const transferCostPct = (coin: { transferFeePct?: number | null }): number | null =>
+  coin.transferFeePct == null ? null : 2 * coin.transferFeePct
 
 /** About what buying and selling a coin costs. An estimate: only a live quote is a measurement. */
 export const aboutCostPct = (
   coin: { liquidityUsd: number; transferFeePct?: number | null },
   sizeUsd: number,
   { feePct, fixedFeeUsd }: { feePct: number; fixedFeeUsd: number },
-): number =>
-  clipRoundTripCostPct(1, sizeUsd, coin.liquidityUsd, feePct, fixedFeeUsd) + transferCostPct(coin)
+): number | null => {
+  const transferPct = transferCostPct(coin)
+  return transferPct === null
+    ? null
+    : clipRoundTripCostPct(1, sizeUsd, coin.liquidityUsd, feePct, fixedFeeUsd) + transferPct
+}
 
 /** Round-trip cost of a $sizeUsd buy sold in equal slices, price unchanged. */
 export function clipRoundTripCostPct(

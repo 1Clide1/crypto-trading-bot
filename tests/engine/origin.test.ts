@@ -1,6 +1,6 @@
 import { address, getAddressEncoder, getProgramDerivedAddress } from '@solana/kit'
-import { describe, expect, it } from 'vitest'
-import { confirmOrigin, type OriginRead } from '../../server/engine/origin.ts'
+import { describe, expect, it, vi } from 'vitest'
+import { confirmOrigin, type OriginRead, transferFeesBps } from '../../server/engine/origin.ts'
 
 const PUMP = '6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P'
 const LAUNCHLAB = 'LanMV9sAd7wArD4vJFi2qDdfnVhFxYSUg6eADduJ3uj'
@@ -176,12 +176,22 @@ describe('confirmOrigin', () => {
     expect(studio.launchpadId).toBe('jup-studio')
   })
 
-  it('returns unknown when Solana is late or the account data is wrong', async () => {
-    expect(await confirmOrigin(PLAIN_MINT, null, reader({}, true), reader({}, true))).toMatchObject(
-      {
-        status: 'unknown',
-      },
-    )
+  it('gives no answer when Solana gives none, so the coin is asked about again', async () => {
+    const asked = confirmOrigin(PLAIN_MINT, null, reader({}, true), reader({}, true))
+    await expect(asked).rejects.toThrow(/late/)
+  })
+  it('reads the fees of many coins with one question', async () => {
+    const accounts = [mintAccount([]), null]
+    const read = vi.fn<OriginRead>(async () => accounts)
+    const fees = await transferFeesBps([PLAIN_MINT, STONK], read)
+    expect([...fees]).toEqual([
+      [PLAIN_MINT, 0],
+      [STONK, null],
+    ])
+    expect(read).toHaveBeenCalledTimes(1)
+    await expect(transferFeesBps([PLAIN_MINT], read)).rejects.toThrow(/every coin/)
+  })
+  it('returns unknown when the account data is wrong', async () => {
     const short = await confirmOrigin(PLAIN_MINT, null, reader({}), poolScan(Buffer.alloc(20)))
     expect(short.status).toBe('unknown')
     const hostile = await confirmOrigin(
