@@ -33,7 +33,7 @@ import type { CoinLook, LookResult } from '../shared/looks.ts'
 import type { Transaction } from 'kysely'
 import type { Database } from './db/connect.ts'
 import type { Tables } from './db/tables.ts'
-import { readHistory } from './db/history.ts'
+import { readHistory, uptimePct } from './db/history.ts'
 import { benchmarkReadAt, historiesNeeded } from './db/candles.ts'
 import type { CandleRecord, HistoryNeed } from './db/candles.ts'
 import { examResults, saveExam } from './db/exams.ts'
@@ -795,6 +795,9 @@ export class Store {
     this.#save('live', ledger)
   }
   /** Written every minute, so time the app was off can be seen afterwards. */
+  async uptimePct(from: number, to: number): Promise<number | null> {
+    return this.#database ? uptimePct(this.#database, from, to) : null
+  }
   saveUptime(startedAt: number, lastSeenAt: number, endReason: string | null = null) {
     this.#save('uptime', { startedAt, lastSeenAt, endReason })
   }

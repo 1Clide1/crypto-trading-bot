@@ -19,7 +19,7 @@ What was asked for, and where it stands. The plan itself is in [LEARNING_LOOP.md
 | 10   | The live desk                               | Built live steps and coin highlights, recent strategy outcomes, failure limit, pool change per turn and switch notices. Awaiting design approval                                                                                                                                                                   |
 | 11   | Analytics                                   | Built pool and BTC/SOL comparison, trade projections and exits, launchpad groups, wallet results, collection health, decision briefings and the learning loop’s changes with their results                                                                                                                         |
 | 12   | System check, then the learning loop        | System check built. The loop tries one change a day to how a strategy sells, with ideas of code and of a model. What also wins on new prices is used by the paper pool, and undone when it turns out worse. Still open: one whole round, and other things than selling                                             |
-| 13   | 14-day trial, report, real money            | Not started. Only the user turns real money on                                                                                                                                                                                                                                                                     |
+| 13   | 14-day trial, report, real money            | The trial and its report are built. Only the user starts it, and only the user turns real money on                                                                                                                                                                                                                 |
 
 ## Asked for along the way
 
@@ -95,8 +95,8 @@ What was asked for, and where it stands. The plan itself is in [LEARNING_LOOP.md
 | Optional sign-in for Gemini and ChatGPT                                        | ChatGPT built, off until turned on. Google forbids other apps to use its sign-in, so Gemini needs a key               |
 | Loop may use Claude up to 95% of the week                                      | Not started, step 12                                                                                                  |
 | Tested 8 hours a day                                                           | Not started, step 13                                                                                                  |
-| Trial: a week on paper, then a week with the user's small wallet               | Not started, step 13                                                                                                  |
-| PDF report by e-mail on day 14, once                                           | Not started, step 13                                                                                                  |
+| Trial: a week on paper, then a week with the user's small wallet               | Built: started by the user under Settings, Analytics. Real money stays off unless the user turns it on                |
+| PDF report by e-mail on day 14, once                                           | The PDF is built, after every week and by a button. Sending it by e-mail needs an account of the user                 |
 
 ## Decisions that wait for the user
 

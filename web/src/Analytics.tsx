@@ -32,6 +32,7 @@ import { TEST_STAGES } from '../../shared/types.ts'
 import { Periods } from './Periods.tsx'
 import { ChangeHistory } from './Changes.tsx'
 import { ExamTable } from './Exams.tsx'
+import { Trial } from './Trial.tsx'
 import { Button, EXIT, MODEL, STRATEGY, get, pct, share, signed, tone, usd, when } from './lib.tsx'
 
 interface Backtest {
@@ -595,6 +596,12 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
           head={['Strategy', 'Coins', 'Best multiple', 'Average at it', 'Coins that reached it']}
           rows={desk.targetRecord.map(targetRow)}
         />
+      </Section>
+      <Section
+        title="Two weeks on trial"
+        note="Everything the desk made since the trial began, in one report you can keep or print. Trades by hand are left out, and a refill never counts as profit."
+      >
+        <Trial desk={desk} />
       </Section>
       <Section
         title="Does it make money?"

@@ -429,6 +429,8 @@ export interface Settings {
   autoStart: boolean
   /** False until the tour of the first start ended or was skipped. Nothing trades before that. */
   hasSeenGuide: boolean
+  /** When the user started the trial of two weeks. null: not yet. */
+  trialStartedAt: number | null
   /** What a new pool starts with. */
   poolStartUsd: number
   /** Percent of the bank lost if a stop fills exactly at its level. */
@@ -493,6 +495,7 @@ export const DEFAULT_SETTINGS: Settings = {
   pilotSeconds: 30,
   autoStart: true,
   hasSeenGuide: false,
+  trialStartedAt: null,
   poolStartUsd: 100,
   riskPerTradePct: 1,
   maxCoinPct: 25,

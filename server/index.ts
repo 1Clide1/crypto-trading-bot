@@ -13,6 +13,8 @@ import { nameOfLaunchpad } from '../shared/launchpads.ts'
 import { LOOK_REASONS, describeLooks } from '../shared/looks.ts'
 import type { LookReason } from '../shared/looks.ts'
 import type { ExamResult } from '../shared/exams.ts'
+import { reportDue, trialFacts } from '../shared/trial.ts'
+import { listReports, makeReport, reportFile } from './report.ts'
 import { resultsNow } from '../shared/resultVersions.ts'
 import { describeMove, nextJudge } from '../shared/modelAdvice.ts'
 import type { ModelPair } from '../shared/modelAdvice.ts'
@@ -480,6 +482,41 @@ async function keepResults() {
     kept.at = now - 23 * 60 * 60_000
   })
 }
+const report = { isBusy: false, triedAt: 0 }
+async function writeReport(): Promise<void> {
+  const { trialStartedAt: startedAt } = desk.settings
+  if (startedAt === null) throw new Error('Start the trial first.')
+  if (report.isBusy) throw new Error('A report is being written already.')
+  report.isBusy = true
+  try {
+    const until = Date.now()
+    const trades = store.trades()
+    const trial = trialFacts(
+      { startedAt, until },
+      trades,
+      desk.snapshot().pools,
+      await store.uptimePct(startedAt, until),
+    )
+    await makeReport({
+      ...{ trial, version, groups: resultsNow(tryouts.record, tryouts.origins, nameOfStrategy) },
+      trades: trades.filter((trade) => isByTheRules(trade) && trade.openedAt >= startedAt),
+      changes: await store.improvements(),
+    })
+  } finally {
+    report.isBusy = false
+  }
+}
+/** After each week of the trial, and every week from then on. */
+async function writeDueReport() {
+  const now = Date.now()
+  const due = reportDue(desk.settings.trialStartedAt, now)
+  if (due === null || report.isBusy || now - report.triedAt < 60 * 60_000) return
+  report.triedAt = now
+  const since = desk.settings.trialStartedAt! + due * 24 * 60 * 60_000
+  if ((await listReports()).some(({ name, at }) => name.endsWith('.pdf') && at >= since)) return
+  await writeReport()
+  desk.say('desk', 'info', `The report of day ${due} is ready. See Settings, Analytics.`)
+}
 const systemCheck: SystemCheck = new SystemCheck({
   live: () =>
     liveParts(
@@ -675,6 +712,7 @@ setInterval(() => {
   void askForIdeas().catch(() => {})
   void readExams().catch(() => {})
   void localExam.work().catch(() => {})
+  void writeDueReport().catch(() => {})
   void marketWatch.work().catch(() => {})
   void candleLog.work().catch(() => {})
   void priceLog.work().catch(() => {})
@@ -704,6 +742,7 @@ const settingsSchema: z.ZodType<Settings> = z
   .object({
     autoStart: z.boolean(),
     hasSeenGuide: z.boolean(),
+    trialStartedAt: z.number().int().positive().nullable(),
     agentTuning: z.boolean(),
     practiceBuys: z.boolean(),
     agentPilot: z.boolean(),
@@ -847,6 +886,7 @@ const actions: Record<string, (body: Body) => unknown> = {
   'desk/reset': () => desk.resetPaper(),
   // It only looks, and its made-up trades have a memory of their own.
   'system/check': () => systemCheck.run(),
+  'report/make': () => writeReport(),
   // The switches have their own action, so no other setting can carry them along.
   settings: async (body) => {
     const next = settingsSchema.parse({
@@ -1042,6 +1082,16 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     if (req.method === 'GET' && name === 'tests') return json(res, 200, await store.testResults())
     if (req.method === 'GET' && name === 'result-versions')
       return json(res, 200, await store.resultVersions())
+    if (req.method === 'GET' && name === 'reports') return json(res, 200, await listReports())
+    if (req.method === 'GET' && name === 'report') {
+      const file = reportFile(url.searchParams.get('name') ?? '')
+      const body = file && (await readFile(file).catch(() => null))
+      if (!body) return json(res, 404, { error: 'That report is not there.' })
+      const type = file.endsWith('.pdf') ? 'application/pdf' : 'text/html; charset=utf-8'
+      return void res
+        .writeHead(200, { 'content-type': type, 'cache-control': 'no-store' })
+        .end(body)
+    }
     if (req.method === 'GET' && name === 'exams') return json(res, 200, await store.examResults())
     if (req.method === 'GET' && name === 'improvements')
       return json(res, 200, await store.improvements())

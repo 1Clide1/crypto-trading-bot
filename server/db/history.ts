@@ -74,6 +74,30 @@ const storyOf = (story: unknown) =>
     >
   >
 
+/** How much of a time the app was running, in percent. null: nothing was recorded yet. */
+export async function uptimePct(db: Database, from: number, to: number): Promise<number | null> {
+  const rows = await db
+    .selectFrom('uptime')
+    .select(['started_at', 'last_seen_at'])
+    .where('last_seen_at', '>', new Date(from))
+    .where('started_at', '<', new Date(to))
+    .execute()
+  if (!rows.length || to <= from) return null
+  // Two copies of the app at once do not make it run twice as long.
+  const spans = rows
+    .map(({ started_at, last_seen_at }) => ({
+      from: Math.max(from, started_at.getTime()),
+      to: Math.min(to, last_seen_at.getTime()),
+    }))
+    .toSorted((left, right) => left.from - right.from)
+  const state = { until: from, ran: 0 }
+  for (const span of spans) {
+    state.ran += Math.max(0, span.to - Math.max(span.from, state.until))
+    state.until = Math.max(state.until, span.to)
+  }
+  return Math.min(100, (state.ran / (to - from)) * 100)
+}
+
 export async function readHistory(db: Database, callsSince: number): Promise<History> {
   // The one in use, and those that ran empty since the user last started again.
   const used = db

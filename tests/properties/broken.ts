@@ -1594,6 +1594,20 @@ export const BROKEN: Broken[] = [
     '!autoStart',
     'tests/desk',
   ),
+  broken(
+    'No name of a coin gets into a report as code',
+    'server/report.ts',
+    'text.replace(/[&<>"]/g, (sign) => NAMES[sign]!)',
+    'text',
+    'tests/trial',
+  ),
+  broken(
+    'A trial that lost money is never called working',
+    'shared/trial.ts',
+    'trades >= ENOUGH_TRADES && netUsd <= 0',
+    'trades >= ENOUGH_TRADES && netUsd <= -50',
+    'tests/trial',
+  ),
 ]
 
 /** Breaks the rule numbered BREAK while the file is loaded. Nothing on disk changes. */
