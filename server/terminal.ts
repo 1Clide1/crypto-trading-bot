@@ -5,11 +5,15 @@ const ROWS_IN_VIEW = 12
 /** Long enough for a person watching to see the pointer arrive before the page changes. */
 const GESTURE_MS = 900
 const BARS_MAX_AGE_MS = 30_000
+/** An empty chart is tried again sooner. */
+const BARS_MISSING_MS = 4_000
 
 interface TerminalDeps {
   rows: () => FeedCoin[]
   coin: (mint: string) => Promise<Candidate | null>
-  bars: (mint: string) => Promise<Bar[]>
+  bars: (mint: string, pool: string | null) => Promise<Bar[]>
+  /** What is known without asking anyone, so the page can open at once. */
+  known?: (mint: string) => { details: Candidate; bars: Bar[] } | null
   /** False as soon as the user takes over. */
   mayAct: () => boolean
   onChange: () => void
@@ -26,6 +30,8 @@ const dollars = (value: number) => `$${Math.round(value).toLocaleString('en-US')
 export class Terminal {
   state: TerminalState = { page: 'feed', scroll: 0, coin: null, pointer: null }
   #deps: TerminalDeps
+  /** Replaced whenever another page is asked for. */
+  #turn = Symbol()
   constructor(deps: TerminalDeps) {
     this.#deps = deps
   }
@@ -60,6 +66,7 @@ export class Terminal {
   }
 
   showFeed() {
+    this.#turn = Symbol()
     this.#update({ page: 'feed', coin: null })
   }
   scroll(direction: 'up' | 'down') {
@@ -68,11 +75,31 @@ export class Terminal {
     this.#update({ scroll: Math.min(last, Math.max(0, this.state.scroll + step)) })
   }
 
+  #open(details: Candidate, bars: Bar[]) {
+    this.#update({ page: 'coin', coin: { details, bars, barsAt: Date.now() } })
+  }
   /** Opens a coin's page. Returns what it shows, or null when there is no data for it. */
   async showCoin(mint: string): Promise<string | null> {
-    const [details, bars] = await Promise.all([this.#deps.coin(mint), this.#deps.bars(mint)])
-    if (!details) return null
-    this.#update({ page: 'coin', coin: { details, bars, barsAt: Date.now() } })
+    const turn = Symbol()
+    this.#turn = turn
+    // Someone may go back, or open another coin, while this one loads.
+    const isWanted = () => this.#turn === turn
+    const known = this.#deps.known?.(mint) ?? null
+    if (known) this.#open(known.details, known.bars)
+    // The chart does not wait for the safety facts, which take longest.
+    const loading = this.#deps.bars(mint, known?.details.pairAddress ?? null)
+    const [details, bars] = await Promise.all([
+      this.#deps.coin(mint),
+      loading.then((bars) => {
+        if (known && isWanted() && bars.length) this.#open(this.state.coin!.details, bars)
+        return bars
+      }),
+    ])
+    if (!details) {
+      if (known && isWanted()) this.showFeed()
+      return null
+    }
+    if (isWanted()) this.#open(details, bars.length ? bars : (known?.bars ?? []))
     const { mcapUsd, liquidityUsd, topHoldersPct, bundledPct, launchpad, m5, h1 } = details
     return [
       `market cap ${dollars(mcapUsd)}`,
@@ -88,9 +115,10 @@ export class Terminal {
   /** Keeps the open coin's chart moving. */
   async refreshCoin() {
     const open = this.state.coin
-    if (!open || Date.now() - open.barsAt < BARS_MAX_AGE_MS) return
+    if (!open || Date.now() - open.barsAt < (open.bars.length ? BARS_MAX_AGE_MS : BARS_MISSING_MS))
+      return
     this.state = { ...this.state, coin: { ...open, barsAt: Date.now() } }
-    const bars = await this.#deps.bars(open.details.mint)
+    const bars = await this.#deps.bars(open.details.mint, open.details.pairAddress)
     const current = this.state.coin
     if (current?.details.mint !== open.details.mint || !bars.length) return
     this.#update({ coin: { ...current, bars } })

@@ -25,6 +25,7 @@ export class LiveMarketFeed {
   #timer: NodeJS.Timeout | null = null
   #busy = false
   #askedAt = 0
+  #candidates = new Map<string, Candidate>()
   constructor(deps: FeedDeps) {
     this.#deps = deps
   }
@@ -36,6 +37,10 @@ export class LiveMarketFeed {
     if (this.#timer) clearInterval(this.#timer)
   }
 
+  /** Everything known about a coin on screen. */
+  candidateOf(mint: string): Candidate | null {
+    return this.#candidates.get(mint) ?? null
+  }
   /** Leaves out the coins that do not fit, without waiting for the next refresh. */
   show(isWanted: (coin: FeedCoin) => boolean) {
     this.current = { ...this.current, coins: this.current.coins.filter(isWanted) }
@@ -70,6 +75,7 @@ export class LiveMarketFeed {
         }))
         .filter(({ coin, status }) => status === 'small' || !(coin.mcapUsd < MIN_MCAP_USD))
       this.#deps.onRanked(ranked)
+      this.#candidates = new Map(ranked.map(({ coin }) => [coin.mint, coin]))
       this.current = {
         at: Date.now(),
         error: null,

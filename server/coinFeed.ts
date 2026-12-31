@@ -79,27 +79,43 @@ export async function screenPrices(mints: string[]): Promise<Map<string, number>
 
 const depthOf = (pair: unknown) => num(asRecord(asRecord(pair)?.['liquidity'])?.['usd']) ?? 0
 
-/** Two hours of one-minute candles from the coin's deepest pool. Empty when there are none. */
-export async function minuteBars(mint: string): Promise<Bar[]> {
+async function deepestPool(mint: string): Promise<string | null> {
+  const raw = await fetchJson(`https://api.dexscreener.com/tokens/v1/solana/${mint}`, {
+    timeoutMs: 4_000,
+  })
+  const pairs: unknown[] = Array.isArray(raw) ? raw : []
+  const [deepest] = pairs.toSorted((left, right) => depthOf(right) - depthOf(left))
+  return str(asRecord(deepest)?.['pairAddress'])
+}
+
+async function barsOf(mint: string, pool: string, isUrgent: boolean): Promise<Bar[]> {
+  const history = await fetchJson(
+    `https://api.geckoterminal.com/api/v2/networks/solana/pools/${pool}/ohlcv/minute?aggregate=1&limit=120&currency=usd&token=${mint}`,
+    { timeoutMs: 6_000, ...(isUrgent ? { priority: 'high' } : { minIntervalMs: 2_000 }) },
+  )
+  return parseOhlcv(history).map((candle) => ({
+    time: candle.t,
+    open: candle.o,
+    high: candle.h,
+    low: candle.l,
+    close: candle.c,
+  }))
+}
+
+/**
+ * Two hours of one-minute candles. The known pool saves a question; when it has no candles, the
+ * coin's deepest pool is looked up. Empty when there are none.
+ */
+export async function minuteBars(
+  mint: string,
+  pool: string | null = null,
+  isUrgent = true,
+): Promise<Bar[]> {
   try {
-    const raw = await fetchJson(`https://api.dexscreener.com/tokens/v1/solana/${mint}`, {
-      timeoutMs: 4_000,
-    })
-    const pairs: unknown[] = Array.isArray(raw) ? raw : []
-    const deepest = pairs.toSorted((left, right) => depthOf(right) - depthOf(left))[0]
-    const pool = str(asRecord(deepest)?.['pairAddress'])
-    if (!pool) return []
-    const history = await fetchJson(
-      `https://api.geckoterminal.com/api/v2/networks/solana/pools/${pool}/ohlcv/minute?aggregate=1&limit=120&currency=usd`,
-      { timeoutMs: 6_000, minIntervalMs: 2_000 },
-    )
-    return parseOhlcv(history).map((candle) => ({
-      time: candle.t,
-      open: candle.o,
-      high: candle.h,
-      low: candle.l,
-      close: candle.c,
-    }))
+    const known = pool ? await barsOf(mint, pool, isUrgent) : []
+    if (known.length) return known
+    const deepest = await deepestPool(mint)
+    return deepest && deepest !== pool ? await barsOf(mint, deepest, isUrgent) : []
   } catch {
     return []
   }
