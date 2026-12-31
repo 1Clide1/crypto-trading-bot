@@ -12,6 +12,9 @@ import type {
   TargetRecord,
   Tryout,
 } from '../shared/types.ts'
+import { whyHidden } from '../shared/coinRules.ts'
+import { nameOfLaunchpad } from '../shared/launchpads.ts'
+import { transferCostPct } from './engine/fills.ts'
 import type { Store } from './store.ts'
 
 const HOUR = 60 * 60_000
@@ -91,6 +94,7 @@ export class Tryouts {
   note(ranked: RankedCoin[]) {
     const { engine, store } = this.#deps
     const settings = this.#deps.settings()
+    const allowed = ranked.filter(({ coin }) => whyHidden(coin, settings) === null)
     const now = this.#now()
     const recent = new Set(
       this.#all
@@ -98,19 +102,20 @@ export class Tryouts {
         .map((tryout) => `${tryout.strategy}:${tryout.mint}`),
     )
     const room = MOST_COINS - this.mints.length
-    const found = ranked
+    const found = allowed
       .flatMap(({ coin, wantedBy }) => wantedBy.map((strategy) => ({ coin, strategy })))
       .filter(({ coin, strategy }) => !recent.has(`${strategy}:${coin.mint}`))
       .slice(0, Math.max(0, room))
     for (const { coin, strategy } of found) {
       const id = randomUUID()
+      const feePct = settings.feePct + transferCostPct(coin) / 2
       const { position } = engine.buy({
         strategy,
         candidate: coin,
         sizeUsd: (settings.bankPerStrategyUsd * settings.maxPositionPct) / 100,
         confidence: null,
         decisionId: null,
-        settings,
+        settings: { ...settings, feePct },
         now,
         id,
       })
@@ -121,10 +126,10 @@ export class Tryouts {
         at: now,
         priceUsd: coin.priceUsd,
         status: 'open',
-        position,
+        position: { ...position, roundTripPct: 2 * feePct },
         resultPct: null,
         upFirst: 'pending',
-        launchpad: coin.launchpad,
+        launchpad: coin.launchpadId,
         bundledPct: null,
         peakPct: 0,
         endPct: null,
@@ -166,7 +171,8 @@ export class Tryouts {
       if (tryout.position) {
         const marked = engine.mark(tryout.position, tick)
         const exit = engine.exit(marked, settings, now)
-        const sale = exit && engine.sell(marked, exit, settings, now)
+        const feePct = (marked.roundTripPct ?? 2 * settings.feePct) / 2
+        const sale = exit && engine.sell(marked, exit, { ...settings, feePct }, now)
         tryout.position = sale?.trade ? null : (sale?.position ?? marked)
         if (sale?.trade) tryout.resultPct = sale.trade.pnlPct
       }
@@ -210,7 +216,9 @@ export class Tryouts {
 
   /** Whether it matters where a coin comes from and how much linked wallets hold. */
   get origins(): OriginRecord {
-    const launchpads = Map.groupBy(this.#all, ({ launchpad }) => launchpad ?? 'unknown')
+    const launchpads = Map.groupBy(this.#all, ({ launchpad }) =>
+      launchpad ? nameOfLaunchpad(launchpad) : 'unknown',
+    )
     const bundles = Map.groupBy(this.#all, ({ bundledPct }) => bandOf(bundledPct ?? null))
     return {
       launchpads: [...launchpads]

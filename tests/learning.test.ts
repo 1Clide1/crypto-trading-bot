@@ -27,6 +27,7 @@ const wanted = (
   coin: candidate({ mint, symbol: mint, ...deep, ...more }),
   status: 'ready',
   wantedBy,
+  isTest: false,
   priority: 80,
   why: '',
 })
@@ -127,14 +128,14 @@ describe('Tryouts', () => {
     const { tryouts, tick } = following()
     tryouts.note([
       wanted('A', ['scalp'], { launchpad: 'pump.fun', bundledPct: 54 }),
-      wanted('B', ['scalp'], { launchpad: null, bundledPct: null }),
+      wanted('B', ['scalp'], { launchpadId: 'letsbonk', bundledPct: null }),
     ])
     await vi.waitFor(() => expect(tryouts.origins.bundles).toHaveLength(2))
     tick('A', 0.93, 5)
     const { launchpads, bundles } = tryouts.origins
     expect(launchpads).toMatchObject([
       { label: 'pump.fun', measured: 1 },
-      { label: 'unknown', measured: 0, avgPct: null, following: 1 },
+      { label: 'Bonk (letsbonk.fun)', measured: 0, avgPct: null, following: 1 },
     ])
     expect(bundles.map(({ label, measured }) => [label, measured])).toEqual([
       ['over 25%', 1],
