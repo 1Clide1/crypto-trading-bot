@@ -6,6 +6,8 @@ export const JUMP = 2
 const AGREE = 1.35
 /** Two low readings confirm a fall when they come this close together. */
 const FALL_MS = 60_000
+/** Two callers asking at the same moment get the same reading, which proves nothing more. */
+const APART_MS = 1_500
 /** A rise nobody else can confirm has to last this long, over this many readings. */
 const RISE_MS = 60_000
 const RISE_READINGS = 5
@@ -31,6 +33,11 @@ export class PriceGuard {
   /** Told about each price that was not believed. */
   onRefused: (tick: PriceTick, last: number | null) => void = () => {}
 
+  /** Starts from a price that is already known, so the first reading has something to compare with. */
+  remember(mint: string, priceUsd: number) {
+    if (!this.#trusted.has(mint)) this.#trusted.set(mint, priceUsd)
+  }
+
   /** False when the second source should be asked: a sudden jump, or a coin seen for the first time. */
   isPlausible({ mint, priceUsd }: PriceTick): boolean {
     const last = this.#trusted.get(mint)
@@ -55,6 +62,8 @@ export class PriceGuard {
     const before = this.#doubts.get(mint)
     const isSame =
       before?.isFall === isFall && (isFall || apart(priceUsd, before.priceUsd) <= AGREE)
+    // The same reading, seen by a second caller, is still one reading.
+    if (isSame && now - before.lastAt < APART_MS) return false
     const doubt: Doubt = {
       isFall,
       priceUsd,

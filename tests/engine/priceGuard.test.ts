@@ -31,6 +31,19 @@ describe('PriceGuard', () => {
       true,
     ])
   })
+  it('counts two callers at the same moment as one reading', () => {
+    const guard = new PriceGuard()
+    guard.accept(at(1), 0)
+    expect(guard.accept(at(0.1), 3000)).toBe(false)
+    expect(guard.accept(at(0.1), 3100)).toBe(false)
+    expect(guard.accept(at(0.1), 6000)).toBe(true)
+  })
+  it('compares the first reading after a restart with the price from before it', () => {
+    const guard = new PriceGuard()
+    guard.remember('coin', 1)
+    expect(guard.accept(at(0.3), 0, at(1))).toBe(false)
+    expect(guard.accept(at(0.3), 3000, at(1))).toBe(true)
+  })
   it('believes a fall at once when a second source agrees', () => {
     const guard = new PriceGuard()
     guard.accept(at(1), 0)
