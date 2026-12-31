@@ -582,6 +582,7 @@ describe.skipIf(!config)('the database', () => {
     const late = await newStore()
     late.savePool({ ...first, endedAt: null })
     await late.settle()
+    expect(late.health.issues).toBe(0)
     const elsewhere = await newStore()
     expect(elsewhere.pools()).toEqual([{ ...first, endedAt: NOON + MIN }, second])
     expect(elsewhere.trades()).toEqual([trade()])
