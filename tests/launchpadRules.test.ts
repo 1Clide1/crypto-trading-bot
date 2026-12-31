@@ -5,6 +5,8 @@ import { idForLabel } from '../shared/launchpads.ts'
 import { allowedChanges, allowedPlan } from '../server/agents/tuning.ts'
 import { funnel, factCheck } from '../server/engine/funnel.ts'
 import { aboutCostPct } from '../server/engine/fills.ts'
+import { EarlyRises } from '../server/earlyRises.ts'
+import { earlyPeakUsd } from '../server/engine/earlyRise.ts'
 import { engine } from '../server/engine/index.ts'
 import { rankCoins } from '../server/engine/priority.ts'
 import { launchpadRows } from '../server/launchpadRows.ts'
@@ -33,6 +35,7 @@ const forbidden: [string, Partial<Candidate>, LaunchpadAccess][] = [
   ['its launchpad has a trick name', { launchpadId: 'constructor' }, 'full'],
   ['it is worth one dollar too little', { mcapUsd: MIN_MCAP_USD - 1 }, 'full'],
   ['its worth is not a number', { mcapUsd: Number.NaN }, 'full'],
+  ['it rose to $1M at once', { earlyRise: 'jumped' }, 'full'],
 ]
 
 beforeEach(() => void vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval'] }))
@@ -48,7 +51,11 @@ describe('coins that may not be used', () => {
     const loose = { ...settings, minMcapUsd: 0, minLiquidityUsd: 0 }
     expect(funnel([coin], loose, new Set(), NOON).survivors).toEqual([])
     expect(factCheck(coin, loose, NOON)).not.toBeNull()
-    expect(rankCoins([coin], loose, nothing, NOON)).toEqual([])
+    // A coin that is only too small is listed at the bottom, and nobody wants to buy it.
+    const listed = rankCoins([coin], loose, nothing, NOON)
+    expect(listed.map(({ status, wantedBy }) => [status, wantedBy])).toEqual(
+      coin.mcapUsd === MIN_MCAP_USD - 1 ? [['small', []]] : [],
+    )
 
     const tryouts = new Tryouts({
       engine,
@@ -56,8 +63,8 @@ describe('coins that may not be used', () => {
       settings: () => loose,
       bundledPct: async () => 0,
     })
-    const listed = { status: 'ready' as const, isTest: false, priority: 90, why: '' }
-    tryouts.note([{ coin, wantedBy: ['scalp'], ...listed }])
+    const ready = { status: 'ready' as const, isTest: false, priority: 90, why: '' }
+    tryouts.note([{ coin, wantedBy: ['scalp'], ...ready }])
     expect(tryouts.mints).toEqual([])
 
     const world = new DeskWorld()
@@ -156,8 +163,12 @@ describe('the feed around $1M', () => {
   it('lets a coin join a little above the minimum and keeps it until it falls under', () => {
     const settings = settingsWith('full')
     const at = (mcapUsd: number, shown: string[]) =>
-      rankCoins([candidate({ mcapUsd })], settings, { ...nothing, shown: new Set(shown) }, NOON)
-        .length
+      rankCoins(
+        [candidate({ mcapUsd })],
+        settings,
+        { ...nothing, shown: new Set(shown) },
+        NOON,
+      ).filter(({ status }) => status !== 'small').length
     const { mint } = candidate()
     expect([at(1.02e6, []), at(1.06e6, []), at(1.02e6, [mint]), at(0.99e6, [mint])]).toEqual([
       0, 1, 1, 0,
@@ -213,6 +224,9 @@ describe('the size day trading looks at first', () => {
   })
 })
 
+const BLANK = '6n4ev4EuFt4E782kJm4kg4D1ENVJmPCzwSA9WiqaGrHh'
+const OTHER = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
+
 describe('Origins', () => {
   const setup = (launchpadId: string | null) => {
     const clock = { now: NOON }
@@ -233,7 +247,7 @@ describe('Origins', () => {
     }
     return { clock, store, confirm, readFees, origins, askBoth }
   }
-  const blank = candidate({ mint: 'Blankpump', launchpad: null, launchpadId: null })
+  const blank = candidate({ mint: BLANK, launchpad: null, launchpadId: null })
 
   it('keeps a coin out until its origin is confirmed, then remembers it', async () => {
     const { origins, confirm, clock, askBoth } = setup('pump-fun')
@@ -272,15 +286,146 @@ describe('Origins', () => {
     await origins.work()
     expect(origins.fill([labelled])[0]!.transferFeePct).toBe(3)
   })
+  it('finds the one coin Solana refuses, and still reads the fees of the others', async () => {
+    const { origins, readFees, clock } = setup('bags')
+    const read = readFees.getMockImplementation()!
+    readFees.mockImplementation((mints) =>
+      mints.includes(BLANK) ? Promise.reject(new Error('Invalid param')) : read(mints),
+    )
+    const coins = [blank, { ...blank, mint: OTHER }, { ...blank, mint: 'not an address' }]
+    for (const turn of [1, 2, 3]) {
+      origins.fill(coins)
+      await origins.work().catch(() => undefined)
+      clock.now = NOON + turn * 12_000
+    }
+    expect(origins.fill(coins).map(({ transferFeePct }) => transferFeePct)).toEqual([null, 1, null])
+    expect(readFees.mock.calls.flat(2)).not.toContain('not an address')
+  })
   it('asks slowly, and only about coins that are large enough', async () => {
     const { origins, confirm, readFees, askBoth } = setup('pump-fun')
-    origins.fill([blank, { ...blank, mint: 'Other' }, { ...blank, mint: 'Small', mcapUsd: 9e5 }])
+    origins.fill([blank, { ...blank, mint: OTHER }, { ...blank, mint: 'Small', mcapUsd: 9e5 }])
     expect(origins.waiting).toBe(2)
     await askBoth()
     await origins.work()
-    expect(readFees.mock.calls).toEqual([[['Blankpump', 'Other']]])
+    expect(readFees.mock.calls).toEqual([[[BLANK, OTHER]]])
     expect(confirm).toHaveBeenCalledTimes(1)
   })
+})
+
+describe('coins that are worth $1M about an hour after they are made', () => {
+  const MIN = 60_000
+  const setup = (peak: number | null = 5e5) => {
+    const clock = { now: NOON }
+    const store = new Store(':memory:')
+    const peakUsd = vi.fn<(coin: Candidate) => Promise<number | null>>(async () => peak)
+    const rises = new EarlyRises({ store, peakUsd, now: () => clock.now })
+    const seen = (ageMinutes: number | null, mcapUsd = 5e6, mint = BLANK) =>
+      rises.fill([candidate({ mint, ageMinutes, mcapUsd, fetchedAt: clock.now })])[0]!.earlyRise
+    return { clock, store, peakUsd, rises, seen }
+  }
+  it('are kept out at once, and for good once a second list says the same', () => {
+    const { clock, store, seen } = setup()
+    expect(seen(60)).toBe('jumped')
+    expect(store.earlyRises().size).toBe(0)
+    clock.now += MIN
+    expect(seen(61)).toBe('jumped')
+    expect(seen(9999, 2e5)).toBe('jumped')
+  })
+  it('are not taken for one after a single wrong value', () => {
+    const { clock, store, seen } = setup()
+    expect(seen(30, 5e6)).toBe('jumped')
+    clock.now += MIN
+    expect(seen(31, 2e5)).toBe('unchecked')
+    clock.now += MIN
+    expect(seen(32, 5e6)).toBe('jumped')
+    expect(store.earlyRises().size).toBe(0)
+  })
+  it.each([
+    [1e6, 'jumped'],
+    [999_999, 'fine'],
+    [null, 'unchecked'],
+  ])('are found later from a peak of %s', async (peak, verdict) => {
+    const { seen, rises, peakUsd, clock } = setup(peak)
+    expect(seen(3 * 60)).toBe('unchecked')
+    await rises.work()
+    expect(seen(3 * 60)).toBe(verdict)
+    clock.now += 15_000
+    await rises.work()
+    expect(peakUsd).toHaveBeenCalledTimes(1)
+  })
+  it('cannot be checked when they are too old or their age is not known', () => {
+    const { seen, rises } = setup()
+    expect([seen(200 * 24 * 60), seen(null), rises.waiting]).toEqual(['old', 'unchecked', 0])
+  })
+  it('are checked slowly, those large enough to buy first', async () => {
+    const { seen, rises, peakUsd } = setup()
+    seen(300, 2e5, 'Small')
+    seen(300, 5e6, 'Large')
+    await rises.work()
+    await rises.work()
+    expect(peakUsd.mock.calls.map(([{ mint }]) => mint)).toEqual(['Large'])
+  })
+  it('are not judged, followed or bought while that is not checked, but are shown', async () => {
+    const coin = candidate({ earlyRise: 'unchecked' })
+    const settings = settingsWith('full')
+    expect(whyNotBuyable(coin, settings)).toMatch(/not checked/)
+    expect(factCheck(coin, settings, NOON)).toMatchObject({ check: 'early-rise' })
+    expect(rankCoins([coin], settings, nothing, NOON)).toHaveLength(1)
+    const world = new DeskWorld()
+    world.facts = { earlyRise: 'unchecked' }
+    await world.offerOne()
+    expect([world.asked.length, world.desk.positions.length]).toEqual([0, 0])
+  })
+
+  /** Candles of five minutes: [minutes after it was made, close]. The coin is worth price × 1M. */
+  const peakOf = (candles: [number, number][]) => {
+    const coin = candidate({ ageMinutes: 600, fetchedAt: NOON, priceUsd: 2, mcapUsd: 2e6 })
+    const born = NOON - 600 * MIN
+    const list = candles.map(([minutes, close]) => {
+      const startedAt = (born + minutes * MIN) / 1000
+      return [startedAt, close, close * 9, close, close, 1]
+    })
+    return earlyPeakUsd(coin, async () => ({ data: { attributes: { ohlcv_list: list } } }))
+  }
+  it('are measured at the end of each candle in the first 90 minutes', async () => {
+    expect(await peakOf([[0, 0.1], [85, 0.8], [90, 7]])).toBeCloseTo(8e5) // prettier-ignore
+    expect(await peakOf([[0, 0.1], [85, 1.2]])).toBeCloseTo(1.2e6) // prettier-ignore
+  })
+  it('are unknown without candles, unless the pool opened later at a low price', async () => {
+    expect(await peakOf([])).toBeNull()
+    expect(await peakOf([[200, 0.05]])).toBeCloseTo(5e4)
+    expect(await peakOf([[200, 3]])).toBeNull()
+  })
+})
+
+describe('coins under $1M', () => {
+  const settings = settingsWith('full')
+  const rank = (facts: Partial<Candidate>[]) =>
+    rankCoins(
+      facts.map((fact, index) => candidate({ mint: `M${index}`, ...fact })),
+      settings,
+      nothing,
+      NOON,
+    )
+  it('are listed below every other coin, whatever their quality', () => {
+    const rows = rank([{ mcapUsd: 9e5 }, { organicScore: 0, holderCount: 1 }, { mcapUsd: 2e5 }])
+    expect(rows.map(({ coin, status }) => [coin.mint, status === 'small'])).toEqual([
+      ['M1', false],
+      ['M0', true],
+      ['M2', true],
+    ])
+  })
+  it.each<[string, Partial<Candidate>]>([
+    ['tiny', { mcapUsd: 99_999 }],
+    ['hard to sell', { liquidityUsd: 14_999 }],
+    ['still being made', { mintAuthorityDisabled: false }],
+    ['easy to freeze', { freezeAuthorityDisabled: false }],
+    ['owned by a few', { topHoldersPct: 60 }],
+    ['too quick at first', { earlyRise: 'jumped' }],
+    ['from a launchpad that is off', { launchpadId: 'heaven' }],
+  ])('are not even shown when %s', (_why, facts) =>
+    expect(rank([{ mcapUsd: 5e5, ...facts }])).toEqual([]),
+  )
 })
 
 describe('PriceLog', () => {

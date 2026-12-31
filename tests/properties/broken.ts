@@ -493,6 +493,36 @@ export const BROKEN: Broken[] = [
     `    const was`,
     'thirdReview',
   ),
+  broken(
+    'A coin worth $1M about an hour after it was made is never shown',
+    'shared/coinRules.ts',
+    `  if (coin.earlyRise === 'jumped')`,
+    `  if (false as boolean)`,
+    'tests/launchpadRules',
+  ),
+  broken(
+    'A coin is not bought before its early rise is checked',
+    'shared/coinRules.ts',
+    `  earlyRise === 'fine' || earlyRise === 'old'`,
+    `  earlyRise !== 'jumped'`,
+    'tests/launchpadRules',
+  ),
+  broken(
+    'The database refuses a coin that rose too fast',
+    'server/db/migrations/0004_early_rise.ts',
+    `early_rise = 'jumped' and`,
+    `false and`,
+    'store',
+  ),
+  broken(
+    'A coin under $1M is never wanted',
+    'server/engine/priority.ts',
+    `  status: 'small',
+  wantedBy: [],`,
+    `  status: 'ready',
+  wantedBy: ['scalp'],`,
+    'tests/launchpadRules',
+  ),
 ]
 
 /** Breaks the rule numbered BREAK while the file is loaded. Nothing on disk changes. */
