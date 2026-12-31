@@ -83,6 +83,7 @@ What was asked for, and where it stands. The plan itself is in [LEARNING_LOOP.md
 | The feed offers as many coins as the model can compare                         | Built                                                                                                                 |
 | Splash screen and guided first start with a character                          | Not started. Comes last                                                                                               |
 | ChatGPT looks for improvements in the learning loop once it is finished        | Not started, step 12                                                                                                  |
+| One learning loop for the whole app, later with real money too                 | Rule written. First on paper: confirmed by a whole round and the code reviewer                                        |
 | Design overhaul by ChatGPT: cohesive, modern, not generic                      | Not started. Last of all, after the splash screen and the guide, which it checks as well                              |
 | Light and dark as an icon instead of a named button                            | Not started, part of the design overhaul                                                                              |
 | Hourly, daily, monthly, yearly and all-time tests: back, blind and future      | Results per period, backtests and blind test at three lengths built, v0.8.0. The future test for longer trades is not |
