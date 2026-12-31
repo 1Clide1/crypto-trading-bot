@@ -1468,7 +1468,14 @@ export class Desk {
       const held = this.positions.find((entry) => entry.id === id)
       if (held) this.#sell({ ...held, lastPrice: price, lastPriceAt: at }, exit, at)
     }
-    const { last, peakPrice, doubtedAt } = found
+    const { last, peakPrice, doubtedAt, isFirstUnsure } = found
+    if (isFirstUnsure)
+      this.say(
+        'desk',
+        'warn',
+        `${open.symbol} touched its stop or a target around the moment the app lost its prices. Whether that was before or after is not known, so nothing was sold because of it.`,
+        open.mint,
+      )
     if (doubtedAt !== null)
       this.say(
         'desk',

@@ -73,6 +73,30 @@ describe('what happened while nobody watched', () => {
     const before = candles([[0.5, 2]], NOON - 5 * MIN)
     expect(look(before)).toMatchObject({ sales: [], last: null })
   })
+  it('looks into the candle in which the prices stopped', () => {
+    // An hour long, and the app went away after 40 minutes.
+    const seen = { lastPriceAt: NOON + 40 * MIN, lowPrice: 0.97, peakPrice: 1.05 }
+    const hours = (low: number, high: number, from = NOON): CandleBar[] => [
+      { ...{ t: from, o: 1, l: low, h: high, c: 1 }, v: null },
+      { ...{ t: from + HOUR, o: 1, l: 0.99, h: 1.01, c: 1 }, v: null },
+    ]
+    // Never seen that low, so it was after: the stop of -8% was passed.
+    const crash = look(hours(0.8, 1.05), seen)
+    expect(crash.sales).toMatchObject([{ exit: { reason: 'stop', sellFraction: 1 } }])
+    expect(crash.sales[0]).toMatchObject({ at: seen.lastPriceAt })
+    expect(crash.sales[0]!.price).toBeCloseTo(0.92)
+    // Nothing new in it.
+    expect(look(hours(0.97, 1.05), seen)).toMatchObject({ isFirstUnsure: false })
+    // A high never becomes a profit, and a low from before the buy is no loss.
+    expect(look(hours(0.97, 1.3), seen)).toMatchObject({ sales: [], isFirstUnsure: true })
+    const older = look(hours(0.8, 1.05, NOON - 10 * MIN), seen)
+    expect(older).toMatchObject({ sales: [], isFirstUnsure: true })
+    const without = { lastPriceAt: seen.lastPriceAt, peakPrice: 1.05 }
+    expect(look(hours(0.8, 1.05), without)).toMatchObject({ sales: [], isFirstUnsure: true })
+    // Watched to its end: what the app saw counts, not another source.
+    const watched = { ...seen, lastPriceAt: NOON + HOUR }
+    expect(look(hours(0.8, 1.05), watched)).toMatchObject({ sales: [], isFirstUnsure: false })
+  })
   it('never sells more than there is, and nothing after everything is sold', () =>
     holds(
       fc.array(

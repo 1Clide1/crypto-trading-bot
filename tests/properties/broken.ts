@@ -291,6 +291,13 @@ export const BROKEN: Broken[] = [
     'tests/briefing',
   ),
   broken(
+    'A stop passed right after the last price is found',
+    'server/engine/downtime.ts',
+    `isStopped: isLow && isKnown`,
+    `isStopped: false`,
+    'tests/downtime',
+  ),
+  broken(
     'Too few similar coins say nothing',
     'server/tradeProjection.ts',
     `coins.length >= RULES.enoughCoins)`,

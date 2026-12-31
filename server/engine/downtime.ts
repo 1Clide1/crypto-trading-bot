@@ -29,6 +29,8 @@ export interface CaughtUp {
   last: { price: number; at: number } | null
   /** When a price was found that nothing confirms, so what it would have sold is not known. */
   doubtedAt: number | null
+  /** Whether a stop or target was passed just after the last price is not known. */
+  isFirstUnsure: boolean
 }
 const REASON: Record<'stop' | 'trail' | 'target' | 'time', ExitReason> = {
   ...{ stop: 'stop', trail: 'trail', target: 'take-profit', time: 'time' },
@@ -62,6 +64,29 @@ export function believable(
 }
 
 /**
+ * The candle in which the prices stopped holds what was seen and what was not. Its low is new when
+ * it is under everything that was seen since buying: then the stop was passed after that. A high is
+ * only called unknown, because another source being a little higher must not become a profit.
+ */
+function splitCandle(position: Position, bars: CandleBar[], stopPrice: number, target: number) {
+  const { openedAt, lastPriceAt, lowPrice, peakPrice } = position
+  const split = bars
+    .filter(({ t: at }) => at < lastPriceAt)
+    .reduce<CandleBar | null>((last, bar) => (last && last.t > bar.t ? last : bar), null)
+  const starts = bars.map(({ t: at }) => at).toSorted((left, right) => left - right)
+  const lengthMs = Math.min(...starts.slice(1).map((at, index) => at - starts[index]!))
+  // One that was over already was watched to its end, and is judged by what was seen.
+  if (!split || !(split.t + lengthMs > lastPriceAt)) return { isStopped: false, isUnsure: false }
+  const isLow = split.l <= stopPrice
+  // Prices from before the buy say nothing about this trade.
+  const isKnown = split.t >= openedAt && lowPrice !== undefined && lowPrice > stopPrice
+  return {
+    isStopped: isLow && isKnown,
+    isUnsure: (isLow && !isKnown) || (split.h >= target && peakPrice < target),
+  }
+}
+
+/**
  * What would have been sold while nobody watched, from the candles of that time. When a stop and a
  * target were both passed within one candle, the stop counts, because nobody knows which came first.
  */
@@ -73,7 +98,6 @@ export function catchUp(
 ): CaughtUp {
   const plan = strategyById(position.strategy).exit
   const { entryPrice, peakPrice, openedAt, tokens, tokensRemaining } = position
-  // The candle of the last known price also holds prices from before it, which were seen already.
   const unseen = believable(
     bars
       .filter(({ t: at }) => at >= position.lastPriceAt && at < now)
@@ -81,14 +105,32 @@ export function catchUp(
     position.lastPrice,
   )
   const newest = unseen.at(-1)
+  const stopPrice = entryPrice * (1 - cappedStopPct(position.strategy, settings) / 100)
+  const targets = plan.takeProfits
+    .slice(position.takeProfitsHit)
+    .map(({ atPct, sellFraction }) => ({
+      price: entryPrice * (1 + atPct / 100),
+      fraction: sellFraction >= 1 ? 1 : Math.min(1, (sellFraction * tokens) / tokensRemaining),
+    }))
+  const split = splitCandle(position, bars, stopPrice, targets[0]?.price ?? Infinity)
+  const last = newest ? { price: newest.c, at: newest.t } : null
+  if (split.isStopped && last) {
+    const detail = 'It happened right after the app lost its prices, and was found in the candles.'
+    return {
+      sales: [
+        {
+          exit: { sellFraction: 1, reason: 'stop', detail },
+          price: stopPrice,
+          at: position.lastPriceAt,
+        },
+      ],
+      ...{ peakPrice, doubtedAt: null, isFirstUnsure: false, last },
+    }
+  }
   const { hits, peakPrice: peak } = replayGap(
     {
       ...{ entryPrice, peakPrice, openedAt, trail: plan.trail },
-      stopPrice: entryPrice * (1 - cappedStopPct(position.strategy, settings) / 100),
-      targets: plan.takeProfits.slice(position.takeProfitsHit).map(({ atPct, sellFraction }) => ({
-        price: entryPrice * (1 + atPct / 100),
-        fraction: sellFraction >= 1 ? 1 : Math.min(1, (sellFraction * tokens) / tokensRemaining),
-      })),
+      ...{ stopPrice, targets },
       timeLimitMs: plan.maxHoldMinutes * MINUTE,
     },
     unseen,
@@ -103,6 +145,7 @@ export function catchUp(
   return {
     ...{ sales, peakPrice: peak },
     doubtedAt: unseen.find(({ isDoubted }) => isDoubted)?.t ?? null,
-    last: newest ? { price: newest.c, at: newest.t } : null,
+    isFirstUnsure: split.isUnsure,
+    last,
   }
 }
