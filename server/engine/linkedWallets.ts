@@ -36,11 +36,12 @@ async function measure(mint: string, report: unknown): Promise<number | null> {
   const program = str(asRecord(report)?.tokenProgram)
   const supply = num(asRecord(asRecord(report)?.token)?.supply)
   if (!program || !supply) return null
-  const wallets = walletsIn(
-    await fetchJson(`https://api.rugcheck.xyz/v1/tokens/${mint}/insiders/graph`, {
-      minIntervalMs: 250,
-    }),
-  )
+  const networks = await fetchJson(`https://api.rugcheck.xyz/v1/tokens/${mint}/insiders/graph`, {
+    minIntervalMs: 250,
+  })
+  // RugCheck answers null when it found no networks. Anything else unreadable stays unknown.
+  if (networks !== null && !Array.isArray(networks)) return null
+  const wallets = walletsIn(networks)
   if (!wallets.length) return 0
   if (wallets.length > MOST_WALLETS) return null
   const encoder = getAddressEncoder()

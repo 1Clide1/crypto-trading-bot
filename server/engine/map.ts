@@ -141,12 +141,12 @@ export function applyRugcheck(candidate: Candidate, raw: unknown): Candidate {
 
   const token = asRecord(report.token)
   const mintAuthorityDisabled =
-    candidate.mintAuthorityDisabled === null && token
-      ? token.mintAuthority == null
+    candidate.mintAuthorityDisabled === null && token && 'mintAuthority' in token
+      ? token.mintAuthority === null
       : candidate.mintAuthorityDisabled
   const freezeAuthorityDisabled =
-    candidate.freezeAuthorityDisabled === null && token
-      ? token.freezeAuthority == null
+    candidate.freezeAuthorityDisabled === null && token && 'freezeAuthority' in token
+      ? token.freezeAuthority === null
       : candidate.freezeAuthorityDisabled
 
   return {
