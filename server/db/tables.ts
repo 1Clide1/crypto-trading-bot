@@ -268,6 +268,7 @@ export interface Tables {
     confidence: MaybeExact
     picked_by: string | null
     is_practice: boolean
+    fit_pct: MaybeExact
     proceeds_usd: MaybeExact
     pnl_usd: MaybeExact
     pnl_pct: MaybeExact

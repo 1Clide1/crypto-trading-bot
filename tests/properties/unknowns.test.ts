@@ -6,6 +6,7 @@ import { factCheck, funnel, preEnrichFacts } from '../../server/engine/funnel.ts
 import { mapJupiterToken, mapPriceResponse } from '../../server/engine/map.ts'
 import { scoreCandidate } from '../../server/engine/score.ts'
 import { signalsFor } from '../../server/engine/strategies.ts'
+import { RULES } from '../../shared/playbook.ts'
 import { DEFAULT_SETTINGS } from '../../shared/types.ts'
 import type { Candidate } from '../../shared/types.ts'
 import { between, holds } from './check.ts'
@@ -121,8 +122,10 @@ describe('unknowns', () => {
         expect(candidate.mcapUsd).toBeGreaterThanOrEqual(minMcapUsd)
         expect(candidate.mcapUsd).toBeLessThanOrEqual(maxMcapUsd)
         expect(candidate.liquidityUsd).toBeGreaterThanOrEqual(minLiquidityUsd)
-        expect(score.total).toBeGreaterThanOrEqual(minScore)
-        expect(signals.some(({ enter }) => enter)).toBe(true)
+        // Quality and entry may be missed by a little, and nothing else.
+        const least = RULES.closeEnoughPct
+        expect(score.total).toBeGreaterThanOrEqual((minScore * least) / 100 - 1e-9)
+        expect(signals.some(({ closePct }) => closePct >= least)).toBe(true)
         expect(preEnrichFacts(candidate, DEFAULT_SETTINGS, START)).toBeNull()
       }
     }))

@@ -10,6 +10,7 @@ import {
 } from '../../shared/coinRules.ts'
 import type { CapGroup } from '../../shared/coinRules.ts'
 import { CHART_RANGES, RANGE_NAMES } from '../../shared/chartRanges.ts'
+import { LaunchpadIcon } from './LaunchpadIcon.tsx'
 import { nameOfLaunchpad } from '../../shared/launchpads.ts'
 import { paysHolders, rewardYearPct } from '../../shared/market.ts'
 import type { CoinEarnings } from '../../shared/market.ts'
@@ -129,7 +130,8 @@ function Row({ coin, act }: { coin: FeedCoin; act: Act }) {
           {Math.round(coin.priority)}
         </b>
         <span className="min-w-0">
-          <span className="flex flex-wrap items-baseline gap-x-2">
+          <span className="flex flex-wrap items-center gap-x-2">
+            {coin.launchpadId && <LaunchpadIcon id={coin.launchpadId} isTest={coin.isTest} />}
             <b className="max-w-full truncate text-[15px] leading-tight" title={coin.name}>
               {coin.symbol}
             </b>
@@ -163,10 +165,13 @@ function Row({ coin, act }: { coin: FeedCoin; act: Act }) {
                 <span className="md:hidden">Not checked</span>
               </b>
             )}
-            {coin.launchpadId && (
-              <span className="shrink-0 text-[13px] leading-tight text-soft max-md:hidden">
-                {nameOfLaunchpad(coin.launchpadId)}
-              </span>
+            {coin.status === 'close' && (
+              <b
+                className="rounded-full bg-violet px-2 text-[13px] leading-tight text-on-fill"
+                title="It nearly meets the rules. The agents may buy it on paper, to learn from."
+              >
+                {coin.fitPct}% match
+              </b>
             )}
           </span>
           <span className="block truncate text-[13px] leading-tight text-soft" title={coin.why}>
@@ -266,20 +271,60 @@ function Saved({ desk, act }: { desk: DeskSnapshot; act: Act }) {
   )
 }
 
+interface SectionInfo {
+  label: string
+  hint: string
+  has: (coin: FeedCoin, desk: DeskSnapshot) => boolean
+}
+const SECTION_NAMES = ['all', 'ready', 'close', 'rising', 'falling', 'saved'] as const
+type Section = (typeof SECTION_NAMES)[number]
+/** Parts of the feed, for a user who chooses by hand. The agents read all of it as one list. */
+const SECTIONS: Record<Section, SectionInfo> = {
+  all: { label: 'All', hint: 'The whole feed, best first', has: () => true },
+  ready: {
+    label: 'Ready',
+    hint: 'A strategy wants to buy it now',
+    has: ({ status }) => status === 'ready',
+  },
+  close: {
+    label: 'Nearly',
+    hint: 'It meets most of the rules',
+    has: ({ status }) => status === 'close',
+  },
+  rising: {
+    label: 'Rising',
+    hint: 'Up in 5 minutes and in the last hour, with more buys than sells',
+    has: ({ change5mPct, change1hPct, buys, sells }) =>
+      (change5mPct ?? 0) > 0 && (change1hPct ?? 0) > 0 && buys > sells,
+  },
+  falling: {
+    label: 'Falling',
+    hint: 'Down 10% or more in the last hour',
+    has: ({ change1hPct }) => (change1hPct ?? 0) <= -10,
+  },
+  saved: {
+    label: 'Saved',
+    hint: 'Coins you saved',
+    has: ({ mint }, { saved }) => saved.some((coin) => coin.mint === mint),
+  },
+}
+
 function Feed({ desk, act }: { desk: DeskSnapshot; act: Act }) {
   const list = useRef<HTMLUListElement>(null)
   const [group, setGroup] = useState<CapGroup | 'small' | null>(null)
   const [launchpad, setLaunchpad] = useState('')
+  const [section, setSection] = useState<Section>('all')
   const { scroll } = desk.terminal
   const { coins } = desk.marketFeed
   const shown = coins.filter(
     (coin) =>
       (!group || (capGroupOf(coin.mcapUsd) ?? 'small') === group) &&
-      (!launchpad || coin.launchpadId === launchpad),
+      (!launchpad || coin.launchpadId === launchpad) &&
+      SECTIONS[section].has(coin, desk),
   )
   const launchpads = [...new Set(coins.flatMap(({ launchpadId }) => launchpadId ?? []))]
   if (launchpad && !launchpads.includes(launchpad)) launchpads.push(launchpad)
-  const isFiltered = group !== null || launchpad !== ''
+  const isFiltered = group !== null || launchpad !== '' || section !== 'all'
   useEffect(() => {
     // A filter is only for the user's own view, so the agents' place in the list does not fit it.
     if (isFiltered) return
@@ -290,6 +335,20 @@ function Feed({ desk, act }: { desk: DeskSnapshot; act: Act }) {
     <>
       <Tried desk={desk} />
       <Saved desk={desk} act={act} />
+      <div role="group" aria-label="Part of the feed" className="flex flex-wrap gap-1 px-5 pt-3">
+        {SECTION_NAMES.map((id) => (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={section === id}
+            title={SECTIONS[id].hint}
+            onClick={() => setSection(id)}
+            className={`min-h-9 rounded-full px-3 text-[14px] font-medium ${section === id ? 'bg-violet text-on-fill' : 'bg-well hover:brightness-110'}`}
+          >
+            {SECTIONS[id].label} {coins.filter((coin) => SECTIONS[id].has(coin, desk)).length}
+          </button>
+        ))}
+      </div>
       <div className="flex flex-wrap items-center gap-2 px-5 pt-3">
         <div role="group" aria-label="Show coins worth" className="flex flex-wrap gap-1">
           {[{ id: null, label: 'All sizes' }, ...CAP_GROUPS, SMALL_GROUP].map(({ id, label }) => (

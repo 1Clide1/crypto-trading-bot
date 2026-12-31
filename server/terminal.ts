@@ -4,7 +4,8 @@ import { LOOK_REASONS } from '../shared/looks.ts'
 import type { LookReason } from '../shared/looks.ts'
 import type { PageView } from './agents/pilot.ts'
 
-const ROWS_IN_VIEW = 12
+/** What stays in sight above the coin that is opened. */
+const ROWS_ABOVE = 3
 /** Long enough for a person watching to see the pointer arrive before the page changes. */
 const GESTURE_MS = 900
 const BARS_MAX_AGE_MS = 30_000
@@ -37,6 +38,18 @@ const opposite = (value: boolean | null) => (value === null ? 'unknown' : value 
 const percent = (value: number | null) => (value === null ? 'unknown' : `${value.toFixed(1)}%`)
 const dollars = (value: number) => `$${Math.round(value).toLocaleString('en-US')}`
 
+const short = (usd: number) =>
+  usd >= 1e6 ? `$${(usd / 1e6).toFixed(1)}M` : `$${Math.round(usd / 1e3)}K`
+const change = (value: number | null) =>
+  value === null ? '?' : `${value > 0 ? '+' : ''}${value.toFixed(1)}`
+function lineOf(coin: FeedCoin): string {
+  // Names are written by strangers, so only plain letters and numbers get through.
+  const name = coin.symbol.replace(/[^\p{L}\p{N}]/gu, '').slice(0, 14)
+  const changes = [coin.change5mPct, coin.change1hPct, coin.change24hPct].map(change).join(' / ')
+  const status = coin.status === 'close' ? `close ${coin.fitPct}%` : coin.status
+  return `${name} ${short(coin.mcapUsd)}, ${changes}, ${coin.buys}-${coin.sells}, ${short(coin.liquidityUsd)}, ${Math.round(coin.priority)}, ${status}, ${coin.why}`
+}
+
 /**
  * The app's own trading screen: a live feed, coin pages and charts on real market data. Agents
  * and the user work it through the same few actions, and its state is what the page shows.
@@ -66,19 +79,12 @@ export class Terminal {
     return this.#deps.mayAct()
   }
 
+  /** The whole feed in short lines, so one question is enough to go through all of it. */
   look(): PageView {
-    const { page, scroll } = this.state
-    const visible = page === 'feed' ? this.#deps.rows().slice(scroll, scroll + ROWS_IN_VIEW) : []
+    const usable = this.#deps.rows().filter(({ status }) => status !== 'done')
     return {
-      page,
-      coins: visible.map((coin) => {
-        const name = coin.symbol.replace(/[^\p{L}\p{N}]/gu, '').slice(0, 14)
-        const moves = `5m ${percent(coin.change5mPct)}, 1h ${percent(coin.change1hPct)}`
-        return {
-          mint: coin.mint,
-          text: `${name} ${dollars(coin.mcapUsd)} cap, ${moves}, ${coin.buys} buys ${coin.sells} sells, priority ${Math.round(coin.priority)}, ${coin.status}: ${coin.why}`,
-        }
-      }),
+      page: this.state.page,
+      coins: usable.map((coin) => ({ mint: coin.mint, text: lineOf(coin) })),
     }
   }
 
@@ -86,10 +92,10 @@ export class Terminal {
     this.#turn = Symbol()
     this.#update({ page: 'feed', coin: null })
   }
-  scroll(direction: 'up' | 'down') {
-    const step = direction === 'down' ? ROWS_IN_VIEW : -ROWS_IN_VIEW
-    const last = Math.max(0, this.#deps.rows().length - ROWS_IN_VIEW)
-    this.#update({ scroll: Math.min(last, Math.max(0, this.state.scroll + step)) })
+  /** Moves the list to a coin, so someone watching sees which one is opened. */
+  reveal(mint: string) {
+    const row = this.#deps.rows().findIndex((coin) => coin.mint === mint)
+    if (row >= 0) this.#update({ scroll: Math.max(0, row - ROWS_ABOVE) })
   }
 
   #reasonOf = (coin: Candidate) => this.#deps.reasonOf?.(coin) ?? null

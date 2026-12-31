@@ -72,7 +72,7 @@ export class ModelTrials {
     // A coin that was asked about shortly before gives the same answer again, not a new one.
     const chosen = coins().find(
       ({ coin, status }) =>
-        (status === 'ready' || status === 'waiting') && looks.startTrial(coin, now),
+        ['ready', 'close', 'waiting'].includes(status) && looks.startTrial(coin, now),
     )
     if (!chosen) return false
     this.#askedAt = now

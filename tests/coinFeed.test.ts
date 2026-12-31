@@ -66,7 +66,7 @@ describe('coins the app has met', () => {
 describe('the places in the feed', () => {
   const entry = (launchpadId: string, priority: number): RankedCoin => ({
     ...{ coin: candidate({ mint: `${launchpadId}${priority}`, launchpadId }), priority },
-    ...{ status: 'waiting', wantedBy: [], isTest: false, why: '' },
+    ...{ status: 'waiting', wantedBy: [], isTest: false, fitPct: 100, why: '' },
   })
   it('go to the best coins, but every launchpad keeps five', () => {
     const many = Array.from({ length: 50 }, (_, index) => entry('many', 100 - index))

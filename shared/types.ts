@@ -103,6 +103,8 @@ export interface FunnelResult {
 export interface EntrySignal {
   strategy: StrategyId
   enter: boolean
+  /** How close the coin is to what this strategy asks, 0 to 100. 100: it wants to buy. */
+  closePct: number
   strength: number
   reason: string
 }
@@ -163,6 +165,8 @@ export interface Position {
   launchpadId?: string
   /** Bought by a strategy that is not proven yet, at half size. Never copied with real money. */
   isPractice?: boolean
+  /** Under 100: it only nearly met the rules when it was bought. */
+  fitPct?: number
   /** The number of the pool that paid for it. */
   pool?: number
 }
@@ -228,6 +232,8 @@ export interface Trade {
   /** Market cap at the moment of buying. */
   entryMcapUsd?: number
   isPractice?: boolean
+  /** Under 100: it only nearly met the rules when it was bought. */
+  fitPct?: number
   /** The number of the pool that paid for it. */
   pool?: number
 }
@@ -624,16 +630,20 @@ export interface FeedCoin {
   /** 0 to 100. The feed is sorted by it. */
   priority: number
   status: FeedStatus
+  fitPct: number
   why: string
 }
 /**
  * ready: a strategy wants to buy it now. done: not available again, or not for a while. small: under
  * $1M, so it is only shown.
  */
-export type FeedStatus = 'ready' | 'waiting' | 'done' | 'small'
+/** close: it nearly meets the rules, so it may be bought on paper to learn from. */
+export type FeedStatus = 'ready' | 'close' | 'waiting' | 'done' | 'small'
 export interface RankedCoin {
   coin: Candidate
   status: FeedStatus
+  /** How close it is to the rules of the strategies the feed looks for, 0 to 100. */
+  fitPct: number
   /** Strategies that want to buy it, even if the desk already has or recently turned it down. */
   wantedBy: StrategyId[]
   isTest: boolean

@@ -263,6 +263,7 @@ export async function readHistory(db: Database, callsSince: number): Promise<His
               ...known('pickedBy', row.picked_by),
               ...known('entryMcapUsd', maybe(row.entry_mcap_usd)),
               ...(row.is_practice ? { isPractice: true } : {}),
+              ...known('fitPct', maybe(row.fit_pct)),
               ...known('pool', row.pool),
             },
           ]
@@ -303,6 +304,7 @@ export async function readHistory(db: Database, callsSince: number): Promise<His
           ...known('pickedBy', row.picked_by),
           ...known('entryMcapUsd', maybe(row.entry_mcap_usd)),
           ...(row.is_practice ? { isPractice: true } : {}),
+          ...known('fitPct', maybe(row.fit_pct)),
           ...known('pool', row.pool),
         },
       ]

@@ -1,6 +1,8 @@
+import { RULES } from '../../shared/playbook.ts'
 import type {
   Candidate,
   EntrySignal,
+  ScoredCandidate,
   Settings,
   StrategyId,
   StrategyInfo,
@@ -85,6 +87,13 @@ function rising(pct: number | null, min: number): boolean {
   return pct !== null && pct >= min
 }
 
+/** 1 when the value is there, and less the further it is away. width: where nothing is left. */
+const near = (value: number, wanted: number, width: number) =>
+  Math.min(1, Math.max(0, 1 - (wanted - value) / width))
+/** The worst of its parts decides, so one good figure cannot hide a poor one. */
+const closeness = (enter: boolean, parts: number[]) =>
+  enter ? 100 : Math.min(99, Math.floor(Math.min(...parts) * 100))
+
 export function signalsFor(coin: Candidate): EntrySignal[] {
   const m5 = coin.m5.priceChangePct
   const h1 = coin.h1.priceChangePct
@@ -102,10 +111,34 @@ export function signalsFor(coin: Candidate): EntrySignal[] {
   const isCollapsing = m5 !== null && m5 <= -25
   const reboundEnter = !isCollapsing && ((h1 !== null && h1 <= -15) || (m5 !== null && m5 <= -5))
 
+  const buyers = coin.m5.buyVolumeUsd / Math.max(coin.m5.sellVolumeUsd, 1)
+  const close = {
+    scalp: closeness(scalpEnter, [
+      m5 === null ? 0 : near(m5, 3, 3),
+      h1 === null ? 0 : near(h1, 0, 5),
+      near(buyers, 1, 1),
+    ]),
+    pullback: closeness(pullbackEnter, [
+      h1 === null ? 0 : near(h1, 5, 5),
+      m5 === null ? 0 : Math.min(near(-m5, 1, 1), near(m5, -8, 8)),
+      h6 === null ? 1 : near(h6, -5, 10),
+    ]),
+    runner: closeness(runnerEnter, [
+      h1 === null ? 0 : near(h1, 8, 8),
+      h6 === null ? 0 : near(h6, 15, 15),
+      m5 === null ? 1 : near(m5, 0, 3),
+    ]),
+    rebound: closeness(reboundEnter, [
+      isCollapsing ? 0 : 1,
+      Math.max(h1 === null ? 0 : near(-h1, 15, 15), m5 === null ? 0 : near(-m5, 5, 5)),
+    ]),
+  }
+
   return [
     {
       strategy: 'scalp',
       enter: scalpEnter,
+      closePct: close.scalp,
       strength: scalpEnter && m5 !== null ? Math.min(1, m5 / 12) : 0,
       reason: scalpEnter
         ? `5m ${m5!.toFixed(2)}% with 1h still green and buy volume leading`
@@ -114,6 +147,7 @@ export function signalsFor(coin: Candidate): EntrySignal[] {
     {
       strategy: 'pullback',
       enter: pullbackEnter,
+      closePct: close.pullback,
       strength: pullbackEnter ? Math.min(1, (pullbackHour / 20) * (-pullbackDip / 8)) : 0,
       reason: pullbackEnter
         ? `1h ${pullbackHour.toFixed(2)}% uptrend with a 5m dip of ${pullbackDip.toFixed(2)}%`
@@ -122,6 +156,7 @@ export function signalsFor(coin: Candidate): EntrySignal[] {
     {
       strategy: 'runner',
       enter: runnerEnter,
+      closePct: close.runner,
       strength:
         runnerEnter && h1 !== null && h6 !== null ? Math.min(1, (h1 / 25 + h6 / 40) / 2) : 0,
       reason: runnerEnter
@@ -131,6 +166,7 @@ export function signalsFor(coin: Candidate): EntrySignal[] {
     {
       strategy: 'rebound',
       enter: reboundEnter,
+      closePct: close.rebound,
       strength: reboundEnter ? Math.min(1, Math.max(-(h1 ?? 0) / 40, -(m5 ?? 0) / 15)) : 0,
       reason: reboundEnter
         ? `sharp fall: 1h ${h1?.toFixed(2) ?? 'unknown'}%, 5m ${m5?.toFixed(2) ?? 'unknown'}%`
@@ -145,3 +181,25 @@ export const EXPECTED_MOVE_PCT: Record<StrategyId, number> = {
   runner: 50,
   rebound: 12,
 }
+
+/** How much of the quality the rules ask for a coin has. */
+export const qualityPct = (total: number, { minScore }: Pick<Settings, 'minScore'>): number =>
+  minScore > 0 ? Math.min(100, (total / minScore) * 100) : 100
+/** How close a coin is to being bought by one of these strategies. */
+export const fitPctOf = (
+  { score, signals }: Pick<ScoredCandidate, 'score' | 'signals'>,
+  settings: Pick<Settings, 'minScore'>,
+  strategy: StrategyId | 'any',
+): number =>
+  Math.floor(
+    Math.min(
+      qualityPct(score.total, settings),
+      Math.max(
+        0,
+        ...signals
+          .filter((signal) => strategy === 'any' || signal.strategy === strategy)
+          .map(({ closePct }) => closePct),
+      ),
+    ),
+  )
+export const isCloseEnough = (pct: number): boolean => pct >= RULES.closeEnoughPct

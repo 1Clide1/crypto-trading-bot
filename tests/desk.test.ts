@@ -90,6 +90,7 @@ const feedCoin: FeedCoin = {
   launchpad: 'pump.fun',
   launchpadId: 'pump-fun',
   isTest: false,
+  fitPct: 100,
   earlyRise: 'fine',
   priority: 80,
   status: 'ready',
@@ -143,7 +144,13 @@ function setup(
           candidate: coin,
           score: { total: 80, parts: [] },
           signals: [
-            { strategy: options.strategy ?? 'scalp', enter: true, strength: 1, reason: '' },
+            {
+              strategy: options.strategy ?? 'scalp',
+              enter: true,
+              closePct: 100,
+              strength: 1,
+              reason: '',
+            },
           ],
         },
       ],
@@ -439,6 +446,7 @@ describe('desk', () => {
           {
             strategy: candidate.mint === 'B' ? 'runner' : 'scalp',
             enter: true,
+            closePct: 100,
             strength: 1,
             reason: '',
           },
@@ -493,7 +501,7 @@ describe('desk', () => {
   })
   it('leaves coins under $1M out of what the agents hear about the feed', async () => {
     const { desk, market, tune } = setup()
-    const row = { wantedBy: [], isTest: false, priority: 1, why: '' }
+    const row = { wantedBy: [], isTest: false, fitPct: 100, priority: 1, why: '' }
     const small = { ...coin, mint: 'Small', launchpad: 'small.fun', mcapUsd: 5e5 }
     desk.start()
     desk.onFeed([

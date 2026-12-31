@@ -8,7 +8,7 @@ import type {
 } from '../../shared/types.ts'
 import { describePlan, playbook } from '../../shared/playbook.ts'
 
-/** What an agent can see on the trading screen. */
+/** What an agent can see on the trading screen: always the whole feed, also while a coin is open. */
 export interface PageView {
   page: 'feed' | 'coin'
   coins: { mint: string; text: string }[]
@@ -17,7 +17,6 @@ export interface PageView {
 /** Everything an agent can ask the trading screen to do. Anything else is refused. */
 export type PilotCommand =
   | { action: 'open_feed' }
-  | { action: 'scroll'; direction: 'up' | 'down' }
   | { action: 'open_coin'; mint: string; label: string }
   | { action: 'consider_buying' }
   | { action: 'sell'; positionId: string; symbol: string }
@@ -34,7 +33,7 @@ export interface FeedNotes {
   record: StrategyRecord[]
 }
 
-const ACTIONS = ['open_feed', 'scroll', 'open_coin', 'consider_buying', 'sell', 'wait'] as const
+const ACTIONS = ['open_feed', 'open_coin', 'consider_buying', 'sell', 'wait'] as const
 
 export const PILOT_SCHEMA = {
   type: 'object',
@@ -42,8 +41,7 @@ export const PILOT_SCHEMA = {
     action: { type: 'string', enum: [...ACTIONS] },
     target: {
       type: 'string',
-      description:
-        'open_coin: the coin number. scroll: up or down. sell: the position number. Otherwise empty.',
+      description: 'open_coin: the coin number. sell: the position number. Otherwise empty.',
     },
     reason: { type: 'string', description: 'Why, in at most 18 plain words.' },
   },
@@ -56,12 +54,11 @@ export const pilotPrompt = (
 ) => `You work the screen of a paper-trading desk for crypto coins. You give one command at a time and a script carries it out.
 Commands:
 - open_feed: go to the live list of coins.
-- scroll: see more of the feed.
-- open_coin: click a coin in the list to read its page.
+- open_coin: open the page of a coin in the list. You can go straight from one coin to the next.
 - consider_buying: only on a coin page. A panel of judges and hard risk limits decide whether it is bought.
 - sell: close an open position early, when its reason to rise is gone. Stops and profit targets already work without you.
 - wait: nothing is worth doing now.
-There is one feed, sorted best first. "ready" means a strategy wants to buy the coin now. "waiting" means no strategy wants it yet: open one only if you see why it is a good buy anyway. Leave "done" coins alone, and do not reopen a coin that was just turned down.
+"coins" is the whole feed, best first, in the columns that "columns" names. Look through all of it and compare the best few before you open one. "ready" means a strategy wants to buy the coin now. "close" means it nearly meets the rules and may be bought on paper as well, so consider it when nothing is ready. "waiting" means no strategy wants it yet: open one only if you see why it is a good buy anyway. Leave "done" coins alone, and do not reopen a coin that was just turned down.
 "measured" in the data is what each strategy really made on every coin it wanted, after costs.
 You cannot change these rules. Work within them:
 ${playbook(settings)
@@ -92,6 +89,8 @@ export function pilotRequest(
     feed_looks_for: plan ? describePlan(plan) : 'any strategy',
     measured: describeRecord(record),
     page: view.page,
+    columns:
+      'number. name, market cap, change in 5m / 1h / 24h, buys-sells in 5m, liquidity, priority, status, why',
     coins: view.coins.map(({ text }, index) => `${index + 1}. ${text}`),
     open_positions: positions.map(
       ({ symbol, strategy, lastPrice, entryPrice }, index) =>
@@ -118,10 +117,6 @@ export function readCommand(
       return seen.view.page === 'coin'
         ? { action: 'consider_buying' }
         : 'No coin page is open; open a coin first'
-    case 'scroll':
-      return name === 'up' || name === 'down'
-        ? { action: 'scroll', direction: name }
-        : 'Unknown scroll direction'
     case 'open_coin': {
       const coin = seen.view.coins[pick]
       return coin
@@ -143,8 +138,6 @@ const describe = (command: PilotCommand): string => {
   switch (command.action) {
     case 'open_feed':
       return 'Open the feed'
-    case 'scroll':
-      return `Scroll ${command.direction}`
     case 'open_coin':
       return `Open ${command.label}`
     case 'consider_buying':
@@ -159,7 +152,6 @@ const describe = (command: PilotCommand): string => {
 export interface PilotHands {
   look: () => PageView
   openFeed: () => Promise<string>
-  scroll: (direction: 'up' | 'down') => Promise<string>
   openCoin: (mint: string) => Promise<string>
   considerBuying: () => Promise<string>
   sell: (positionId: string, reason: string) => Promise<string>
@@ -215,7 +207,7 @@ export class Pilot {
       ...this.steps,
     ].slice(0, 30)
     this.#deps.onStep()
-    const isQuiet = typeof command === 'string' || ['wait', 'scroll'].includes(command.action)
+    const isQuiet = typeof command === 'string' || command.action === 'wait'
     this.patience = isQuiet ? Math.min(6, this.patience * 2) : 1
     const openedCoin = typeof command !== 'string' && command.action === 'open_coin'
     if (openedCoin && followUps > 0) return this.turn(followUps - 1)
@@ -227,8 +219,6 @@ export class Pilot {
       switch (command.action) {
         case 'open_feed':
           return await hands.openFeed()
-        case 'scroll':
-          return await hands.scroll(command.direction)
         case 'open_coin':
           return await hands.openCoin(command.mint)
         case 'consider_buying':

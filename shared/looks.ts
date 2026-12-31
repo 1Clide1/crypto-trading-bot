@@ -9,6 +9,7 @@ export const LOOK_REASONS = {
   /** Models were compared on it. Kept apart from what the desk itself thought. */
   trial: { label: 'Used to compare models', isSafety: false },
   wanted: { label: 'A strategy wanted it', isSafety: false },
+  close: { label: 'Nearly met the rules', isSafety: false },
   'no-entry': { label: 'No strategy wanted it yet', isSafety: false },
   'min-score': { label: 'Quality too low', isSafety: false },
   judges: { label: 'Claude or Grok said no', isSafety: false },

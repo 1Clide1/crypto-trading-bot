@@ -18,7 +18,7 @@ import type {
 } from '../../shared/types.ts'
 import { funnel, preEnrichFacts, shownFacts } from './funnel.ts'
 import { scoreCandidate } from './score.ts'
-import { signalsFor, strategyById } from './strategies.ts'
+import { fitPctOf, isCloseEnough, signalsFor, strategyById } from './strategies.ts'
 
 const NO_PLAN: FeedPlan = { style: 'any', prefer: [], launchpad: null }
 /** Points for coming from the launchpad the agents ask for. */
@@ -92,6 +92,7 @@ const smallRow = (coin: Candidate, settings: Settings, isTest: boolean): RankedC
   status: 'small',
   wantedBy: [],
   isTest,
+  fitPct: 0,
   priority: scoreCandidate(coin, settings).total * 0.1,
   why:
     coin.mcapUsd < MIN_MCAP_USD
@@ -125,14 +126,16 @@ export function rankCoins(
         signals: signalsFor(coin),
       }
       const quality = scored.score.total
-      const signal = survivors.length ? bestSignal(scored, plan) : undefined
+      const anyFitPct = fitPctOf(scored, settings, 'any')
+      const fitPct = fitPctOf(scored, settings, plan.style)
+      const signal = survivors.length && anyFitPct === 100 ? bestSignal(scored, plan) : undefined
       const wantedBy = signal
         ? scored.signals.filter(({ enter }) => enter).map(({ strategy }) => strategy)
         : []
       const isForAnother =
         plan.style !== 'any' && !wantedBy.some((strategy) => strategy === plan.style)
       const last = (why: string): RankedCoin[] => [
-        { coin, status: 'done', wantedBy, isTest, priority: quality * 0.1, why },
+        { coin, status: 'done', wantedBy, isTest, fitPct, priority: quality * 0.1, why },
       ]
       if (held.has(coin.mint)) return last('In an open paper trade')
       if (bought.has(coin.mint)) return last('Already traded once')
@@ -146,10 +149,23 @@ export function rankCoins(
                 status: isForAnother ? 'waiting' : 'ready',
                 wantedBy,
                 isTest,
+                fitPct,
                 priority: priorityOf(scored, plan),
                 why: isForAnother
                   ? `Only ${strategyById(signal.strategy).name} wants it: ${signal.reason}`
                   : `${strategyById(signal.strategy).name}: ${signal.reason}`,
+              },
+            ]
+      const waiting = priorityOf({ ...scored, signals: [] }, plan)
+      if (survivors.length && isCloseEnough(fitPct))
+        return benched.has(coin.mint)
+          ? last('Recently turned down')
+          : [
+              {
+                ...{ coin, status: 'close', wantedBy, isTest, fitPct },
+                // Between the coins that wait and those that are ready, and higher the closer it is.
+                priority: Math.max(waiting, 50) * (fitPct / 100),
+                why: `Meets ${fitPct}% of what ${plan.style === 'any' ? 'a strategy' : strategyById(plan.style).name} asks, quality ${Math.round(quality)}`,
               },
             ]
       return [
@@ -158,11 +174,12 @@ export function rankCoins(
           status: 'waiting',
           wantedBy,
           isTest,
-          priority: priorityOf({ ...scored, signals: [] }, plan),
+          fitPct,
+          priority: Math.min(waiting, isCloseEnough(anyFitPct) ? waiting : 42),
           why:
-            check === 'min-score'
-              ? `Quality ${Math.round(quality)}, needs ${settings.minScore}`
-              : 'Good quality, but no strategy wants to buy yet',
+            quality < settings.minScore
+              ? `Quality ${Math.round(quality)} of the ${settings.minScore} it needs, ${fitPct}% of all rules met`
+              : `Good quality, but only ${fitPct}% of what a strategy asks`,
         },
       ]
     })

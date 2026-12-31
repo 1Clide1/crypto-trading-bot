@@ -28,6 +28,7 @@ const wanted = (
   status: 'ready',
   wantedBy,
   isTest: false,
+  fitPct: 100,
   priority: 80,
   why: '',
 })
@@ -241,7 +242,9 @@ function trader(
   usage.setConfigured('claude', true)
   usage.setConfigured('grok', true)
   const coin = candidate({ mint: 'M', symbol: 'COIN', ...deep })
-  const signals = [{ strategy: 'scalp' as const, enter: true, strength: 1, reason: '' }]
+  const signals = [
+    { strategy: 'scalp' as const, enter: true, closePct: 100, strength: 1, reason: '' },
+  ]
   const survivor = { candidate: coin, score: { total: 80, parts: [] }, signals }
   const fetchUniverse = vi.fn(async () => [coin])
   const say = (provider: ProviderId): JudgeAnswer => ({
@@ -325,7 +328,18 @@ function trader(
     }),
   })
   open.push(desk)
-  return { desk, store, live, market, steer, tune, judge, funnel, fetchUniverse, coin }
+  return {
+    desk,
+    store,
+    live,
+    market,
+    steer,
+    tune,
+    judge,
+    funnel,
+    fetchUniverse,
+    coin,
+  }
 }
 describe('a strategy that is not proven yet', () => {
   const scan = async (world: ReturnType<typeof trader>) => {
@@ -460,6 +474,8 @@ describe('the desk and the feed', () => {
   it('lets agents buy a coin no rule wants only when the lead names the strategy in charge', async () => {
     const noRule = async (more: Partial<JudgeAnswer>) => {
       const world = trader(0.7, more)
+      // It hardly moves, so no strategy is anywhere near wanting it.
+      Object.assign(world.coin, { m5: win({ priceChangePct: 0 }), h1: win({ priceChangePct: 0 }) })
       world.funnel.mockImplementation((coins, _settings, _benched, now) => ({
         survivors: [],
         rejections: coins.map(({ mint, symbol }) => ({
@@ -489,7 +505,7 @@ describe('the desk and the feed', () => {
     // Only the strategy in charge can buy, whatever the agent prefers.
     expect(await noRule({ bestStrategy: 'runner' })).toEqual([])
     expect(await noRule({ bestStrategy: 'scalp' })).toMatchObject([
-      { strategy: 'scalp', pickedBy: 'agents' },
+      { strategy: 'scalp', pickedBy: 'agents', isPractice: true, fitPct: 0 },
     ])
   })
 })

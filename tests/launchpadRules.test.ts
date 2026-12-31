@@ -63,7 +63,7 @@ describe('coins that may not be used', () => {
       settings: () => loose,
       bundledPct: async () => 0,
     })
-    const ready = { status: 'ready' as const, isTest: false, priority: 90, why: '' }
+    const ready = { status: 'ready' as const, isTest: false, fitPct: 100, priority: 90, why: '' }
     tryouts.note([{ coin, wantedBy: ['scalp'], ...ready }])
     expect(tryouts.mints).toEqual([])
 

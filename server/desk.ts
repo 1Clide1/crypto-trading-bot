@@ -1,3 +1,4 @@
+import { fitPctOf, isCloseEnough, signalsFor } from './engine/strategies.ts'
 import type { MarketMood } from '../shared/market.ts'
 import { randomUUID } from 'node:crypto'
 import type { Engine } from '../shared/engine.ts'
@@ -101,7 +102,7 @@ export interface DeskDeps {
   judges: Pick<Judges, 'judge' | 'prepare' | 'activity' | 'tune' | 'steer' | 'chooseStrategy'>
   /** Asks several models the same, to find out which is best. */
   compare?: Judges['compare']
-  terminal: Pick<Terminal, 'state' | 'look' | 'gesture' | 'showFeed' | 'scroll' | 'showCoin'>
+  terminal: Pick<Terminal, 'state' | 'look' | 'gesture' | 'showFeed' | 'reveal' | 'showCoin'>
   coins: {
     byMint(mints: string[], signal?: AbortSignal): Promise<Candidate[]>
   }
@@ -490,11 +491,8 @@ export class Desk {
         terminal.showFeed()
         return 'The feed is open'
       },
-      scroll: (direction) => {
-        terminal.scroll(direction)
-        return Promise.resolve('Scrolled')
-      },
       openCoin: async (mint) => {
+        terminal.reveal(mint)
         if (!(await terminal.gesture(`coin:${mint}`))) return TAKEN
         const shown = await terminal.showCoin(mint)
         return shown ? `Its page is open: ${shown}` : 'It did not open'
@@ -536,7 +534,11 @@ export class Desk {
     const passed =
       survivors[0] ??
       (isAgentsOwnPick
-        ? { candidate: coin, score: engine.score(coin, this.#searchSettings()), signals: [] }
+        ? {
+            candidate: coin,
+            score: engine.score(coin, this.#searchSettings()),
+            signals: signalsFor(coin),
+          }
         : null)
     if (!passed) return `Turned down: ${rejections[0]?.detail ?? 'filters'}`
     const inspected = await this.#inspect(passed, signal)
@@ -759,7 +761,10 @@ export class Desk {
     this.#ranked = ranked
     this.#deps.tryouts?.note(ranked)
     const ready = ranked
-      .filter(({ status, wantedBy }) => status === 'ready' && wantedBy.includes(this.pool.strategy))
+      .filter(
+        ({ status, wantedBy }) =>
+          status === 'close' || (status === 'ready' && wantedBy.includes(this.pool.strategy)),
+      )
       .map(({ coin }) => coin.mint)
     const isNew = ready.some((mint) => !this.#readyMints.has(mint))
     const isResting =
@@ -850,7 +855,7 @@ export class Desk {
         (scored) =>
           whyNotBuyable(scored.candidate, this.settings) === null &&
           !this.#bought.has(scored.candidate.mint) &&
-          scored.signals.some(({ enter, strategy }) => enter && strategy === this.pool.strategy),
+          isCloseEnough(fitPctOf(scored, settings, this.pool.strategy)),
       )
       this.#candidates = funnel.survivors.slice(0, 12)
       this.#review.scans++
@@ -955,10 +960,15 @@ export class Desk {
     const { engine, judges, store } = this.#deps
     const before = scored.candidate
     const sizeUsd = usualBuyUsd(settings)
-    const wantedBy = scored.signals.filter(({ enter }) => enter).map(({ strategy }) => strategy)
+    const fitPct = fitPctOf(scored, this.#searchSettings(), this.pool.strategy)
+    const isNear = fitPct < 100
+    const wantedBy = scored.signals
+      .filter(({ closePct }) => isCloseEnough(closePct))
+      .map(({ strategy }) => strategy)
     const [{ answers, failures, late }, costPct] = await Promise.all([
       judges.judge(before, settings, {
         ...{ wantedBy, record: this.#record(), mood: this.#deps.mood?.() ?? null },
+        ...(isNear ? { fitPct } : {}),
       }),
       this.#deps.costPct?.(before.mint, sizeUsd) ?? null,
     ])
@@ -982,7 +992,8 @@ export class Desk {
     const verdict = combine(answers, failures, settings.minConfidence)
     const drift = tick ? (tick.priceUsd / before.priceUsd - 1) * 100 : 0
     // Until a strategy is proven a lower bar is enough, at half size, so there is something to learn.
-    const isPractice = !(this.#deps.isProven?.(this.pool.strategy) ?? false)
+    // A coin that only nearly meets the rules proves nothing about them, and never costs real money.
+    const isPractice = isNear || !(this.#deps.isProven?.(this.pool.strategy) ?? false)
     const isToLearn =
       isPractice &&
       settings.practiceBuys &&
@@ -1067,7 +1078,9 @@ export class Desk {
     const refused = this.#whyNotNow(coin)
     if (refused) return refused
     const { strategy } = this.pool
-    const byRule = signals.some((signal) => signal.enter && signal.strategy === strategy)
+    const byRule = signals.some(
+      (signal) => isCloseEnough(signal.closePct) && signal.strategy === strategy,
+    )
     const byAgents = chosenStrategy(decision.answers) === strategy
     if (!byRule && !byAgents)
       return `${this.#infoOf(strategy).name} trades the pool, and it does not want this coin.`
@@ -1079,7 +1092,8 @@ export class Desk {
       return verdict.detail
     }
     const pickedBy = !byRule ? 'agents' : byAgents ? 'both' : 'rule'
-    this.#buy(strategy, coin, verdict.sizeUsd, decision, { pickedBy, isPractice })
+    const fitPct = fitPctOf(scored, this.#searchSettings(), strategy)
+    this.#buy(strategy, coin, verdict.sizeUsd, decision, { pickedBy, isPractice, fitPct })
     return null
   }
   #sizeFor(coin: Candidate, confidence: number, isProven: boolean, minConfidence: number) {
@@ -1120,7 +1134,11 @@ export class Desk {
     sizeUsd: number,
     /** null: the user chose it. */
     decision: Decision | null,
-    { pickedBy, isPractice }: { pickedBy: PickedBy; isPractice: boolean },
+    {
+      pickedBy,
+      isPractice,
+      fitPct = 100,
+    }: { pickedBy: PickedBy; isPractice: boolean; fitPct?: number },
   ) {
     const { position: opened, fill } = this.#deps.engine.buy({
       strategy,
@@ -1140,6 +1158,7 @@ export class Desk {
       entryMcapUsd: coin.mcapUsd,
       ...(coin.launchpadId === null ? {} : { launchpadId: coin.launchpadId }),
       ...(isPractice ? { isPractice } : {}),
+      ...(fitPct < 100 ? { fitPct } : {}),
       ...(roundTripPct === undefined ? {} : { roundTripPct }),
     }
     this.#saveTogether(() => {
@@ -1194,6 +1213,7 @@ export class Desk {
       ...(position.pickedBy ? { pickedBy: position.pickedBy } : {}),
       ...(position.entryMcapUsd ? { entryMcapUsd: position.entryMcapUsd } : {}),
       ...(position.isPractice ? { isPractice: true } : {}),
+      ...(position.fitPct === undefined ? {} : { fitPct: position.fitPct }),
       ...(position.pool === undefined ? {} : { pool: position.pool }),
     }
     // One step: money that came in while its coin is still held would be counted twice.

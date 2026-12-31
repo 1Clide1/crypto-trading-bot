@@ -614,8 +614,8 @@ export const BROKEN: Broken[] = [
   broken(
     'Only coins of the strategy in charge are judged',
     'server/desk.ts',
-    `enter && strategy === this.pool.strategy`,
-    `enter && strategy !== undefined`,
+    `fitPctOf(scored, settings, this.pool.strategy)`,
+    `fitPctOf(scored, settings, 'any')`,
     'tests/pool',
   ),
   broken(

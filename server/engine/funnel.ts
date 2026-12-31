@@ -18,7 +18,7 @@ import { RULES } from '../../shared/playbook.ts'
 import { transferCostPct } from './fills.ts'
 import { isExcludedToken } from './exclusions.ts'
 import { scoreCandidate } from './score.ts'
-import { signalsFor } from './strategies.ts'
+import { fitPctOf, isCloseEnough, qualityPct, signalsFor } from './strategies.ts'
 
 function rejection(
   coin: Candidate,
@@ -233,7 +233,7 @@ export function funnel(
     }
 
     const score = scoreCandidate(coin, settings)
-    if (score.total < settings.minScore) {
+    if (!isCloseEnough(qualityPct(score.total, settings))) {
       rejections.push(
         rejection(
           coin,
@@ -248,7 +248,7 @@ export function funnel(
     }
 
     const signals = signalsFor(coin)
-    if (!signals.some((signal) => signal.enter)) {
+    if (!signals.some(({ closePct }) => isCloseEnough(closePct))) {
       rejections.push(rejection(coin, 'signal', 'no-entry', 'no strategy wants to enter', 1, now))
       continue
     }
@@ -276,7 +276,9 @@ export function whatWeThinkOf(coin: Candidate, settings: Settings, now: number):
   if (coin.earlyRise === 'jumped') return 'scam'
   const problem = shownFacts(coin, settings, now)
   if (!problem && coin.mcapUsd < MIN_MCAP_USD) return 'small'
-  const check = (problem ?? funnel([coin], settings, new Set(), now).rejections[0])?.check
-  if (check === undefined) return 'wanted'
+  const { survivors, rejections } = funnel([coin], settings, new Set(), now)
+  const check = (problem ?? rejections[0])?.check
+  if (check === undefined)
+    return survivors[0] && fitPctOf(survivors[0], settings, 'any') < 100 ? 'close' : 'wanted'
   return isLookReason(check) ? check : null
 }

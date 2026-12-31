@@ -163,6 +163,7 @@ describe.skipIf(!config)('the database', () => {
       '0015_local_models',
       '0016_model_exam',
       '0017_user_trades',
+      '0018_near_fits',
     ])
   }, 170_000)
   beforeEach(async () => {

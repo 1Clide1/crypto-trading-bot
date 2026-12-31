@@ -95,7 +95,9 @@ describe('agents', () => {
     }
     return holds(
       replyWith({
-        action: field(fc.constantFrom('open_coin', 'sell', 'consider_buying', 'scroll', 'wait')),
+        action: field(
+          fc.constantFrom('open_coin', 'sell', 'consider_buying', 'scroll' as string, 'wait'),
+        ),
         target: field(fc.constantFrom('1', '2', '3', '0', 'up', '')),
       }),
       (reply) => {

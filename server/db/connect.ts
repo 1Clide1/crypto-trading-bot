@@ -21,6 +21,7 @@ import { futureTests } from './migrations/0014_future_tests.ts'
 import { localModels } from './migrations/0015_local_models.ts'
 import { modelExam } from './migrations/0016_model_exam.ts'
 import { userTrades } from './migrations/0017_user_trades.ts'
+import { nearFits } from './migrations/0018_near_fits.ts'
 import type { Tables } from './tables.ts'
 
 export type Database = Kysely<Tables>
@@ -87,6 +88,7 @@ export const MIGRATIONS = {
   '0015_local_models': localModels,
   '0016_model_exam': modelExam,
   '0017_user_trades': userTrades,
+  '0018_near_fits': nearFits,
 }
 
 export async function migrate(

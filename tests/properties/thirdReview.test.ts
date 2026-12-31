@@ -42,6 +42,7 @@ const listed = (coin = candidate()): RankedCoin => ({
   wantedBy: ['scalp'],
   status: 'ready',
   isTest: false,
+  fitPct: 100,
   priority: 80,
   why: '',
 })

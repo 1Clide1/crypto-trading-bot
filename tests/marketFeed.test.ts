@@ -29,6 +29,7 @@ const setup = (isNeeded = true) => {
         status: 'ready',
         wantedBy: ['scalp'],
         isTest: false,
+        fitPct: 100,
         priority: 80,
         why: 'Dip',
       })),

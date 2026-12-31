@@ -135,7 +135,7 @@ export class DeskWorld {
         }),
         gesture: async () => true,
         showFeed: vi.fn(),
-        scroll: vi.fn(),
+        reveal: vi.fn(),
         showCoin: async () => null,
       },
     })

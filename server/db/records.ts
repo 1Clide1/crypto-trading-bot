@@ -144,6 +144,7 @@ const position = z.strictObject({
   entryMcapUsd: price.optional(),
   launchpadId: text.optional(),
   isPractice: z.boolean().optional(),
+  fitPct: percent.optional(),
   pool: z.number().int().positive().optional(),
   silentMs: amount.optional(),
   doubtsLiquidity: z.literal(true).optional(),
@@ -275,6 +276,7 @@ export const SCHEMAS: { [Name in Kind]: z.ZodType<Records[Name]> } = {
       pickedBy: pickedBy.optional(),
       entryMcapUsd: price.optional(),
       isPractice: z.boolean().optional(),
+      fitPct: percent.optional(),
       pool: z.number().int().positive().optional(),
     })
     .refine(({ openedAt, closedAt }) => closedAt >= openedAt, {
@@ -732,6 +734,7 @@ export const WRITERS: { [Name in Kind]: (trx: Write, record: Records[Name]) => P
         confidence: record.confidence,
         picked_by: record.pickedBy ?? null,
         is_practice: record.isPractice ?? false,
+        fit_pct: record.fitPct ?? null,
         proceeds_usd: null,
         pnl_usd: null,
         pnl_pct: null,
@@ -784,6 +787,7 @@ export const WRITERS: { [Name in Kind]: (trx: Write, record: Records[Name]) => P
         confidence: record.confidence,
         picked_by: record.pickedBy ?? null,
         is_practice: record.isPractice ?? false,
+        fit_pct: record.fitPct ?? null,
         tokens_left: null,
         ...unknown,
         ...row,

@@ -89,6 +89,7 @@ const listed = (mint: string, isWanted: boolean, status: RankedCoin['status']): 
   coin: candidate({ mint, priceUsd: 1 }),
   wantedBy: isWanted ? ['scalp'] : [],
   isTest: false,
+  fitPct: 100,
   status,
   priority: 1,
   why: '',

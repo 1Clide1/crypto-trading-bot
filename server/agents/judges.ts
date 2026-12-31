@@ -220,18 +220,24 @@ export interface Background {
   wantedBy: StrategyId[]
   record: StrategyRecord[]
   mood?: MarketMood | null
+  /** Under 100: the coin only nearly meets the rules. */
+  fitPct?: number
 }
 const NO_BACKGROUND: Background = { wantedBy: [], record: [] }
 
 const averageOdds = (records: StrategyRecord[]) =>
   records.length ? mean(records.map(({ startingOdds }) => startingOdds)) : 0.5
 
-export function judgeRequest(coin: Candidate, { wantedBy, record, mood }: Background): string {
+export function judgeRequest(
+  coin: Candidate,
+  { wantedBy, record, mood, fitPct }: Background,
+): string {
   const matching = record.filter(({ strategy }) => wantedBy.includes(strategy))
   return `Judge this token.\n${JSON.stringify({
     ...judgeState(coin),
     ...moodState(mood),
     rules_that_want_it: wantedBy,
+    ...(fitPct === undefined ? {} : { share_of_the_rules_met_pct: fitPct }),
     starting_odds: Number(averageOdds(matching.length ? matching : record).toFixed(2)),
   })}`
 }

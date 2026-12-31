@@ -96,7 +96,7 @@ export class LiveMarketFeed {
       this.current = {
         at: Date.now(),
         error: null,
-        coins: ranked.map(({ coin, priority, status, why, isTest }) => ({
+        coins: ranked.map(({ coin, priority, status, why, isTest, fitPct }) => ({
           mint: coin.mint,
           symbol: coin.symbol,
           name: coin.name,
@@ -124,6 +124,7 @@ export class LiveMarketFeed {
           earlyRise: coin.earlyRise ?? 'unchecked',
           priority,
           status,
+          fitPct,
           why,
         })),
       }

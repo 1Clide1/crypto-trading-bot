@@ -242,6 +242,7 @@ function OpenPosition({ position, desk }: { position: Position; desk: DeskSnapsh
             {position.pickedBy === 'user'
               ? `Bought by you, sold like ${STRATEGY[position.strategy]}`
               : STRATEGY[position.strategy]}
+            {position.fitPct !== undefined && `, met ${position.fitPct}% of the rules`}
             {position.isPractice && ', half size'}
           </span>
         </span>
