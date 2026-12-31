@@ -28,6 +28,8 @@ const apart = (left: number, right: number) => Math.max(left / right, right / le
 export class PriceGuard {
   #trusted = new Map<string, number>()
   #doubts = new Map<string, Doubt>()
+  /** Told about each price that was not believed. */
+  onRefused: (tick: PriceTick, last: number | null) => void = () => {}
 
   /** False when the second source should be asked: a sudden jump, or a coin seen for the first time. */
   isPlausible({ mint, priceUsd }: PriceTick): boolean {
@@ -41,7 +43,7 @@ export class PriceGuard {
     if (isGood) {
       this.#trusted.set(tick.mint, tick.priceUsd)
       this.#doubts.delete(tick.mint)
-    }
+    } else this.onRefused(tick, this.#trusted.get(tick.mint) ?? null)
     return isGood
   }
 
