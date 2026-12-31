@@ -114,6 +114,9 @@ one off and its characters leave. When a model is out of usage, they stay, dimme
   on paper without it, and the coin is sold again if Grok then objects.
 - **They cover for each other.** If Grok gets stuck, Claude looks after the feed too. If either runs out of
   usage, the other does both jobs.
+- **ChatGPT can join** if you have a ChatGPT plan. It is off until you switch it on, and works through OpenAI's own
+  Codex program with your sign-in, never with a paid API key. It steps in after Claude and Grok, and its word never
+  counts for real money. It is new: so far it has only been tried with a practice question.
 - **A model on your computer helps**, and is named after the model it runs. It works the screen and the feed. Only
   when no cloud model is available does it decide on trades, and then only with paper money.
 
@@ -292,6 +295,18 @@ that left for 14 days. Without the ones that failed, every test on that data wou
 Paste a token address, or press **Study only this coin**. The agents watch that coin alone, choose the
 strategy they think fits, and make simulated trades so you can compare their picks with the rules.
 
+## How it improves itself
+
+Once a day the app tests every strategy on older prices. Then it tries one change to when a strategy sells: its stop,
+its targets or how long it holds.
+
+- The idea is chosen on older prices and has to prove itself on newer ones it was not chosen on.
+- Every further idea for the same strategy has to be more certain than the one before, so luck does not add up.
+- A stop never gets wider than it was designed. Nothing is tried twice, and at most eight ideas a day.
+- A change that does worse afterwards is undone. Analytics lists every idea, kept or not, with the reason.
+
+This has just started. A kept change is only followed in the tests for now; it does not change paper trades yet.
+
 ## Does everything work?
 
 ![The system check](docs/check.png)
@@ -342,6 +357,9 @@ In a real test, a $0.63 buy and its sale both went through in about 2 seconds to
 ## Is it ready for real money?
 
 ![Analytics](docs/analytics.png)
+
+Not yet, as the picture shows: so far every strategy loses. The chart compares the paper pool with simply holding
+Bitcoin or SOL, and a refill never counts as profit.
 
 No strategy wins 99% of its trades. The analytics tab uses a goal that can be measured: being 99% sure
 that the average trade makes money after fees, over at least 200 trades and 14 days, plus the other
