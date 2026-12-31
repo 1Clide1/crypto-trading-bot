@@ -245,20 +245,20 @@ The picker:
 - Show this note above the list: "Older launchpads have a longer track record. That does not make their coins safe."
 - Start with this list. Check every date and label against a reliable source before saving it, and correct any that are wrong:
 
-| Launchpad                    | First release        | Jupiter's label   | Default |
-| ---------------------------- | -------------------- | ----------------- | ------- |
-| pump.fun                     | 19 January 2024      | pump.fun          | Full    |
-| Moonshot (now Moonit)        | June 2024            | confirm           | Off     |
-| Believe (first called Clout) | January 2025         | confirm           | Off     |
-| Raydium LaunchLab            | 16 April 2025        | raydium-launchlab | Off     |
-| Bonk (letsbonk.fun)          | 25 April 2025        | letsbonk.fun      | Test    |
-| Meteora bonding curve        | spring 2025, confirm | met-dbc           | Test    |
-| Boop                         | May 2025             | confirm           | Off     |
-| Bags                         | May 2025             | bags.fun          | Full    |
-| Jupiter Studio               | July 2025            | jup-studio        | Off     |
-| Heaven                       | 15 August 2025       | confirm           | Off     |
-| StonkFun                     | 3 August 2026        | stonkfun          | Full    |
-| Purps, Perpspad, OTC         | confirm              | confirm           | Off     |
+| Launchpad                    | First release   | Jupiter's label   | Default |
+| ---------------------------- | --------------- | ----------------- | ------- |
+| pump.fun                     | 19 January 2024 | pump.fun          | Full    |
+| Moonshot (now Moonit)        | June 2024       | confirm           | Off     |
+| Believe (first called Clout) | January 2025    | confirm           | Off     |
+| Raydium LaunchLab            | 16 April 2025   | raydium-launchlab | Off     |
+| Bonk (letsbonk.fun)          | 25 April 2025   | letsbonk.fun      | Test    |
+| Meteora bonding curve        | 24 April 2025   | met-dbc           | Test    |
+| Boop                         | May 2025        | confirm           | Off     |
+| Bags                         | 21 May 2025     | bags.fun          | Full    |
+| Jupiter Studio               | July 2025       | jup-studio        | Off     |
+| Heaven                       | 15 August 2025  | confirm           | Off     |
+| StonkFun                     | 3 August 2026   | stonkfun          | Full    |
+| Purps, Perpspad, OTC         | confirm         | confirm           | Off     |
 
 - Add newly reported launchpads as Off and tell me. If a date cannot be confirmed, show "date unknown" at the end of the list.
 - Only I can change a switch. Switching to Full asks me to confirm. Switching one off stops new buys at once, while open trades keep their stops until they close.

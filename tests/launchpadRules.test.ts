@@ -153,8 +153,8 @@ describe('the switches', () => {
     })
     expect(rows.filter(({ access }) => access === 'full').map(({ id }) => id)).toEqual([
       'pump-fun',
-      'stonkfun',
       'bags',
+      'stonkfun',
     ])
   })
 })
