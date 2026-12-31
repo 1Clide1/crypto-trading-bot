@@ -53,7 +53,14 @@ describe('which Claude judges', () => {
 
 const nothing = {
   ...{ candles: 0, candleCoins: 0, priceMinutes: null, walletTrades: 0 },
-  ...{ bundlerChecks: 0, tests: 0, candleMinutes: null, testMinutes: null, candlesDue: 0 },
+  ...{
+    bundlerChecks: 0,
+    tests: 0,
+    candleMinutes: null,
+    testMinutes: null,
+    candlesDue: 0,
+    coinsWaiting: 0,
+  },
 }
 type Shown = ReturnType<LiveDeps['snapshot']>
 const live = (over: Partial<LiveDeps> = {}, shown: Partial<Shown> = {}): LiveDeps => ({

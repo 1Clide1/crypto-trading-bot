@@ -132,7 +132,10 @@ export class UsageTracker {
     // Nothing is traded on a comparison or a pick, so they must not stop the model that trades either.
     if (call.job === 'trial' || call.job === 'pick') return
     state.lastLatencyMs = call.latencyMs
-    state.lastCall = { at: now, error: call.error ?? null }
+    state.lastCall = {
+      ...{ at: now, error: call.error ?? null },
+      failures: call.error ? (state.lastCall?.failures ?? 0) + 1 : 0,
+    }
     state.lastError = call.error ?? null
     state.failuresInRow = call.error ? state.failuresInRow + 1 : 0
     if (state.failuresInRow >= 3 && !(state.blockedUntil && state.blockedUntil > now)) {

@@ -1,4 +1,5 @@
 import type { DeskReport, DeskSnapshot, PriceTick, ProviderId, Trade } from '../shared/types.ts'
+import { isByTheRules } from '../shared/types.ts'
 import { RULES } from '../shared/playbook.ts'
 import type { Filled } from './db/checks.ts'
 import type { Store } from './store.ts'
@@ -9,6 +10,8 @@ const MINUTE = 60_000
 /** The feed asks every 8 seconds, so this is many refusals in a row. */
 const OLDEST_FEED_MS = 2 * MINUTE
 const OLDEST_PRICE_MINUTES = 15
+/** For a few coins no history can be read at all. That says nothing about the reading itself. */
+const MOST_STUCK = 5
 const DAY_MINUTES = 24 * 60
 /** What is collected once a day is late after this. */
 const OLDEST_DAILY_MINUTES = 26 * 60
@@ -64,12 +67,16 @@ function lookAtModel(provider: ProviderId, { now, snapshot }: LiveDeps): Finding
     )
   // What it really did last says more than the test question of the sign-in, which may be old.
   const { lastCall } = own
-  if (lastCall?.error) return broken(`Its last answer failed: ${lastCall.error}`)
-  if (lastCall) return working(`Its last answer came ${agoOf((now() - lastCall.at) / MINUTE)}.`)
+  if (lastCall?.error && lastCall.failures > 1)
+    return broken(`Its last ${lastCall.failures} answers failed: ${lastCall.error}`)
+  if (lastCall && !lastCall.error)
+    return working(`Its last answer came ${agoOf((now() - lastCall.at) / MINUTE)}.`)
   const { check } = signIns[provider]
   if (check === null || check === 'testing')
     return tooEarly('Its test question is not answered yet.')
-  return check.ok ? working(check.detail) : broken(check.detail)
+  if (!check.ok) return broken(check.detail)
+  // One slow answer is no news. The next one shows whether it is more than that.
+  return lastCall ? tooEarly(`Its last answer failed: ${lastCall.error}`) : working(check.detail)
 }
 
 /** One real trade from the database, held against what Analytics counts. */
@@ -83,10 +90,11 @@ async function followOneTrade({ store, analytics, snapshot }: LiveDeps): Promise
   if (!saved.hasCosts) return broken('The cost of its buy or its sale was not saved.')
   const report = analytics()
   const counted = report.strategies.reduce((total, { trades }) => total + trades, 0)
+  const matches = `${shown.symbol}: the same result in the app and the database, with its costs.`
+  if (!isByTheRules(shown))
+    return working(`${matches} Analytics leaves it out on purpose: it was not bought by the rules.`)
   if (!counted) return broken('Analytics does not count it.')
-  return working(
-    `${shown.symbol}: the same result in the app and the database, with its costs. Analytics counts ${counted} trades.`,
-  )
+  return working(`${matches} Analytics counts ${counted} trades.`)
 }
 
 /** The profit of all strategies has to be the sum of their trades. */
@@ -167,10 +175,12 @@ export function liveParts(deps: LiveDeps, rulesTrades: () => Trade[]): Part[] {
     {
       part: 'Candles for the tests',
       look: async () => {
-        const { candles, candleCoins, candleMinutes, candlesDue } = await filled()
+        const { candles, candleCoins, candleMinutes, candlesDue, coinsWaiting } = await filled()
         const text = `${count(candles)} candles of ${candleCoins} histories.`
         // Each is read once a week, so a quiet day is fine while none is late.
-        if (candleMinutes !== null && !candlesDue) return working(text)
+        const isQuiet = !candlesDue && coinsWaiting <= MOST_STUCK
+        if (candleMinutes !== null && isQuiet)
+          return working(`${text} Last time ${agoOf(candleMinutes)}.`)
         return isStillFilled(deps, { minutes: candleMinutes, limit: OLDEST_DAILY_MINUTES, text })
       },
     },

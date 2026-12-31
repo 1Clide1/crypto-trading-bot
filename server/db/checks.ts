@@ -9,6 +9,8 @@ export interface Filled {
   candleMinutes: number | null
   /** Histories of coins that should have been read again by now. */
   candlesDue: number
+  /** Coins met more than a day ago that still have no history at all. */
+  coinsWaiting: number
   /** Minutes since a test last ended. null: never. */
   testMinutes: number | null
   /** Minutes since the newest one. null: there is none. */
@@ -25,6 +27,13 @@ export async function filled(database: Database): Promise<Filled> {
       as "candleMinutes",
     (select count(*) from candle_series where mint is not null
       and read_at < now() - interval '8 days')::int as "candlesDue",
+    -- The same coins that the reading itself looks for.
+    (select count(*) from coins
+      join launchpads on launchpads.id = coins.launchpad_id and launchpads.access <> 'off'
+      where coins.first_seen_at < now() - interval '1 day'
+        and exists (select from prices where prices.mint = coins.mint and mcap_usd >= 1000000)
+        and not exists (select from candle_series
+          where candle_series.mint = coins.mint and read_at is not null))::int as "coinsWaiting",
     (select extract(epoch from now() - max(at)) / 60 from backtests)::float8 as "testMinutes",
     (select extract(epoch from now() - max(at)) / 60 from prices)::float8 as "priceMinutes",
     (select count(*) from wallet_trades)::float8 as "walletTrades",

@@ -81,6 +81,7 @@ const empty = {
   candleMinutes: null,
   testMinutes: null,
   candlesDue: 0,
+  coinsWaiting: 0,
 }
 const setup = () => {
   const world = new DeskWorld()

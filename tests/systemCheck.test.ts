@@ -90,7 +90,14 @@ describe('the live parts', () => {
   const NOW = 10_000_000
   const full = {
     ...{ candles: 9_000, candleCoins: 12, priceMinutes: 1, walletTrades: 40 },
-    ...{ bundlerChecks: 80, tests: 6, candleMinutes: 60, testMinutes: 60, candlesDue: 0 },
+    ...{
+      bundlerChecks: 80,
+      tests: 6,
+      candleMinutes: 60,
+      testMinutes: 60,
+      candlesDue: 0,
+      coinsWaiting: 0,
+    },
   }
   const trade = { id: 't', symbol: 'COIN', pnlUsd: -1.5 } as Trade
   const world = (over: Partial<LiveDeps> = {}, snapshot: Partial<DeskSnapshot> = {}): LiveDeps => ({
@@ -159,13 +166,29 @@ describe('the live parts', () => {
   ])('%s is called broken when it is', async (part, deps, snapshot) => {
     expect(await statusOf(world(deps, snapshot), part)).toBe('not-working')
   })
+  it('makes no news of one failed answer, but of two', async () => {
+    const after = (failures: number) => {
+      const lastCall = { at: NOW, error: 'late', failures }
+      const own = { provider: 'claude', enabled: true, configured: true, level: 'ok', lastCall }
+      return statusOf(world({}, { usage: [own] as never }), 'Claude')
+    }
+    expect(await after(1)).toBe('not-enough-data')
+    expect(await after(2)).toBe('not-working')
+  })
   it('calls nothing broken that only rests or has too little yet', async () => {
     const quiet = world({
       ...{ isFeedNeeded: () => false, trackedWallets: () => 0, briefing: () => null },
       store: {
         filled: async () => ({
           ...{ candles: 0, candleCoins: 0, priceMinutes: null, walletTrades: 0 },
-          ...{ bundlerChecks: 0, tests: 0, candleMinutes: null, testMinutes: null, candlesDue: 0 },
+          ...{
+            bundlerChecks: 0,
+            tests: 0,
+            candleMinutes: null,
+            testMinutes: null,
+            candlesDue: 0,
+            coinsWaiting: 0,
+          },
         }),
         newestTrade: async () => null,
       },

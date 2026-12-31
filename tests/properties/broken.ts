@@ -1447,6 +1447,13 @@ export const BROKEN: Broken[] = [
     'if (isDaily)',
     'secondReview',
   ),
+  broken(
+    'Coins that wait for their first candles are noticed',
+    'server/liveParts.ts',
+    '!candlesDue && coinsWaiting <= MOST_STUCK',
+    '!candlesDue',
+    'eighteenthReview',
+  ),
 ]
 
 /** Breaks the rule numbered BREAK while the file is loaded. Nothing on disk changes. */
