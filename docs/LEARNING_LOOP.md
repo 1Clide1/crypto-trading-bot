@@ -74,7 +74,9 @@ The user's message of 30 December 2026, as sent. What they changed afterwards co
 - **Every test at three lengths: hourly, daily and monthly.** This goes for the backtests, the blind test and the future test (paper trading on live prices).
   - Hourly: trades that end within a day, on five-minute candles. Daily: trades of 1 to 30 days, on hourly candles. Monthly: holding for 30 days or more, on daily candles.
   - Each length passes or fails by itself. A strategy that works for hours is not trusted for months.
-  - Every result is also shown per hour, per day and per month, so one lucky stretch cannot carry the total.
+  - Every result is also shown per hour, day, month and year, and over all time, so one lucky stretch cannot carry the total.
+  - Yearly and all-time results grow with use. The free candles of coins go back six months, so everything older has to be recorded by the app itself and is kept forever. A year is shown as a year only once it is one; before that the screen says how many days it rests on.
+  - Results of paper trades, backtests and blind tests are never added together, also not in the all-time total. Old versions of a strategy stay in it, under their own version, so failures do not disappear.
   - Six months hold few separate months, and the hidden part holds about one. Until there are enough, a monthly result says "not known yet". It never passes on too few.
 - **The worst stay out.** Strategies with the worst profitability rating are not in the active rotation. They keep running in the background and can return with better results.
 - A separate code reviewer thread writes property tests and reports problems.
