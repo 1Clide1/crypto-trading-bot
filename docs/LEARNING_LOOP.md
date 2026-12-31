@@ -78,6 +78,12 @@ The user's message of 30 December 2026, as sent. What they changed afterwards co
   - Yearly and all-time results grow with use. The free candles of coins go back six months, so everything older has to be recorded by the app itself and is kept forever. A year is shown as a year only once it is one; before that the screen says how many days it rests on.
   - Results of paper trades, backtests and blind tests are never added together, also not in the all-time total. Old versions of a strategy stay in it, under their own version, so failures do not disappear.
   - Six months hold few separate months, and the hidden part holds about one. Until there are enough, a monthly result says "not known yet". It never passes on too few.
+- **The agents take part in the tests.** Each strategy is tested twice on the same trades: by its rules alone, and with the agents saying yes or no. The difference is what the agents add.
+  - An agent in a test sees what it would have seen at that moment and nothing later: no name, no address, no date, and no memory of earlier questions. A model may have learned about some of those months, and a name would give the answer away.
+  - What candles do not hold, such as holders or linked wallets, is given as unknown, never made up. Results with agents on old prices are therefore only a hint. The future test, on live prices, counts most.
+  - In the blind test the agent that answers is never the one that improves strategies. The improving agent only hears pass or fail.
+  - The loop: agents propose a change, code tests it with and without agents, only a change that beats the current version goes on to the blind test and then to paper trading. What was learned is saved and given to the agents before the next decision. Agents never change code, limits or the rules of a test.
+  - Rules alone go first, because they cost nothing. Agents are only asked about a sample of the strategies that are left, within the usage limits, and live trading goes first.
 - **The worst stay out.** Strategies with the worst profitability rating are not in the active rotation. They keep running in the background and can return with better results.
 - A separate code reviewer thread writes property tests and reports problems.
 

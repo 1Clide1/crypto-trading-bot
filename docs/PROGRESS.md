@@ -43,6 +43,7 @@ What was asked for, and where it stands. The plan itself is in [LEARNING_LOOP.md
 | Market mood, coins to watch, projects that pay holders back               | Built, v0.7.0                                                                                                                |
 | The most important data in charts                                         | First charts built, v0.7.0. The rest in step 11                                                                              |
 | One question over the whole feed, readable by a small model               | Not started, step 8                                                                                                          |
+| Agents take part in the tests, and the loop learns from it                | Not started, steps 6 and 12. Following coins and comparing models already grade the agents on live prices                    |
 | Hourly, daily, monthly, yearly and all-time tests: back, blind and future | Backtests at three lengths built. Results per hour, day, month, year and all time, the blind run and the future test are not |
 | More strategies with evidence that they work                              | Not started, step 6                                                                                                          |
 | Optional sign-in for Gemini and ChatGPT                                   | Not started, step 8                                                                                                          |
