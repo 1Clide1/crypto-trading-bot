@@ -809,6 +809,27 @@ export const BROKEN: Broken[] = [
     `[...this.#lastSeen.keys()]`,
     'tests/looks',
   ),
+  broken(
+    'The newest candles are hidden from the agents',
+    'server/db/candles.ts',
+    `rows.filter(({ at }) => at < hiddenFrom)`,
+    `rows`,
+    'tests/candleLog',
+  ),
+  broken(
+    'A candle that is not finished is not saved',
+    'server/candleLog.ts',
+    `startedAt + BAR_MS[size] <= this.#now()`,
+    `startedAt <= this.#now()`,
+    'tests/candleLog',
+  ),
+  broken(
+    'A broken reading does not count as a whole history',
+    'server/candleLog.ts',
+    `!problems.length && !this.#stop.signal.aborted`,
+    `!this.#stop.signal.aborted`,
+    'tests/candleLog',
+  ),
 ]
 
 /** Breaks the rule numbered BREAK while the file is loaded. Nothing on disk changes. */

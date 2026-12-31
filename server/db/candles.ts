@@ -1,0 +1,106 @@
+import type { Transaction } from 'kysely'
+import { sql } from 'kysely'
+import type { Database } from './connect.ts'
+import type { Tables } from './tables.ts'
+
+export interface CandleRecord {
+  /** Exactly one of the two: a coin, or what it is compared with. */
+  mint: string | null
+  benchmark: 'BTC' | 'SOL' | null
+  minutes: number
+  source: string
+  bars: {
+    at: number
+    open: number
+    high: number
+    low: number
+    close: number
+    volumeUsd: number | null
+  }[]
+  /** Only with the last part of a history: when it was read, and what it lacks. */
+  read: { at: number; note: string } | null
+}
+
+const DAY_MS = 24 * 60 * 60_000
+/** The newest fifth of six months is kept back for blind tests. */
+const BLIND_MS = 0.2 * 183 * DAY_MS
+
+/** Candles from this moment on are hidden from the agents and from tuning. */
+export async function blindFrom(trx: Transaction<Tables> | Database, now: number): Promise<Date> {
+  const blocks = await trx.selectFrom('blind.blocks').selectAll().orderBy('from_at').execute()
+  const hidden = blocks.find(({ opened_at }) => opened_at === null)
+  if (hidden) return hidden.from_at
+  // Once every block was used, whatever came after them is the next one.
+  const last = blocks.at(-1)
+  if (last) return last.to_at
+  const from = new Date(now - BLIND_MS)
+  await trx
+    .insertInto('blind.blocks')
+    .values({ id: 'first', from_at: from, to_at: new Date(now), opened_at: null })
+    .onConflict((conflict) => conflict.doNothing())
+    .execute()
+  return from
+}
+
+export async function writeCandles(trx: Transaction<Tables>, record: CandleRecord): Promise<void> {
+  const { mint, benchmark, minutes, source, bars, read } = record
+  const reading = read ? { read_at: new Date(read.at), note: read.note } : {}
+  // Also when nothing changes, because the number of the series is needed.
+  const { id } = await trx
+    .insertInto('candle_series')
+    .values({ mint, benchmark, minutes, source, read_at: null, note: null, ...reading })
+    .onConflict((conflict) =>
+      conflict
+        .columns(['mint', 'benchmark', 'minutes', 'source'])
+        .doUpdateSet({ minutes, ...reading }),
+    )
+    .returning('id')
+    .executeTakeFirstOrThrow()
+  if (!bars.length) return
+  const hiddenFrom = await blindFrom(trx, Date.now())
+  const rows = bars.map(({ at, volumeUsd, ...bar }) => ({
+    ...{ series_id: id, at: new Date(at), volume_usd: volumeUsd },
+    ...bar,
+  }))
+  const parts = [
+    ['candles', rows.filter(({ at }) => at < hiddenFrom)],
+    ['blind.candles', rows.filter(({ at }) => at >= hiddenFrom)],
+  ] as const
+  for (const [table, own] of parts)
+    if (own.length)
+      await trx
+        .insertInto(table)
+        .values(own)
+        .onConflict((conflict) => conflict.columns(['series_id', 'at']).doNothing())
+        .execute()
+}
+
+export interface HistoryNeed {
+  mint: string
+  symbol: string
+  /** null: its history was never read. */
+  readAt: number | null
+}
+/** Coins the app has met, from launchpads that are on: never read first, then the longest ago. */
+export async function coinsNeedingCandles(
+  database: Database,
+  readBefore: number,
+  most: number,
+): Promise<HistoryNeed[]> {
+  const { rows } = await sql<{ mint: string; symbol: string | null; read_at: Date | null }>`
+    select coins.mint, coins.symbol, min(candle_series.read_at) as read_at
+    from coins
+    join launchpads on launchpads.id = coins.launchpad_id and launchpads.access <> 'off'
+    left join candle_series on candle_series.mint = coins.mint
+    -- Smaller coins were only met on the way, and are never traded.
+    where exists (select from prices where prices.mint = coins.mint and prices.mcap_usd >= 1000000)
+    group by coins.mint, coins.symbol, coins.first_seen_at
+    having min(candle_series.read_at) is null or min(candle_series.read_at) < ${new Date(readBefore)}
+    order by min(candle_series.read_at) nulls first, coins.first_seen_at
+    limit ${most}`.execute(database)
+  return rows.map(({ mint, symbol, read_at }) => ({
+    mint,
+    symbol: symbol ?? '',
+    readAt: read_at?.getTime() ?? null,
+  }))
+}

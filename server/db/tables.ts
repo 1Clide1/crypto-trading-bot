@@ -5,7 +5,35 @@ type Exact = ColumnType<string, number | string, number | string>
 type MaybeExact = ColumnType<string | null, number | string | null, number | string | null>
 type Json = ColumnType<unknown, string | null, string | null>
 
+interface Candle {
+  series_id: number
+  at: Date
+  open: Exact
+  high: Exact
+  low: Exact
+  close: Exact
+  volume_usd: MaybeExact
+}
+
 export interface Tables {
+  candle_series: {
+    id: Generated<number>
+    mint: string | null
+    benchmark: string | null
+    minutes: number
+    source: string
+    read_at: Date | null
+    note: string | null
+  }
+  candles: Candle
+  'blind.candles': Candle
+  'blind.blocks': {
+    id: string
+    from_at: Date
+    to_at: Date
+    versions_tested: Generated<number>
+    opened_at: Date | null
+  }
   launchpads: {
     id: string
     name: string

@@ -25,6 +25,7 @@ import { fetchCoins, latestCoins, minuteBars, screenCoins, screenPrices } from '
 import { launchpadRows } from './launchpadRows.ts'
 import { BundlerScans } from './bundlerScans.ts'
 import { Charts } from './charts.ts'
+import { CandleLog } from './candleLog.ts'
 import { CoinLooks } from './coinLooks.ts'
 import { EarlyRises } from './earlyRises.ts'
 import { Listings } from './listings.ts'
@@ -180,6 +181,7 @@ const marketFeed: LiveMarketFeed = new LiveMarketFeed({
   isNeeded: () => clients.size > 0 || desk.running,
   onChange: changed,
 })
+const candleLog = new CandleLog({ store })
 const looks = new CoinLooks({ store, settings: () => desk.settings })
 const priceLog = new PriceLog({
   store,
@@ -304,6 +306,7 @@ setInterval(() => {
   void origins.work().catch(() => {})
   void earlyRises.work().catch(() => {})
   void looks.work().catch(() => {})
+  void candleLog.work().catch(() => {})
   void priceLog.work().catch(() => {})
   void refreshLaunchpads().catch(() => {})
   void picks.check()
@@ -570,6 +573,7 @@ async function shutdown() {
   closeGrok()
   signIns.stop()
   marketFeed.stop()
+  candleLog.stop()
   await vite?.close()
   store.saveUptime(startedAt, Date.now(), 'closed')
   await store.close()

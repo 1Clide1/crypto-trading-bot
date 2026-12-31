@@ -22,6 +22,8 @@ import { LOOK_REASONS } from '../../shared/looks.ts'
 import type { CoinLook, LookReason } from '../../shared/looks.ts'
 import { DEFAULT_SETTINGS } from '../../shared/types.ts'
 import type { LiveLedger } from '../live/broker.ts'
+import { writeCandles } from './candles.ts'
+import type { CandleRecord } from './candles.ts'
 import type { Tables } from './tables.ts'
 
 export interface UsageCall {
@@ -49,6 +51,7 @@ export interface Records {
   bundlerCheck: BundlerCheck
   listing: CoinListings
   look: CoinLook
+  candles: CandleRecord
   price: {
     mint: string
     symbol: string
@@ -325,6 +328,33 @@ export const SCHEMAS: { [Name in Kind]: z.ZodType<Records[Name]> } = {
       }),
     ),
   }),
+  candles: z
+    .strictObject({
+      mint: text.min(1).nullable(),
+      benchmark: z.enum(['BTC', 'SOL']).nullable(),
+      minutes: z.number().int().positive(),
+      source: text.min(1),
+      bars: z.array(
+        z
+          .strictObject({
+            at: time,
+            open: price,
+            high: price,
+            low: price,
+            close: price,
+            volumeUsd: amount.nullable(),
+          })
+          .refine(
+            ({ open, high, low, close }) =>
+              high >= Math.max(open, close) && low <= Math.min(open, close),
+            { error: 'A candle ends outside its own range.' },
+          ),
+      ),
+      read: z.strictObject({ at: time, note: text }).nullable(),
+    })
+    .refine(({ mint, benchmark }) => (mint === null) !== (benchmark === null), {
+      error: 'Candles belong to a coin or to something it is compared with.',
+    }),
   look: z.strictObject({
     mint: text.min(1),
     symbol: text,
@@ -416,6 +446,8 @@ export const idOf: { [Name in Kind]: (record: Records[Name]) => string } = {
   bundlerCheck: (record) => record.id,
   listing: (record) => record.mint,
   look: (record) => [record.reason, record.mint, record.at].join(':'),
+  candles: ({ mint, benchmark, minutes, bars }) =>
+    [mint ?? benchmark, minutes, bars[0]?.at ?? 'none'].join(':'),
   price: (record) => `${record.mint}:${record.at}`,
   uptime: (record) => String(record.startedAt),
   switch: (record) => `${record.launchpadId}:${record.at}`,
@@ -815,6 +847,10 @@ export const WRITERS: { [Name in Kind]: (trx: Write, record: Records[Name]) => P
         })),
       )
       .execute()
+  },
+  candles: async (trx, record) => {
+    if (record.mint) await knowCoin(trx, record.mint)
+    await writeCandles(trx, record)
   },
   look: async (trx, { mint, symbol, at, reason, priceUsd }) => {
     await knowCoin(trx, mint, symbol)

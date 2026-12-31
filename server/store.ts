@@ -23,6 +23,8 @@ import type { Transaction } from 'kysely'
 import type { Database } from './db/connect.ts'
 import type { Tables } from './db/tables.ts'
 import { readHistory } from './db/history.ts'
+import { coinsNeedingCandles } from './db/candles.ts'
+import type { CandleRecord, HistoryNeed } from './db/candles.ts'
 import { lookResults, settleLooks } from './db/looks.ts'
 import { LocalQueue } from './db/localQueue.ts'
 import type { Waiting } from './db/localQueue.ts'
@@ -87,6 +89,7 @@ const emptyMemory = (): Kept => ({
   bundlerCheck: new Map(),
   listing: new Map(),
   look: new Map(),
+  candles: new Map(),
   price: new Map(),
   restart: new Map(),
 })
@@ -487,6 +490,14 @@ export class Store {
   saveLook(look: CoinLook) {
     this.#save('look', look)
     this.#memory.look.clear()
+  }
+  /** Only kept in the database. The newest are put where the agents cannot see them. */
+  saveCandles(candles: CandleRecord) {
+    this.#save('candles', candles)
+    this.#memory.candles.clear()
+  }
+  async coinsNeedingCandles(readBefore: number, most: number): Promise<HistoryNeed[]> {
+    return this.#database ? coinsNeedingCandles(this.#database, readBefore, most) : []
   }
   async looksSince(since: number): Promise<Pick<CoinLook, 'mint' | 'reason' | 'at'>[]> {
     if (!this.#database) return []
