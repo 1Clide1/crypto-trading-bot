@@ -52,6 +52,18 @@ The user's message of 30 December 2026, as sent. What they changed afterwards co
   - The free candles go back 180 days. A coin older than that cannot be checked and is allowed, marked "too old to check".
   - The other scam checks also decide what is shown, not only what is bought: the maker can create or freeze coins, a few wallets own too much, or nearly no liquidity.
   - Keep recording the prices of the coins this rule keeps out for 14 days, so the results can show whether it helps.
+- **Coins that are passed over are followed too.** A no is not the end of a coin, and every no has to prove itself.
+  - Every coin in the lists worth $100,000 or more is written down with its price and what the desk thought of it: wanted, or why not. Its price is followed for 4 hours, bought or not, without using a model.
+  - 4 hours and not a day, because the app runs 8 hours a day. When a price is missing for over 30 minutes, the result is unknown and is never counted.
+  - The app shows how often coins with each reason gained 10% before they lost 10%, next to the coins a strategy wanted. Agents see it on a coin's page, from 20 results on.
+  - A coin passed over for something that can change, such as no signal yet, is looked at again. A scam stays out for good.
+  - The numbers may lead to a proposal in the learning loop. No safety rule gets looser by itself.
+- **The cheapest model that does the job well.** Part of step 8, measured once the rest works.
+  - Code sorts and filters wherever it can, without a model.
+  - Three levels of work: searching, sorting and checking go to the smallest model that gets them right; buying and selling to the fastest one that stays accurate within its time limit; analysing coins and strategies may use a stronger one.
+  - Each level is chosen by a test on the same saved cases: accuracy, time to answer and share of the weekly usage. A model that is cheaper but clearly less accurate is not used.
+  - It works with any number of providers. With one, that provider's own small, medium and strong models share the work. With three, each job goes to the best measured model of all of them.
+  - The stops, sizes and safety checks stay code, whichever model is asked.
 - **The worst stay out.** Strategies with the worst profitability rating are not in the active rotation. They keep running in the background and can return with better results.
 - A separate code reviewer thread writes property tests and reports problems.
 

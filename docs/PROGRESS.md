@@ -9,7 +9,7 @@ What was asked for, and where it stands. The plan itself is in [LEARNING_LOOP.md
 | ---- | ------------------------------------------- | ------------------------------------------------------------------ |
 | 1    | Database, records, price guard              | Done, v0.2.0                                                       |
 | 2    | Launchpad switches, $1M rule, the feed      | Done, v0.3.0                                                       |
-| 3    | Free bundler scanner for every coin         | Built: linked wallets, groups, launch buys, before every buy       |
+| 3    | Free bundler scanner for every coin         | Done, v0.6.0                                                       |
 | 4    | Wallet tracker                              | Sources researched. The user approves the list before it is on     |
 | 5    | One pool, switching, longer trades          | Pool and switching done, v0.5.0. Swing and hold trades not started |
 | 6    | Prove the strategies: backtests, blind test | Candle history written, not checked yet                            |
@@ -35,7 +35,9 @@ What was asked for, and where it stands. The plan itself is in [LEARNING_LOOP.md
 | Public repository, protected branches, no GitHub Actions         | Done                                   |
 | README with pictures after every approved batch                  | Done each time                         |
 | Every variable has a real type, no `any`                         | Done, v0.3.0                           |
-| Which exchanges list a coin, by its address                      | Built                                  |
+| Which exchanges list a coin, by its address                      | Done, v0.6.0                           |
+| Follow coins that are not bought, and learn from every no        | Built                                  |
+| Searching and sorting on a cheap model, analysis on a strong one | Not started, step 8                    |
 | One question over the whole feed, readable by a small model      | Not started, step 8                    |
 | More strategies with evidence that they work                     | Not started, step 6                    |
 | Optional sign-in for Gemini and ChatGPT                          | Not started, step 8                    |
