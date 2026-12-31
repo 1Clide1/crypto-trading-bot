@@ -203,7 +203,7 @@ describe('no coin on the wrong side of a rule is bought', () => {
           !coin.rugRisks.some((name) => name !== 'Low liquidity')
         if (!isAllowed) expect(positions).toHaveLength(0)
         seen.bought += positions.length
-        world.store.close()
+        await world.store.close()
       },
       300,
     )
