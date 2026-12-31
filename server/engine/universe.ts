@@ -1,6 +1,7 @@
 import type { Candidate, PriceTick } from '../../shared/types.ts'
 import { fetchJson } from './http.ts'
 import { linkedSharePct } from './linkedWallets.ts'
+import { priceGuard } from './priceGuard.ts'
 import { applyRugcheck, mapDexScreenerTicks, mapJupiterList, mapPriceResponse } from './map.ts'
 
 const JUPITER = 'https://lite-api.jup.ag'
@@ -110,11 +111,22 @@ export async function fetchPrices(mints: string[], signal?: AbortSignal): Promis
   Object.assign(watch, { everyMs: now - watch.lastAskedAt, lastAskedAt: now })
   const live = await fetchJupiterPrices(unique, signal)
   const found = new Set(live.map((tick) => tick.mint))
+  const isSudden = (tick: PriceTick) => !priceGuard.isPlausible(tick, now)
+  // The second source fills in for missing prices and checks sudden jumps.
+  const second = await fetchDelayedPrices(
+    unique.filter(
+      (mint) => !found.has(mint) || live.some((tick) => tick.mint === mint && isSudden(tick)),
+    ),
+    signal,
+  )
   return [
-    ...live,
-    ...(await fetchDelayedPrices(
-      unique.filter((mint) => !found.has(mint)),
-      signal,
-    )),
+    ...live.filter((tick) =>
+      priceGuard.accept(
+        tick,
+        now,
+        second.find(({ mint }) => mint === tick.mint),
+      ),
+    ),
+    ...second.filter((tick) => !found.has(tick.mint) && priceGuard.accept(tick, now)),
   ]
 }

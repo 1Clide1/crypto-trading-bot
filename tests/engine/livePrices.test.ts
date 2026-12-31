@@ -1,13 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetHttpForTests } from '../../server/engine/http.ts'
 import { mark } from '../../server/engine/paper.ts'
+import { priceGuard } from '../../server/engine/priceGuard.ts'
 import { fetchPrices, fetchUniverse } from '../../server/engine/universe.ts'
 import type { Position } from '../../shared/types.ts'
 
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
 const delayed = [{ baseToken: { address: 'coin' }, priceUsd: '0.9', liquidity: { usd: 5000 } }]
 
-beforeEach(() => resetHttpForTests())
+beforeEach(() => {
+  resetHttpForTests()
+  priceGuard.clear()
+})
 afterEach(() => vi.unstubAllGlobals())
 
 describe('fetchPrices', () => {

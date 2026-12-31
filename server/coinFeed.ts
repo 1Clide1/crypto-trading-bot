@@ -2,6 +2,7 @@ import type { Bar, Candidate } from '../shared/types.ts'
 import { parseOhlcv } from './engine/backtest.ts'
 import { mapJupiterList, mapPriceResponse } from './engine/map.ts'
 import { asRecord, fetchJson, num, str } from './engine/http.ts'
+import { priceGuard } from './engine/priceGuard.ts'
 import { fetchUniverse, isWatchingPrices } from './engine/universe.ts'
 
 const ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/
@@ -62,7 +63,9 @@ export async function screenPrices(mints: string[]): Promise<Map<string, number>
     timeoutMs: 3_000,
     minIntervalMs: 1_000,
   })
-  return new Map(mapPriceResponse(raw, Date.now()).map((tick) => [tick.mint, tick.priceUsd]))
+  const now = Date.now()
+  const usable = mapPriceResponse(raw, now).filter((tick) => priceGuard.accept(tick, now))
+  return new Map(usable.map((tick) => [tick.mint, tick.priceUsd]))
 }
 
 const depthOf = (pair: unknown) => num(asRecord(asRecord(pair)?.['liquidity'])?.['usd']) ?? 0
