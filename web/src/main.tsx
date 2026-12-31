@@ -10,7 +10,18 @@ import type { Tab } from './Settings.tsx'
 import { MarketBar } from './Market.tsx'
 import { Usage } from './Usage.tsx'
 import { View } from './View.tsx'
-import { Button, MODEL, Problem, post, signed, useAction, useDesk, useNow, when } from './lib.tsx'
+import {
+  Button,
+  MODEL,
+  Problem,
+  Stat,
+  post,
+  signed,
+  useAction,
+  useDesk,
+  useNow,
+  when,
+} from './lib.tsx'
 import './style.css'
 
 const MODE: Record<DeskMode, string> = {
@@ -74,21 +85,19 @@ function Bar({
     void run(() => post('desk/start'))
   }
   return (
-    <header className="glass flex flex-wrap items-center gap-x-6 gap-y-3 rounded-2xl px-4 py-3">
+    <header className="glass flex flex-wrap items-center gap-x-8 gap-y-3 rounded-2xl px-4 py-3">
       <h1 className="sr-only">Trading desk, paper money</h1>
       <PoolBar desk={desk} />
-      <div className="min-w-0 flex-1 basis-56">
-        <p className="font-semibold">
-          {MODE[desk.mode]}
-          {desk.running &&
-            desk.mode === 'scanning' &&
-            next !== null &&
-            next > 0 &&
-            `, next look in ${next}s`}
-        </p>
-        <p className="text-soft">{desk.modeDetail}</p>
-        <Problem>{error}</Problem>
-      </div>
+      <Stat
+        className="flex-1 basis-56"
+        label={
+          desk.running && desk.mode === 'scanning' && next !== null && next > 0
+            ? `${MODE[desk.mode]}, next look in ${next}s`
+            : MODE[desk.mode]
+        }
+      >
+        <span className="min-w-0">{desk.modeDetail}</span>
+      </Stat>
       {desk.live.enabled && (
         <b className="rounded-full bg-pink px-4 py-2 text-on-fill">
           Real money on, {signed(desk.live.resultUsd)}
@@ -112,6 +121,7 @@ function Bar({
         <Button onClick={onTheme}>{theme === 'dark' ? 'Light mode' : 'Dark mode'}</Button>
         <Button onClick={onSettings}>Settings</Button>
       </div>
+      <Problem>{error}</Problem>
     </header>
   )
 }

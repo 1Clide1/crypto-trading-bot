@@ -68,6 +68,9 @@ What was asked for, and where it stands. The plan itself is in [LEARNING_LOOP.md
 | Stops and targets that were passed while the app was off                   | Built: found in the candles of that time, sold at the price of then                                                   |
 | Cloud models in a tidy list: providers left, details right                 | Built                                                                                                                 |
 | Models read what the desk measured before each question                    | Built, with a test of whether it helps. Choosing a strategy and the feed get results already                          |
+| Squarer buttons and switches, each corner a little different               | Built                                                                                                                 |
+| Top row of the screen lined up                                             | Built                                                                                                                 |
+| Feed prices stay fresh while a trade is open                               | Built: every 8 seconds, was up to 70                                                                                  |
 | Splash screen and guided first start with a character                      | Not started. Comes last                                                                                               |
 | Hourly, daily, monthly, yearly and all-time tests: back, blind and future  | Results per period, backtests and blind test at three lengths built, v0.8.0. The future test for longer trades is not |
 | More strategies with evidence that they work                               | Not started, step 6                                                                                                   |

@@ -1,6 +1,18 @@
 import { useState } from 'react'
 import type { DeskSnapshot, StrategyId } from '../../shared/types.ts'
-import { Empty, MODEL, Panel, STRATEGY, pct, signed, tone, usd, useNow, when } from './lib.tsx'
+import {
+  Empty,
+  MODEL,
+  Panel,
+  STRATEGY,
+  Stat,
+  pct,
+  signed,
+  tone,
+  usd,
+  useNow,
+  when,
+} from './lib.tsx'
 
 /** How long a change of strategy stays in view on its own. */
 const NEWS_MS = 30_000
@@ -34,45 +46,35 @@ export function PoolBar({ desk }: { desk: DeskSnapshot }) {
   const total = pools.reduce((sum, { valueUsd, startUsd }) => sum + valueUsd - startUsd, 0)
   const refills = pools.length - 1
   return (
-    <div className="flex min-w-0 flex-wrap items-end gap-x-8 gap-y-2">
-      <div>
-        <p className="text-[13px] text-soft">
-          Paper pool{refills > 0 && ` ${pool.number}`}, started with {usd(pool.startUsd, 0)}
-        </p>
-        <p className="flex items-baseline gap-2">
-          <b className="text-4xl leading-none font-semibold">{usd(pool.equityUsd)}</b>
-          <b className={tone(change)}>{signed(change)}</b>
-        </p>
-      </div>
-      <div>
-        <p className="text-[13px] text-soft">Strategy in charge</p>
-        <p className="text-2xl leading-tight font-semibold">
+    <>
+      <Stat
+        label={`Paper pool${refills > 0 ? ` ${pool.number}` : ''}, started with ${usd(pool.startUsd, 0)}`}
+      >
+        <b className="text-4xl leading-none font-semibold">{usd(pool.equityUsd)}</b>
+        <b className={tone(change)}>{signed(change)}</b>
+      </Stat>
+      <Stat label="Strategy in charge">
+        <span className="text-2xl leading-none font-semibold">
           <StrategyName strategy={pool.strategy} />
-        </p>
-      </div>
-      <dl className="flex flex-wrap gap-x-6 text-[13px]">
-        <div title={`It is replaced above ${failure.limitPct.toFixed(0)}%, after 10 trades.`}>
-          <dt className="text-soft">Failed trades</dt>
-          <dd className="font-semibold">
-            {failure.pct === null
-              ? 'none finished yet'
-              : `${failure.pct.toFixed(0)}% of ${failure.trades}, limit ${failure.limitPct.toFixed(0)}%`}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-soft">Money ran out</dt>
-          <dd className="font-semibold">
-            {refills === 0 ? 'never' : `${refills} ${refills === 1 ? 'time' : 'times'}`}
-          </dd>
-        </div>
-        {refills > 0 && (
-          <div>
-            <dt className="text-soft">All pools together</dt>
-            <dd className={`font-semibold ${tone(total)}`}>{signed(total)}</dd>
-          </div>
-        )}
-      </dl>
-    </div>
+        </span>
+      </Stat>
+      <Stat
+        label="Failed trades"
+        title={`It is replaced above ${failure.limitPct.toFixed(0)}%, after 10 trades.`}
+      >
+        {failure.pct === null
+          ? 'none finished yet'
+          : `${failure.pct.toFixed(0)}% of ${failure.trades}, limit ${failure.limitPct.toFixed(0)}%`}
+      </Stat>
+      <Stat label="Money ran out">
+        {refills === 0 ? 'never' : `${refills} ${refills === 1 ? 'time' : 'times'}`}
+      </Stat>
+      {refills > 0 && (
+        <Stat label="All pools together">
+          <span className={tone(total)}>{signed(total)}</span>
+        </Stat>
+      )}
+    </>
   )
 }
 

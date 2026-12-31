@@ -134,10 +134,27 @@ export function Button({
     <button
       type="button"
       {...props}
-      className={`inline-flex min-h-9 items-center justify-center gap-2 rounded-full px-4 font-medium whitespace-nowrap transition ${LOOK[look]} ${className}`}
+      className={`inline-flex min-h-9 items-center justify-center gap-2 px-4 font-medium whitespace-nowrap transition ${LOOK[look]} ${className}`}
     />
   )
 }
+/** A name above a value. Side by side, all names and all values stand on one line, whatever their size. */
+export const Stat = ({
+  label,
+  title,
+  className = '',
+  children,
+}: {
+  label: ReactNode
+  title?: string
+  className?: string
+  children: ReactNode
+}) => (
+  <div className={`min-w-0 ${className}`} title={title}>
+    <p className="text-[13px] leading-5 text-soft">{label}</p>
+    <div className="stat-value flex items-baseline gap-2 font-semibold">{children}</div>
+  </div>
+)
 export function Panel({
   title,
   side,

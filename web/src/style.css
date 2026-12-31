@@ -156,12 +156,19 @@
       grid-row: var(--row);
     }
   }
+  /* An empty letter as tall as the largest value, so that all of them stand on the same line. */
+  .stat-value::before {
+    content: '\200b';
+    width: 0;
+    margin-right: -0.5rem;
+    font-size: 2.25rem;
+    line-height: 1;
+  }
   .switch {
     appearance: none;
     position: relative;
     width: 2.4rem;
     height: 1.35rem;
-    border-radius: 999px;
     background: var(--c-well);
     border: 1px solid var(--c-line);
     cursor: pointer;
@@ -172,7 +179,6 @@
     position: absolute;
     inset: 2px auto 2px 2px;
     aspect-ratio: 1;
-    border-radius: 999px;
     background: var(--c-soft);
     transition:
       translate 0.25s cubic-bezier(0.3, 1.45, 0.5, 1),
@@ -402,4 +408,31 @@
   30% {
     opacity: 1;
   }
+}
+
+/*
+ * Buttons and switches are nearly square, and no two corners of one are the same. Each corner is a
+ * share of --corner, which grows with the text of the button. Outside of the layers, so that it
+ * holds for every button, whatever its own classes say.
+ */
+button,
+select,
+[role='switch'],
+[role='switch']::after,
+label:has(> input[type='radio']) {
+  --corner: clamp(5px, 0.6em, 10px);
+  border-radius: var(--corner) calc(var(--corner) * 0.5) calc(var(--corner) * 1.25)
+    calc(var(--corner) * 0.7);
+}
+button:nth-of-type(3n + 2) {
+  border-radius: calc(var(--corner) * 0.6) calc(var(--corner) * 1.2) calc(var(--corner) * 0.75)
+    var(--corner);
+}
+button:nth-of-type(3n) {
+  border-radius: calc(var(--corner) * 1.2) calc(var(--corner) * 0.75) calc(var(--corner) * 0.55)
+    calc(var(--corner) * 1.05);
+}
+/* The knob follows the corners of its switch, less the gap between them. */
+[role='switch']::after {
+  --corner: calc(clamp(5px, 0.6em, 10px) - 4px);
 }
