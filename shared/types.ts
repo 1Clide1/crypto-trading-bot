@@ -41,6 +41,8 @@ export interface Candidate {
   bundledPct: number | null
   /** The latest scan for linked wallets. Missing: not scanned yet. */
   bundlers?: BundlerCheck
+  /** Missing: not known, which is not the same as on no exchange. */
+  listings?: CoinListings
   /** Jupiter's own label for where the coin was created. null: it has none, usually an older coin. */
   launchpad: string | null
   /** Our name for the launchpad, from the label or confirmed on Solana. null: not known. */
@@ -307,6 +309,18 @@ export interface EarlyRiseRecord {
   peakUsd: number
   checkedAt: number
 }
+/** The exchanges that trade a coin, found by its address. */
+export interface CoinListings {
+  mint: string
+  symbol: string
+  checkedAt: number
+  on: {
+    exchange: string
+    firstSeenAt: number
+    /** It was not there at an earlier look. Otherwise its real age is not known. */
+    isNew: boolean
+  }[]
+}
 /** Wallets that sent a coin to each other, so one person probably runs them. */
 export interface LinkedGroup {
   wallets: number
@@ -564,6 +578,8 @@ export interface FeedCoin {
   /** What linked wallets hold together. null: not checked yet. */
   bundledPct: number | null
   bundlers: BundlerCheck | null
+  /** null: not known. */
+  listings: CoinListings | null
   /** About what buying and selling costs. An estimate until a live quote is asked for. */
   aboutCostPct: number | null
   liquidityUsd: number
@@ -617,6 +633,9 @@ export interface Tryout {
   upFirst: 'pending' | 'yes' | 'no' | 'neither'
   launchpad?: string | null
   bundledPct?: number | null
+  /** On how many exchanges it was, and how long ago the newest known one came. */
+  listings?: number | null
+  newestListingDays?: number | null
   /** The best gain before the stop or the time limit, and where the price stood then. */
   /** When its price was last seen. */
   checkedAt?: number
@@ -640,6 +659,8 @@ export interface GroupRecord {
 export interface OriginRecord {
   launchpads: GroupRecord[]
   bundles: GroupRecord[]
+  listings: GroupRecord[]
+  newListings: GroupRecord[]
 }
 /** What a strategy makes on every coin it wants, bought or not, after costs. */
 export interface StrategyRecord {

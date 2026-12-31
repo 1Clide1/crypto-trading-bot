@@ -10,6 +10,7 @@ import { pricesInFeed } from './migrations/0003_prices_in_feed.ts'
 import { earlyRise } from './migrations/0004_early_rise.ts'
 import { onePool } from './migrations/0005_one_pool.ts'
 import { bundlerGroups } from './migrations/0006_bundler_groups.ts'
+import { exchangeListings } from './migrations/0007_exchange_listings.ts'
 import type { Tables } from './tables.ts'
 
 export type Database = Kysely<Tables>
@@ -65,6 +66,7 @@ export const MIGRATIONS = {
   '0004_early_rise': earlyRise,
   '0005_one_pool': onePool,
   '0006_bundler_groups': bundlerGroups,
+  '0007_exchange_listings': exchangeListings,
 }
 
 export async function migrate(

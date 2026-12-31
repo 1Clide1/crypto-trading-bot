@@ -6,6 +6,7 @@ import type {
   Decision,
   EquityPoint,
   BundlerCheck,
+  CoinListings,
   EarlyRiseRecord,
   FeedPick,
   Pool,
@@ -81,6 +82,7 @@ const emptyMemory = (): Kept => ({
   origin: new Map(),
   earlyRise: new Map(),
   bundlerCheck: new Map(),
+  listing: new Map(),
   price: new Map(),
   restart: new Map(),
 })
@@ -158,6 +160,7 @@ export class Store {
       this.#merge('origin', history.origins)
       this.#mergeEarlyRises(history.earlyRises)
       for (const check of history.bundlerChecks) this.#keepLatest(check)
+      this.#merge('listing', history.listings)
       this.#setHealth(true, null)
       return true
     } catch (error) {
@@ -469,6 +472,12 @@ export class Store {
   saveEarlyRise(record: EarlyRiseRecord) {
     if (this.#memory.earlyRise.get(record.mint)?.verdict === 'jumped') return
     this.#save('earlyRise', record)
+  }
+  listings(): ReadonlyMap<string, CoinListings> {
+    return this.#memory.listing
+  }
+  saveListings(found: CoinListings) {
+    this.#save('listing', found)
   }
   /** The latest scan of each coin. */
   bundlerChecks(): ReadonlyMap<string, BundlerCheck> {

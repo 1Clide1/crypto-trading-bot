@@ -94,6 +94,7 @@ export class LiveMarketFeed {
           topHoldersPct: coin.topHoldersPct,
           bundledPct: coin.bundledPct,
           bundlers: coin.bundlers ?? null,
+          listings: coin.listings ?? null,
           aboutCostPct: this.#deps.aboutCostPct(coin),
           mcapUsd: coin.mcapUsd,
           liquidityUsd: coin.liquidityUsd,

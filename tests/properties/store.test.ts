@@ -368,6 +368,32 @@ describe('the records', () => {
     )
     expect(knows.store.earlyRises().get('Scam')!.verdict).toBe('jumped')
   })
+  it('of scans and exchange listings come back as they were, the latest of each', async () => {
+    const { store } = await openStore()
+    const scan = (id: string, at: number, heldPct: number | null) => ({
+      ...{ id, mint: 'Coin', symbol: 'C', at, heldPct, launchBoughtPct: 4.5, direction: null },
+      ...(heldPct === null
+        ? { wallets: null, groups: null, problem: 'busy' }
+        : { wallets: 5, groups: [{ wallets: 5, heldPct }], problem: null }),
+    })
+    for (const check of [scan('b', NOON + 2, 9), scan('a', NOON, 3), scan('c', NOON + 3, null)])
+      store.saveBundlerCheck(check)
+    const listed = {
+      ...{ mint: 'Coin', symbol: 'C', checkedAt: NOON },
+      on: [
+        { exchange: 'Gate', firstSeenAt: NOON, isNew: true },
+        { exchange: 'Kraken', firstSeenAt: NOON, isNew: false },
+      ],
+    }
+    store.saveListings(listed)
+    store.saveListings({ ...listed, on: listed.on.slice(1) })
+    await store.settle()
+    const { store: elsewhere } = await openStore()
+    expect(await postgres.count('bundler_checks')).toBe(3)
+    expect(elsewhere.bundlerChecks().get('Coin')).toEqual(scan('c', NOON + 3, null))
+    expect(elsewhere.listings().get('Coin')).toEqual({ ...listed, on: listed.on.slice(1) })
+    expect(store.health.issues).toBe(0)
+  })
   it('of prices tell which coins were in the feed, and when last', async () => {
     const { store } = await openStore()
     savePrice(store, 'Left', NOON, true)

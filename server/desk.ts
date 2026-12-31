@@ -595,7 +595,9 @@ export class Desk {
     return { style: this.pool.strategy, prefer, launchpad }
   }
   #origins() {
-    return this.#deps.tryouts?.origins ?? { launchpads: [], bundles: [] }
+    return (
+      this.#deps.tryouts?.origins ?? { launchpads: [], bundles: [], listings: [], newListings: [] }
+    )
   }
   #record() {
     return this.#deps.tryouts?.record ?? []

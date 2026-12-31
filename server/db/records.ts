@@ -2,6 +2,7 @@ import type { Transaction } from 'kysely'
 import { z } from 'zod'
 import type {
   BundlerCheck,
+  CoinListings,
   CoinOrigin,
   Decision,
   EquityPoint,
@@ -44,6 +45,7 @@ export interface Records {
   origin: CoinOrigin
   earlyRise: EarlyRiseRecord
   bundlerCheck: BundlerCheck
+  listing: CoinListings
   price: {
     mint: string
     symbol: string
@@ -295,6 +297,8 @@ export const SCHEMAS: { [Name in Kind]: z.ZodType<Records[Name]> } = {
     upFirst: z.enum(['pending', 'yes', 'no', 'neither']),
     launchpad: text.nullable().optional(),
     bundledPct: percent.nullable().optional(),
+    listings: amount.int().nullable().optional(),
+    newestListingDays: amount.nullable().optional(),
     checkedAt: time.optional(),
     peakPct: amount.optional(),
     endPct: change.nullable().optional(),
@@ -305,6 +309,12 @@ export const SCHEMAS: { [Name in Kind]: z.ZodType<Records[Name]> } = {
     holdings: z.array(z.unknown()),
     trades: z.array(z.unknown()),
   }) as never,
+  listing: z.strictObject({
+    mint: text.min(1),
+    symbol: text,
+    checkedAt: time,
+    on: z.array(z.strictObject({ exchange: text.min(1), firstSeenAt: time, isNew: z.boolean() })),
+  }),
   bundlerCheck: z
     .strictObject({
       id: text.min(1),
@@ -387,6 +397,7 @@ export const idOf: { [Name in Kind]: (record: Records[Name]) => string } = {
   origin: (record) => record.mint,
   earlyRise: (record) => record.mint,
   bundlerCheck: (record) => record.id,
+  listing: (record) => record.mint,
   price: (record) => `${record.mint}:${record.at}`,
   uptime: (record) => String(record.startedAt),
   switch: (record) => `${record.launchpadId}:${record.at}`,
@@ -736,11 +747,13 @@ export const WRITERS: { [Name in Kind]: (trx: Write, record: Records[Name]) => P
       checked_at: maybeOn(record.checkedAt),
       launchpad_label: record.launchpad ?? null,
       bundled_pct: record.bundledPct ?? null,
+      listings: record.listings ?? null,
+      newest_listing_days: record.newestListingDays ?? null,
       position: json(record.position),
       // Older records never measured some things. That is not the same as measuring "none".
-      unknown_fields: (['launchpad', 'bundledPct', 'peakPct', 'endPct'] as const).filter(
-        (field) => record[field] === undefined,
-      ),
+      unknown_fields: (
+        ['launchpad', 'bundledPct', 'listings', 'newestListingDays', 'peakPct', 'endPct'] as const
+      ).filter((field) => record[field] === undefined),
     }
     await trx
       .insertInto('background_trades')
@@ -761,6 +774,27 @@ export const WRITERS: { [Name in Kind]: (trx: Write, record: Records[Name]) => P
       .insertInto('live_ledgers')
       .values({ id: 'ledger', ...row })
       .onConflict((conflict) => conflict.column('id').doUpdateSet(row))
+      .execute()
+  },
+  listing: async (trx, { mint, symbol, checkedAt, on: found }) => {
+    await knowCoin(trx, mint, symbol)
+    await trx
+      .updateTable('coins')
+      .set({ listings_checked_at: on(checkedAt) })
+      .where('mint', '=', mint)
+      .execute()
+    await trx.deleteFrom('exchange_listings').where('mint', '=', mint).execute()
+    if (!found.length) return
+    await trx
+      .insertInto('exchange_listings')
+      .values(
+        found.map(({ exchange, firstSeenAt, isNew }) => ({
+          mint,
+          exchange,
+          first_seen_at: on(firstSeenAt),
+          is_new: isNew,
+        })),
+      )
       .execute()
   },
   bundlerCheck: async (trx, record) => {

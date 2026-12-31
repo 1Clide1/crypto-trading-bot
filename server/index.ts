@@ -24,6 +24,7 @@ import { launchpadRows } from './launchpadRows.ts'
 import { BundlerScans } from './bundlerScans.ts'
 import { Charts } from './charts.ts'
 import { EarlyRises } from './earlyRises.ts'
+import { Listings } from './listings.ts'
 import { Origins } from './origins.ts'
 import { PickRecord } from './pickRecord.ts'
 import { PriceLog } from './priceLog.ts'
@@ -65,7 +66,9 @@ await store.open()
 const origins = new Origins({ store })
 const earlyRises = new EarlyRises({ store })
 const bundlers = new BundlerScans({ store, settings: () => desk.settings })
-const fill = (coins: Candidate[]) => bundlers.fill(earlyRises.fill(origins.fill(coins)))
+const listings = new Listings({ store, settings: () => desk.settings })
+const fill = (coins: Candidate[]) =>
+  listings.fill(bundlers.fill(earlyRises.fill(origins.fill(coins))))
 /** The safety facts of one coin, measured now. */
 const enrich: typeof engine.enrich = async (coin, signal) =>
   bundlers.measure(await engine.enrich(coin, signal))
@@ -285,6 +288,7 @@ setInterval(() => {
   live.reconcile()
   if (clients.size || desk.running) void charts.work().catch(() => {})
   void bundlers.work().catch(() => {})
+  void listings.work().catch(() => {})
   void origins.work().catch(() => {})
   void earlyRises.work().catch(() => {})
   void priceLog.work().catch(() => {})

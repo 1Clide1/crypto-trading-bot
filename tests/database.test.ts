@@ -152,6 +152,7 @@ describe.skipIf(!config)('the database', () => {
       '0004_early_rise',
       '0005_one_pool',
       '0006_bundler_groups',
+      '0007_exchange_listings',
     ])
   }, 170_000)
   beforeEach(async () => {

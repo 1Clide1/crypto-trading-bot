@@ -22,6 +22,14 @@ export const atPrice = (coin: Candidate, priceUsd: number): Candidate => ({
   mcapUsd: coin.mcapUsd * (priceUsd / coin.priceUsd),
 })
 
+/** How long ago the newest listing came that the app saw appear. null: none that is known to be new. */
+export function newestListingDays({ listings }: Pick<Candidate, 'listings'>, now: number) {
+  const seen = (listings?.on ?? []).flatMap(({ isNew, firstSeenAt }) =>
+    isNew ? [firstSeenAt] : [],
+  )
+  return seen.length ? Math.max(0, (now - Math.max(...seen)) / 86_400_000) : null
+}
+
 type Rules = Pick<Settings, 'launchpads'>
 
 /** Off for a launchpad nobody switched on, and for a coin whose origin is not known. */

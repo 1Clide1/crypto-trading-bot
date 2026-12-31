@@ -1,6 +1,7 @@
 import type {
   CoinOrigin,
   BundlerCheck,
+  CoinListings,
   EarlyRiseRecord,
   Decision,
   EquityPoint,
@@ -41,6 +42,7 @@ export interface History {
   earlyRises: EarlyRiseRecord[]
   /** The latest of each coin. */
   bundlerChecks: BundlerCheck[]
+  listings: CoinListings[]
   /** null when nothing was ever saved. */
   settings: unknown
   live: unknown
@@ -69,6 +71,8 @@ export async function readHistory(db: Database, callsSince: number): Promise<His
     live,
     origins,
     earlyRises,
+    listed,
+    exchanges,
     bundlerChecks,
   ] = await Promise.all([
     used.selectAll().orderBy('number').execute(),
@@ -123,6 +127,12 @@ export async function readHistory(db: Database, callsSince: number): Promise<His
     db.selectFrom('coins').selectAll().where('origin_checked_at', 'is not', null).execute(),
     db.selectFrom('coins').selectAll().where('early_checked_at', 'is not', null).execute(),
     db
+      .selectFrom('coins')
+      .select(['mint', 'symbol', 'listings_checked_at'])
+      .where('listings_checked_at', 'is not', null)
+      .execute(),
+    db.selectFrom('exchange_listings').selectAll().orderBy('exchange').execute(),
+    db
       .selectFrom('bundler_checks')
       .innerJoin('coins', 'coins.mint', 'bundler_checks.mint')
       .distinctOn('bundler_checks.mint')
@@ -142,6 +152,18 @@ export async function readHistory(db: Database, callsSince: number): Promise<His
       launchpadId: row.origin === 'confirmed' ? row.launchpad_id : null,
       checkedAt: row.origin_checked_at!.getTime(),
       transferFeePct: maybe(row.transfer_fee_pct),
+    })),
+    listings: listed.map((row) => ({
+      mint: row.mint,
+      symbol: row.symbol ?? '',
+      checkedAt: row.listings_checked_at!.getTime(),
+      on: exchanges
+        .filter(({ mint }) => mint === row.mint)
+        .map(({ exchange, first_seen_at, is_new }) => ({
+          exchange,
+          firstSeenAt: first_seen_at.getTime(),
+          isNew: is_new,
+        })),
     })),
     bundlerChecks: bundlerChecks.map((row) => ({
       id: row.id,
@@ -330,6 +352,8 @@ export async function readHistory(db: Database, callsSince: number): Promise<His
         ...known('checkedAt', row.checked_at?.getTime() ?? null),
         ...measured('launchpad', row.launchpad_label),
         ...measured('bundledPct', maybe(row.bundled_pct)),
+        ...measured('listings', row.listings),
+        ...measured('newestListingDays', maybe(row.newest_listing_days)),
         ...measured('peakPct', maybe(row.peak_pct)),
         ...measured('endPct', maybe(row.end_pct)),
       }

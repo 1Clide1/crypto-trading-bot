@@ -454,6 +454,18 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
             rows={desk.originRecord.bundles.map(groupRow)}
           />
         </div>
+        <div className="mt-4">
+          <Table
+            head={['On how many exchanges', 'Coins', 'Made money', 'Average', 'Being followed']}
+            rows={desk.originRecord.listings.map(groupRow)}
+          />
+        </div>
+        <div className="mt-4">
+          <Table
+            head={['New on an exchange', 'Coins', 'Made money', 'Average', 'Being followed']}
+            rows={desk.originRecord.newListings.map(groupRow)}
+          />
+        </div>
       </Section>
       <Section
         title="If results stay the same"

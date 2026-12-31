@@ -12,7 +12,7 @@ import type {
   TargetRecord,
   Tryout,
 } from '../shared/types.ts'
-import { isEarlyRiseKnown, whyHidden } from '../shared/coinRules.ts'
+import { isEarlyRiseKnown, newestListingDays, whyHidden } from '../shared/coinRules.ts'
 import { nameOfLaunchpad } from '../shared/launchpads.ts'
 import { transferCostPct } from './engine/fills.ts'
 import { usualBuyUsd } from './engine/pool.ts'
@@ -42,6 +42,19 @@ const mean = (values: number[]) =>
   values.length ? values.reduce((total, value) => total + value, 0) / values.length : null
 
 const BANDS = ['under 10%', '10% to 25%', 'over 25%', 'unknown'] as const
+const LISTED = ['6 or more', '3 to 5', '1 or 2', 'none', 'unknown'] as const
+const listedBand = (count: number | null): (typeof LISTED)[number] =>
+  count === null
+    ? 'unknown'
+    : count >= 6
+      ? '6 or more'
+      : count >= 3
+        ? '3 to 5'
+        : count >= 1
+          ? '1 or 2'
+          : 'none'
+const NEW_DAYS = 7
+const NEWS = ['new listing this week', 'no new listing', 'unknown'] as const
 const bandOf = (share: number | null): (typeof BANDS)[number] =>
   share === null ? 'unknown' : share < 10 ? 'under 10%' : share <= 25 ? '10% to 25%' : 'over 25%'
 
@@ -138,6 +151,8 @@ export class Tryouts {
         upFirst: 'pending',
         launchpad: coin.launchpadId,
         bundledPct: null,
+        listings: coin.listings?.on.length ?? null,
+        newestListingDays: newestListingDays(coin, now),
         peakPct: 0,
         endPct: null,
       }
@@ -226,15 +241,29 @@ export class Tryouts {
     const launchpads = Map.groupBy(this.#all, ({ launchpad }) =>
       launchpad ? nameOfLaunchpad(launchpad) : 'unknown',
     )
-    const bundles = Map.groupBy(this.#all, ({ bundledPct }) => bandOf(bundledPct ?? null))
+    const groupsOf = <Label extends string>(
+      labels: readonly Label[],
+      labelOf: (tryout: Tryout) => Label,
+    ) => {
+      const groups = Map.groupBy(this.#all, labelOf)
+      return labels.flatMap((label) => {
+        const own = groups.get(label)
+        return own ? [summaryOf(label, own)] : []
+      })
+    }
     return {
       launchpads: [...launchpads]
         .map(([label, own]) => summaryOf(label, own))
         .toSorted((left, right) => right.measured - left.measured),
-      bundles: BANDS.flatMap((label) => {
-        const own = bundles.get(label)
-        return own ? [summaryOf(label, own)] : []
-      }),
+      bundles: groupsOf(BANDS, ({ bundledPct }) => bandOf(bundledPct ?? null)),
+      listings: groupsOf(LISTED, ({ listings }) => listedBand(listings ?? null)),
+      newListings: groupsOf(NEWS, ({ listings, newestListingDays }) =>
+        listings == null
+          ? 'unknown'
+          : newestListingDays != null && newestListingDays <= NEW_DAYS
+            ? 'new listing this week'
+            : 'no new listing',
+      ),
     }
   }
 

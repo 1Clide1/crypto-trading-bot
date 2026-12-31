@@ -80,6 +80,7 @@ const feedCoin: FeedCoin = {
   topHoldersPct: 20,
   bundledPct: null,
   bundlers: null,
+  listings: null,
   aboutCostPct: 1.6,
   mcapUsd: 5e6,
   liquidityUsd: 5e5,
@@ -637,7 +638,7 @@ describe('judges', () => {
         {
           plan: null,
           record: [],
-          origins: { launchpads: [], bundles: [] },
+          origins: { launchpads: [], bundles: [], listings: [], newListings: [] },
           launchpadsNow: {},
           readyNow: {},
           risingLastHourPct: null,

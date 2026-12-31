@@ -279,7 +279,7 @@ function trader(
       clear: vi.fn(),
       mints: [],
       targets: [],
-      origins: { launchpads: [], bundles: [] },
+      origins: { launchpads: [], bundles: [], listings: [], newListings: [] },
       record: [
         {
           strategy: 'scalp',

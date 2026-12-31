@@ -161,6 +161,7 @@ export const tuningRequest = (
     measured: describeRecord(record),
     measured_by_launchpad: describeGroups(origins.launchpads),
     measured_by_linked_wallet_share: describeGroups(origins.bundles),
+    measured_by_exchange_listings: describeGroups(origins.listings),
     coins_in_feed_by_launchpad: launchpadsNow,
     coins_ready_now_by_strategy: readyNow,
     coins_rising_in_the_last_hour_pct: risingLastHourPct,

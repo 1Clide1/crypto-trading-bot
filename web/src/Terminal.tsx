@@ -12,6 +12,7 @@ import type {
   FeedCoin,
   EarlyRise,
   TerminalCoin,
+  CoinListings,
 } from '../../shared/types.ts'
 import {
   Button,
@@ -29,6 +30,13 @@ import {
   useNow,
 } from './lib.tsx'
 
+function describeListings(listings: CoinListings | null, isFull = false): string {
+  if (!listings) return isFull ? 'not known' : 'exchanges not known'
+  const { on } = listings
+  if (!on.length) return isFull ? 'none' : 'on no exchange'
+  if (!isFull) return `on ${on.length} ${on.length === 1 ? 'exchange' : 'exchanges'}`
+  return on.map(({ exchange, isNew }) => (isNew ? `${exchange} (new)` : exchange)).join(', ')
+}
 const MOVING = { buying: ', buying more', selling: ', selling', steady: '' }
 /** "Probably", because a shared history of transfers proves nothing about who owns a wallet. */
 function describeLinked(check: BundlerCheck | null): string {
@@ -141,7 +149,8 @@ function Row({ coin, act }: { coin: FeedCoin; act: Act }) {
               ? 'Cost unknown'
               : `Costs about ${share(coin.aboutCostPct)}`}
             , {coin.holderCount?.toLocaleString() ?? 'unknown'} holders, top 10 own{' '}
-            {share(coin.topHoldersPct)}, {describeLinked(coin.bundlers)}
+            {share(coin.topHoldersPct)}, {describeListings(coin.listings)},{' '}
+            {describeLinked(coin.bundlers)}
           </span>
         </span>
         <span className="text-right">
@@ -388,6 +397,7 @@ function CoinPage({
         ? 'not known'
         : share(details.bundlers.launchBoughtPct),
     ],
+    ['Exchanges', describeListings(details.listings ?? null, true)],
     ['Launchpad', details.launchpadId ? nameOfLaunchpad(details.launchpadId) : 'unknown'],
     ['First 90 minutes', EARLY_RISE[details.earlyRise ?? 'unchecked']],
     ['1 hour', pct(details.h1.priceChangePct)],

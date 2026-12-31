@@ -21,6 +21,9 @@ import { signalsFor, strategyById } from './strategies.ts'
 const NO_PLAN: FeedPlan = { style: 'any', prefer: [], launchpad: null }
 /** Points for coming from the launchpad the agents ask for. */
 const LAUNCHPAD_POINTS = 10
+/** Points for every exchange that lists a coin: until the results say otherwise, it draws attention. */
+const LISTING_POINTS = 2
+const MOST_LISTING_POINTS = 10
 /** Points for a size that day trading looks at first. */
 const FOCUS_POINTS = 5
 /** How much more a trait counts when the agents ask for it. */
@@ -52,11 +55,12 @@ function bestSignal({ signals }: Pick<ScoredCandidate, 'signals'>, { style }: Fe
  * While the agents look for one strategy, coins only the others want get at most 50 too.
  */
 export function priorityOf(scored: ScoredCandidate, plan: FeedPlan = NO_PLAN): number {
-  const { launchpad, mcapUsd } = scored.candidate
+  const { launchpad, mcapUsd, listings } = scored.candidate
   const group = capGroupOf(mcapUsd)
   const extra =
     (launchpad !== null && launchpad === plan.launchpad ? LAUNCHPAD_POINTS : 0) +
-    (group && FOCUS_GROUPS.includes(group) ? FOCUS_POINTS : 0)
+    (group && FOCUS_GROUPS.includes(group) ? FOCUS_POINTS : 0) +
+    Math.min(MOST_LISTING_POINTS, (listings?.on.length ?? 0) * LISTING_POINTS)
   const quality = qualityFor(scored.score, plan)
   const signal = bestSignal(scored, plan)
   if (!signal) return Math.min(50, quality * 0.5 + extra)

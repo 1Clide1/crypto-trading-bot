@@ -33,6 +33,7 @@ export interface Tables {
     early_rise: string | null
     early_peak_usd: MaybeExact
     early_checked_at: Date | null
+    listings_checked_at: Date | null
   }
   prices: {
     mint: string
@@ -52,6 +53,7 @@ export interface Tables {
     top_holders_pct: MaybeExact
     in_feed: boolean | null
   }
+  exchange_listings: { mint: string; exchange: string; first_seen_at: Date; is_new: boolean }
   bundler_checks: {
     id: string
     mint: string
@@ -195,6 +197,8 @@ export interface Tables {
     checked_at: Date | null
     launchpad_label: string | null
     bundled_pct: MaybeExact
+    listings: number | null
+    newest_listing_days: MaybeExact
     position: Json
     unknown_fields: Generated<string[]>
   }
