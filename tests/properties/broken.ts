@@ -875,8 +875,8 @@ export const BROKEN: Broken[] = [
   broken(
     'A failed comparison never stops the model that trades',
     'server/agents/usage.ts',
-    `if (call.job !== 'trial') state`,
-    `state`,
+    `if (call.job === 'trial') return`,
+    ``,
     'seventhReview',
   ),
   broken(
