@@ -124,6 +124,10 @@ one off and its characters leave. When a model is out of usage, they stay, dimme
 Claude Sonnet judges coins and strategies. The smaller Haiku does simple work: moving through the screen and running
 the feed. Change either in **Settings → Agents and usage**.
 
+The judge is on **Automatic** until you choose a size yourself. It moves up to a more expensive model only when that one
+was clearly right more often on the same coins, and down to a cheaper one only once it is proven to be as good, as fast
+and as reliable. It says so in the activity when it changes.
+
 Every ten minutes all models, in the cloud and on your computer, get the same question about the same coin, and
 nothing is traded on the answers. Opus takes part every fourth time, because it costs the most. Four hours later the
 price shows who was right, so the choice between them rests on mistakes, time and price.
@@ -287,6 +291,21 @@ that left for 14 days. Without the ones that failed, every test on that data wou
 
 Paste a token address, or press **Study only this coin**. The agents watch that coin alone, choose the
 strategy they think fits, and make simulated trades so you can compare their picks with the rules.
+
+## Does everything work?
+
+![The system check](docs/check.png)
+
+**Settings → System check** looks at every part of the app a few minutes after each start and once a day, or when you
+press **Check now**. No model is asked, and no money is used.
+
+- **The rules** are played on a made-up market with a memory of its own: a trade from buy to sale, a stop, a strategy
+  that fails, a restart with an open trade, and a time without prices. None of it counts in your results.
+- **The running app** is checked with real data: the feed, prices, the database, the candles for the tests, the wallet
+  tracker, each model, and whether one real trade shows the same result everywhere.
+
+Each part is **Working**, **Not working** with the reason, or **too early to say**. When something breaks, the activity
+says it once.
 
 ## Usage limits
 
