@@ -1,0 +1,148 @@
+import { vi } from 'vitest'
+import { UsageTracker } from '../../server/agents/usage.ts'
+import type { Judges } from '../../server/agents/judges.ts'
+import { Desk } from '../../server/desk.ts'
+import type { DeskDeps } from '../../server/desk.ts'
+import { engine as real } from '../../server/engine/index.ts'
+import { Store } from '../../server/store.ts'
+import type { Candidate, JudgeAnswer, PriceTick, ProviderId } from '../../shared/types.ts'
+import { candidate, win } from '../engine/helpers.ts'
+
+export const NOON = new Date(2026, 11, 30, 12).getTime()
+export const MINTS = ['CoinA', 'CoinB', 'CoinC', 'CoinD'] as const
+
+/** Two coins suit the same strategy, so they compete for its one place. */
+const WINDOWS: Record<(typeof MINTS)[number], Partial<Candidate>> = {
+  CoinA: { m5: win({ priceChangePct: 6, buyVolumeUsd: 9_000 }), h1: win({ priceChangePct: 4 }) },
+  CoinB: { m5: win({ priceChangePct: 7, buyVolumeUsd: 9_000 }), h1: win({ priceChangePct: 4 }) },
+  CoinC: { m5: win({ priceChangePct: -4 }), h1: win({ priceChangePct: 20 }) },
+  CoinD: { h1: win({ priceChangePct: 20 }), h6: win({ priceChangePct: 40 }) },
+}
+
+export const answer = (provider: ProviderId, pUpFirst = 0.75, pManipulated = 0.1): JudgeAnswer => ({
+  provider,
+  seat: 'Momentum',
+  model: 'm',
+  pUpFirst,
+  pMoveAlreadySpent: 0.2,
+  pManipulated,
+  bestStrategy: 'none',
+  note: '',
+  latencyMs: 1,
+  tokens: 1,
+})
+
+type Verdicts = Awaited<ReturnType<Judges['judge']>>
+const setImmediateNow = setImmediate
+/** Lets everything that can finish without a timer finish. */
+export const settle = () => new Promise<void>((resolve) => setImmediateNow(resolve))
+
+/**
+ * The real desk, engine and store with a scripted market, clock and judges. Nothing happens by
+ * itself, so every order of events can be tried. Needs fake timers.
+ */
+export class DeskWorld {
+  now = NOON
+  prices = new Map<string, number | null>(MINTS.map((mint) => [mint, 1]))
+  listed: readonly string[] = MINTS
+  costPct: DeskDeps['costPct'] = async () => 1
+  store = new Store(':memory:')
+  usage = new UsageTracker(this.store)
+  asked: { mint: string; reply: (verdicts: Verdicts) => void }[] = []
+  late: ((answers: JudgeAnswer[]) => void)[] = []
+  desk: Desk
+
+  constructor() {
+    this.setModels(true)
+    this.desk = this.#open()
+  }
+  setModels(isAvailable: boolean) {
+    this.usage.setConfigured('claude', isAvailable)
+    this.usage.setConfigured('grok', isAvailable)
+  }
+  #coins = () =>
+    MINTS.map((mint) =>
+      candidate({ ...WINDOWS[mint], mint, symbol: mint, priceUsd: this.prices.get(mint) ?? 1 }),
+    )
+  #open(): Desk {
+    return new Desk({
+      store: this.store,
+      usage: this.usage,
+      now: () => this.now,
+      costPct: (mint, usd) => this.costPct!(mint, usd),
+      engine: {
+        ...real,
+        fetchUniverse: async () => this.#coins().filter(({ mint }) => this.listed.includes(mint)),
+        enrich: async (coin) => coin,
+        fetchPrices: async (mints): Promise<PriceTick[]> =>
+          mints.flatMap((mint) => {
+            const priceUsd = this.prices.get(mint) ?? null
+            return priceUsd === null ? [] : [{ mint, priceUsd, liquidityUsd: 2e5, at: this.now }]
+          }),
+      },
+      coins: { byMint: async (mints) => this.#coins().filter(({ mint }) => mints.includes(mint)) },
+      judges: {
+        judge: ({ mint }) =>
+          new Promise((reply) => {
+            this.asked.push({ mint, reply })
+          }),
+        tune: async () => null,
+        steer: async () => null,
+        prepare: vi.fn(),
+        activity: [],
+      },
+      terminal: {
+        state: {
+          page: 'feed',
+          coin: null,
+          gesture: null,
+        } as unknown as DeskDeps['terminal']['state'],
+        look: () => ({ page: 'feed', coins: [] }),
+        gesture: async () => true,
+        showFeed: vi.fn(),
+        scroll: vi.fn(),
+        showCoin: async () => null,
+      },
+    })
+  }
+  async scan() {
+    void this.desk.scan()
+    await settle()
+  }
+  /** Answers the oldest question. The second model may answer later. */
+  async reply(answers: JudgeAnswer[], isSecondLate = false) {
+    const question = this.asked.shift()
+    if (!question) return
+    question.reply({
+      answers,
+      failures: [],
+      ...(isSecondLate
+        ? { late: new Promise<JudgeAnswer[]>((resolve) => this.late.push(resolve)) }
+        : {}),
+    })
+    await settle()
+  }
+  async secondOpinion(answers: JudgeAnswer[]) {
+    this.late.shift()?.(answers)
+    await settle()
+  }
+  async tick(afterMs = 3_000) {
+    this.now += afterMs
+    await this.desk.priceTick()
+    await settle()
+  }
+  /** The process dies: nothing it was waiting for ever arrives. */
+  crash(downMs = 0) {
+    this.asked = []
+    this.late = []
+    this.now += downMs
+    this.desk = this.#open()
+  }
+  /** The market offers only CoinA, and the agents approve it. */
+  async offerOne(answers = [answer('claude'), answer('grok')], isSecondLate = false) {
+    this.listed = ['CoinA']
+    this.desk.start()
+    await this.scan()
+    await this.reply(answers, isSecondLate)
+  }
+}
