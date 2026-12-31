@@ -1,3 +1,13 @@
+import {
+  compileTransaction,
+  createTransactionMessage,
+  getBase64Decoder,
+  getTransactionEncoder,
+  pipe,
+  setTransactionMessageFeePayer,
+  setTransactionMessageLifetimeUsingBlockhash,
+} from '@solana/kit'
+import type { Address, Blockhash } from '@solana/kit'
 import * as fc from 'fast-check'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { allowedChanges, rangesFor } from '../../server/agents/tuning.ts'
@@ -5,6 +15,8 @@ import { factCheck } from '../../server/engine/funnel.ts'
 import { linkedSharePct } from '../../server/engine/linkedWallets.ts'
 import { applyRugcheck } from '../../server/engine/map.ts'
 import { mark, sell } from '../../server/engine/paper.ts'
+import { checkSwap } from '../../server/live/checkSwap.ts'
+import { SOL } from '../../server/live/jupiter.ts'
 import { DEFAULT_SETTINGS } from '../../shared/types.ts'
 import { candidate, position } from '../engine/helpers.ts'
 import { anySize, between, holds } from './check.ts'
@@ -107,4 +119,58 @@ describe('open findings', () => {
     await world.secondOpinion([answer('grok', 0.5, 0.95)])
     expect(world.desk.positions).toHaveLength(0)
   })
+  it.fails(
+    'nothing is bought while the desk is paused because the models are out of usage',
+    async () => {
+      const world = new DeskWorld()
+      world.desk.start()
+      await world.scan()
+      world.setModels(false)
+      await world.tick()
+      if (world.desk.pausedUntil === null) return
+      await world.reply([answer('claude'), answer('grok')])
+      expect(world.desk.positions).toHaveLength(0)
+    },
+  )
+  it.fails('a swap is refused when the wallet balance cannot be read', async () => {
+    const wallet = '11111111111111111111111111111112'
+    const token = 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263'
+    const after = { owner: '11111111111111111111111111111111', lamports: 1, data: ['', 'base64'] }
+    const bought = {
+      owner: 'token program',
+      lamports: 1,
+      data: { parsed: { info: { mint: token, owner: wallet, tokenAmount: { amount: '500' } } } },
+    }
+    vi.stubGlobal('fetch', async (_url: string, { body }: { body: string }) => {
+      const { method, params } = JSON.parse(body) as { method: string; params: unknown[] }
+      if (method === 'getBalance') return Response.json({ result: { value: null } })
+      if (method === 'getTokenAccountsByOwner') return Response.json({ result: { value: [] } })
+      const { addresses } = (params[1] as { accounts: { addresses: string[] } }).accounts
+      const accounts = addresses.map((address) => (address === wallet ? after : bought))
+      return Response.json({ result: { value: { err: null, accounts } } })
+    })
+    const expected = { from: SOL, to: token, amount: 10_000_000n, atLeast: 400n }
+    await expect(checkSwap(wallet, emptySwap(wallet), expected)).rejects.toThrow()
+  })
 })
+
+/** A swap with no instructions, enough for the check to read. */
+const emptySwap = (payer: string) =>
+  getBase64Decoder().decode(
+    getTransactionEncoder().encode(
+      compileTransaction(
+        pipe(
+          createTransactionMessage({ version: 0 }),
+          (message) => setTransactionMessageFeePayer(payer as Address, message),
+          (message) =>
+            setTransactionMessageLifetimeUsingBlockhash(
+              {
+                blockhash: '11111111111111111111111111111111' as Blockhash,
+                lastValidBlockHeight: 1n,
+              },
+              message,
+            ),
+        ),
+      ),
+    ),
+  )

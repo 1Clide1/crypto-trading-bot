@@ -45,6 +45,11 @@ export class DeskWorld {
   now = NOON
   prices = new Map<string, number | null>(MINTS.map((mint) => [mint, 1]))
   listed: readonly string[] = MINTS
+  /** Replaces the facts of every coin. */
+  facts: Partial<Candidate> = {}
+  /** What the agent on the screen answers, and the coin page it is looking at. */
+  command: unknown = null
+  openPage: string | null = null
   costPct: DeskDeps['costPct'] = async () => 1
   store = new Store(':memory:')
   usage = new UsageTracker(this.store)
@@ -62,8 +67,23 @@ export class DeskWorld {
   }
   #coins = () =>
     MINTS.map((mint) =>
-      candidate({ ...WINDOWS[mint], mint, symbol: mint, priceUsd: this.prices.get(mint) ?? 1 }),
+      candidate({
+        ...WINDOWS[mint],
+        priceUsd: this.prices.get(mint) ?? 1,
+        ...this.facts,
+        mint,
+        symbol: mint,
+      }),
     )
+  #screen(): DeskDeps['terminal']['state'] {
+    const openMint = () => this.openPage
+    return {
+      get coin() {
+        const mint = openMint()
+        return mint ? { details: { mint } } : null
+      },
+    } as unknown as DeskDeps['terminal']['state']
+  }
   #open(): Desk {
     return new Desk({
       store: this.store,
@@ -87,17 +107,16 @@ export class DeskWorld {
             this.asked.push({ mint, reply })
           }),
         tune: async () => null,
-        steer: async () => null,
+        steer: async () => ({ provider: 'claude', value: this.command }),
         prepare: vi.fn(),
         activity: [],
       },
       terminal: {
-        state: {
-          page: 'feed',
-          coin: null,
-          gesture: null,
-        } as unknown as DeskDeps['terminal']['state'],
-        look: () => ({ page: 'feed', coins: [] }),
+        state: this.#screen(),
+        look: () => ({
+          page: this.openPage ? 'coin' : 'feed',
+          coins: MINTS.map((mint) => ({ mint, text: mint })),
+        }),
         gesture: async () => true,
         showFeed: vi.fn(),
         scroll: vi.fn(),

@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:long": "vitest run tests/properties --mode long --testTimeout 600000",
+    "test:broken": "node tests/properties/broken.ts",
     "backtest": "node server/engine/backtest.ts",
     "lint": "eslint .",
     "format": "prettier --write .",
