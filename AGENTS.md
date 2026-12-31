@@ -39,7 +39,7 @@
 - The plan is `docs/LEARNING_LOOP.md`. Its "Changed since" list wins over the rest.
 - Claude leads in the main thread. The Grok that builds is the thread "Grok (paired with Claude)", and no other. It builds separate parts at the same time, in its own copy of the code, so the two never edit the same files. Claude checks and runs Grok's work before using it.
 - The code reviewer thread tests rules with made-up cases (`tests/properties`) and watches the running app. It judges the code only when asked, once every commit of a batch is made and ready to push. It does not judge work in progress.
-- One request names one commit. The answer is APPROVED or NOT APPROVED with what must change. After fixes, only the changes and what they touch are checked again. If a batch is still not approved after two rounds, the user is told and decides.
+- One request names one commit. The answer is APPROVED or NOT APPROVED with what must change. After fixes, only the changes and what they touch are checked again. If a batch is not approved, everything is fixed and it goes back to the reviewer, as often as it takes. The user has said yes to that for good and is not asked again.
 - Nothing is pushed to GitHub until the code reviewer has approved that exact commit. What it finds is fixed first, with a test that failed before the fix.
 - After the reviewer has approved a batch, the main thread brings README.md up to date: what the app does, how it works and how to run it, with pictures and GIFs of the real app where they help. That commit may only change documents and pictures, so it needs no second review.
 - Work happens on `learning-loop`. A finished, approved step goes to `main` with a version number and a tag.
