@@ -1,0 +1,564 @@
+import type { Transaction } from 'kysely'
+import { z } from 'zod'
+import type {
+  Account,
+  Decision,
+  EquityPoint,
+  FeedPick,
+  Position,
+  Settings,
+  StrategyId,
+  Trade,
+  Tryout,
+} from '../../shared/types.ts'
+import type { LiveLedger } from '../live/broker.ts'
+import type { Tables } from './tables.ts'
+
+export interface UsageCall {
+  at: number
+  provider: string
+  tokens: number
+  latencyMs: number
+  ok: boolean
+}
+/** Every kind of record the app saves, under the name it waits in the queue with. */
+export interface Records {
+  settings: Settings
+  account: Account
+  decision: Decision
+  position: Position
+  trade: Trade
+  equity: EquityPoint
+  call: UsageCall
+  pick: FeedPick
+  tryout: Tryout
+  live: LiveLedger
+  /** Closes the current balances so new ones can start. Nothing is deleted. */
+  restart: { at: number }
+}
+export type Kind = keyof Records
+
+const EARLIEST = Date.UTC(2024, 0, 1)
+const LATEST = Date.UTC(2100, 0, 1)
+const time = z.number().int().min(EARLIEST).max(LATEST)
+const price = z.number().positive()
+const amount = z.number().nonnegative()
+const chance = z.number().min(0).max(1)
+const percent = z.number().min(0).max(100)
+/** Nothing can lose more than all of it. */
+const change = z.number().min(-100)
+const text = z.string()
+const strategy = z.enum(['scalp', 'pullback', 'runner', 'rebound'])
+const provider = z.enum(['claude', 'grok'])
+const pickedBy = z.enum(['rule', 'agents', 'both'])
+
+const position = z.strictObject({
+  id: text.min(1),
+  strategy,
+  mint: text.min(1),
+  symbol: text,
+  icon: text.nullable(),
+  pairAddress: text.nullable(),
+  openedAt: time,
+  entryPrice: price,
+  costUsd: price,
+  tokens: price,
+  tokensRemaining: amount,
+  realizedUsd: amount,
+  feesUsd: amount,
+  peakPrice: price,
+  lowPrice: price.optional(),
+  lastPrice: price,
+  lastPriceAt: time,
+  takeProfitsHit: z.number().int().nonnegative(),
+  liquidityUsd: amount,
+  confidence: chance.nullable(),
+  decisionId: text.nullable(),
+  roundTripPct: amount.optional(),
+  pickedBy: pickedBy.optional(),
+  entryMcapUsd: price.optional(),
+  isPractice: z.boolean().optional(),
+})
+const hasNoExtraTokens = (value: { tokens: number; tokensRemaining: number }) =>
+  value.tokensRemaining <= value.tokens
+
+/** A trade can be this far from its own sums because of how computers round. */
+const ROUNDING_USD = 0.000001
+
+const answer = z.strictObject({
+  provider,
+  seat: text,
+  model: text,
+  pUpFirst: chance,
+  pMoveAlreadySpent: chance,
+  pManipulated: chance,
+  bestStrategy: z.union([strategy, z.literal('none')]),
+  note: text,
+  latencyMs: amount,
+  tokens: amount,
+})
+const failure = z.strictObject({ provider, seat: text, error: text, latencyMs: amount })
+
+const facts = z.strictObject({
+  m5Pct: change.nullable(),
+  h1Pct: change.nullable(),
+  h6Pct: change.nullable(),
+  h24Pct: change.nullable(),
+  buySharePct: percent.nullable(),
+  traders: amount,
+  organicScore: z.number().nullable(),
+  topHoldersPct: percent.nullable(),
+  liquidityUsd: amount,
+  mcapUsd: amount,
+  ageMinutes: amount.nullable(),
+  launchpad: text.nullable(),
+})
+
+/** The first of two checks. The second is the database's own types, ranges and links. */
+export const SCHEMAS: { [Name in Kind]: z.ZodType<Records[Name]> } = {
+  settings: z.record(text, z.union([z.string(), z.number(), z.boolean()])) as never,
+  account: z.strictObject({
+    strategy,
+    startUsd: price,
+    cashUsd: amount,
+    dayStartEquityUsd: amount,
+    dayStartedAt: time.optional(),
+    equityUsd: amount,
+  }),
+  decision: z
+    .strictObject({
+      id: text.min(1),
+      at: time,
+      mint: text.min(1),
+      symbol: text,
+      priceUsd: price,
+      score: percent,
+      answers: z.array(answer),
+      failures: z.array(failure),
+      confidence: chance.nullable(),
+      action: z.enum(['buy', 'skip']),
+      reason: text,
+      strategies: z.array(strategy),
+      outcome: z.boolean().nullable(),
+      resolvedAt: time.nullable(),
+    })
+    .refine(({ outcome, resolvedAt }) => outcome === null || resolvedAt !== null, {
+      error: 'A graded decision needs the time it was graded.',
+    }),
+  position: position.refine(hasNoExtraTokens, { error: 'It holds more than it bought.' }),
+  trade: z
+    .strictObject({
+      id: text.min(1),
+      strategy,
+      mint: text.min(1),
+      symbol: text,
+      openedAt: time,
+      closedAt: time,
+      costUsd: price,
+      proceedsUsd: amount,
+      pnlUsd: z.number(),
+      pnlPct: change,
+      feesUsd: amount,
+      exitReason: z.enum([
+        'stop',
+        'take-profit',
+        'trail',
+        'time',
+        'stale-data',
+        'usage-limit',
+        'manual',
+        'kill-switch',
+        'daily-loss',
+        'shutdown',
+        'agent',
+      ]),
+      confidence: chance.nullable(),
+      pickedBy: pickedBy.optional(),
+      entryMcapUsd: price.optional(),
+      isPractice: z.boolean().optional(),
+    })
+    .refine(({ openedAt, closedAt }) => closedAt >= openedAt, {
+      error: 'It closed before it opened.',
+    })
+    .refine(
+      ({ pnlUsd, proceedsUsd, costUsd }) =>
+        Math.abs(pnlUsd - (proceedsUsd - costUsd)) < ROUNDING_USD,
+      { error: 'The profit is not what came back minus what it cost.' },
+    ),
+  equity: z.strictObject({ at: time, strategy, equityUsd: amount }),
+  call: z.strictObject({
+    at: time,
+    provider,
+    tokens: amount,
+    latencyMs: amount,
+    ok: z.boolean(),
+  }),
+  pick: z
+    .strictObject({
+      mint: text.min(1),
+      group: z.enum(['ready', 'top', 'rest']),
+      at: time,
+      priceUsd: price,
+      outcome: z.enum(['pending', 'known', 'missed']),
+      changePct: change.nullable(),
+      facts: facts.optional(),
+    })
+    .refine(({ outcome, changePct }) => (outcome === 'known') === (changePct !== null), {
+      error: 'A result needs a change, and only a result has one.',
+    }),
+  tryout: z.strictObject({
+    id: text.min(1),
+    strategy,
+    mint: text.min(1),
+    at: time,
+    priceUsd: price,
+    status: z.enum(['open', 'done', 'missed']),
+    position: position.nullable(),
+    resultPct: change.nullable(),
+    upFirst: z.enum(['pending', 'yes', 'no', 'neither']),
+    launchpad: text.nullable().optional(),
+    bundledPct: percent.nullable().optional(),
+    checkedAt: time.optional(),
+    peakPct: amount.optional(),
+    endPct: change.nullable().optional(),
+  }),
+  live: z.looseObject({
+    address: text.nullable(),
+    buying: z.unknown(),
+    holdings: z.array(z.unknown()),
+    trades: z.array(z.unknown()),
+  }) as never,
+  restart: z.strictObject({ at: time }),
+}
+
+export const idOf: { [Name in Kind]: (record: Records[Name]) => string } = {
+  settings: () => 'main',
+  account: (record) => record.strategy,
+  decision: (record) => record.id,
+  position: (record) => record.id,
+  trade: (record) => record.id,
+  equity: (record) => `${record.strategy}:${record.at}`,
+  call: (record) => [record.provider, record.at, record.tokens, record.latencyMs].join(':'),
+  pick: (record) => `${record.group}:${record.mint}:${record.at}`,
+  tryout: (record) => record.id,
+  live: () => 'ledger',
+  restart: (record) => String(record.at),
+}
+
+type Write = Transaction<Tables>
+const on = (at: number) => new Date(at)
+const maybeOn = (at: number | null | undefined) => (at == null ? null : new Date(at))
+const json = (value: unknown) => (value == null ? null : JSON.stringify(value))
+/** Until a strategy has more versions, everything it does belongs to its first. */
+export const versionOf = (id: StrategyId) => `${id}@1`
+
+async function knowCoin(trx: Write, mint: string, symbol: string | null = null) {
+  await trx
+    .insertInto('coins')
+    .values({ mint, symbol })
+    .onConflict((conflict) =>
+      symbol === null
+        ? conflict.doNothing()
+        : conflict.column('mint').doUpdateSet({ symbol }).where('coins.symbol', 'is', null),
+    )
+    .execute()
+}
+async function bankOf(trx: Write, id: StrategyId): Promise<number> {
+  const bank = await trx
+    .selectFrom('pools')
+    .select('id')
+    .where('kind', '=', 'bank')
+    .where('strategy_id', '=', id)
+    .where('status', '<>', 'closed')
+    .executeTakeFirst()
+  if (!bank) throw new Error(`There is no open balance for ${id}.`)
+  return bank.id
+}
+const isKnown = async (trx: Write, decisionId: string | null) =>
+  decisionId !== null &&
+  (await trx
+    .selectFrom('decisions')
+    .select('id')
+    .where('id', '=', decisionId)
+    .executeTakeFirst()) !== undefined
+
+/** Each saves one checked record. Saving the same one again changes nothing. */
+export const WRITERS: { [Name in Kind]: (trx: Write, record: Records[Name]) => Promise<void> } = {
+  settings: async (trx, record) => {
+    const row = { value: json(record), changed_at: new Date() }
+    await trx
+      .insertInto('settings')
+      .values({ id: 'main', ...row })
+      .onConflict((conflict) => conflict.column('id').doUpdateSet(row))
+      .execute()
+  },
+  account: async (trx, record) => {
+    const values = {
+      start_usd: record.startUsd,
+      cash_usd: record.cashUsd,
+      day_start_usd: record.dayStartEquityUsd,
+      day_started_at: maybeOn(record.dayStartedAt),
+      value_usd: record.equityUsd,
+    }
+    const { numUpdatedRows } = await trx
+      .updateTable('pools')
+      .set(values)
+      .where('kind', '=', 'bank')
+      .where('strategy_id', '=', record.strategy)
+      .where('status', '<>', 'closed')
+      .executeTakeFirst()
+    if (!numUpdatedRows)
+      await trx
+        .insertInto('pools')
+        .values({
+          kind: 'bank',
+          strategy_id: record.strategy,
+          ended_at: null,
+          note: null,
+          ...values,
+        })
+        .execute()
+  },
+  decision: async (trx, record) => {
+    await knowCoin(trx, record.mint, record.symbol)
+    const row = {
+      at: on(record.at),
+      mint: record.mint,
+      strategy_version_id: record.strategies[0] ? versionOf(record.strategies[0]) : null,
+      shortlist_id: null,
+      price_usd: record.priceUsd,
+      score: record.score,
+      confidence: record.confidence,
+      action: record.action,
+      reason: record.reason,
+      strategies: record.strategies,
+      outcome: record.outcome,
+      resolved_at: maybeOn(record.resolvedAt),
+    }
+    await trx
+      .insertInto('decisions')
+      .values({ id: record.id, ...row })
+      .onConflict((conflict) => conflict.column('id').doUpdateSet(row))
+      .execute()
+    await trx.deleteFrom('model_answers').where('decision_id', '=', record.id).execute()
+    const unknown = {
+      model: null,
+      briefing_id: null,
+      p_up_first: null,
+      p_move_spent: null,
+      p_manipulated: null,
+      best_strategy: null,
+      note: null,
+      error: null,
+      tokens: null,
+    }
+    const answers = [
+      ...record.answers.map((given) => ({
+        ...unknown,
+        provider: given.provider,
+        seat: given.seat,
+        model: given.model,
+        p_up_first: given.pUpFirst,
+        p_move_spent: given.pMoveAlreadySpent,
+        p_manipulated: given.pManipulated,
+        best_strategy: given.bestStrategy,
+        note: given.note,
+        latency_ms: Math.round(given.latencyMs),
+        tokens: Math.round(given.tokens),
+      })),
+      ...record.failures.map((failed) => ({
+        ...unknown,
+        provider: failed.provider,
+        seat: failed.seat,
+        error: failed.error,
+        latency_ms: Math.round(failed.latencyMs),
+      })),
+    ].map((row, place) => ({ decision_id: record.id, place, ...row }))
+    if (answers.length) await trx.insertInto('model_answers').values(answers).execute()
+  },
+  position: async (trx, record) => {
+    await knowCoin(trx, record.mint, record.symbol)
+    const row = {
+      cost_usd: record.costUsd,
+      fees_usd: record.feesUsd,
+      tokens: record.tokens,
+      tokens_left: record.tokensRemaining,
+      realized_usd: record.realizedUsd,
+      best_price: record.peakPrice,
+      worst_price: record.lowPrice ?? null,
+      last_price: record.lastPrice,
+      last_price_at: on(record.lastPriceAt),
+      targets_hit: record.takeProfitsHit,
+      liquidity_usd: record.liquidityUsd,
+      story: json({ icon: record.icon, pairAddress: record.pairAddress }),
+    }
+    await trx
+      .insertInto('trades')
+      .values({
+        id: record.id,
+        pool_id: await bankOf(trx, record.strategy),
+        strategy_version_id: versionOf(record.strategy),
+        mint: record.mint,
+        decision_id: (await isKnown(trx, record.decisionId)) ? record.decisionId : null,
+        status: 'open',
+        opened_at: on(record.openedAt),
+        closed_at: null,
+        entry_price: record.entryPrice,
+        entry_mcap_usd: record.entryMcapUsd ?? null,
+        round_trip_pct: record.roundTripPct ?? null,
+        confidence: record.confidence,
+        picked_by: record.pickedBy ?? null,
+        is_practice: record.isPractice ?? false,
+        proceeds_usd: null,
+        pnl_usd: null,
+        pnl_pct: null,
+        exit_reason: null,
+        void_reason: null,
+        ...row,
+      })
+      // A late copy of an open trade must not reopen it.
+      .onConflict((conflict) =>
+        conflict.column('id').doUpdateSet(row).where('trades.status', '=', 'open'),
+      )
+      .execute()
+  },
+  trade: async (trx, record) => {
+    await knowCoin(trx, record.mint, record.symbol)
+    const row = {
+      status: 'closed',
+      closed_at: on(record.closedAt),
+      fees_usd: record.feesUsd,
+      proceeds_usd: record.proceedsUsd,
+      pnl_usd: record.pnlUsd,
+      pnl_pct: record.pnlPct,
+      exit_reason: record.exitReason,
+    }
+    const unknown = {
+      decision_id: null,
+      entry_price: null,
+      tokens: null,
+      realized_usd: null,
+      best_price: null,
+      worst_price: null,
+      last_price: null,
+      last_price_at: null,
+      targets_hit: null,
+      liquidity_usd: null,
+      round_trip_pct: null,
+      void_reason: null,
+      story: null,
+    }
+    await trx
+      .insertInto('trades')
+      .values({
+        id: record.id,
+        pool_id: await bankOf(trx, record.strategy),
+        strategy_version_id: versionOf(record.strategy),
+        mint: record.mint,
+        opened_at: on(record.openedAt),
+        cost_usd: record.costUsd,
+        entry_mcap_usd: record.entryMcapUsd ?? null,
+        confidence: record.confidence,
+        picked_by: record.pickedBy ?? null,
+        is_practice: record.isPractice ?? false,
+        tokens_left: null,
+        ...unknown,
+        ...row,
+      })
+      .onConflict((conflict) =>
+        conflict
+          .column('id')
+          .doUpdateSet({ ...row, tokens_left: 0, realized_usd: record.proceedsUsd })
+          .where('trades.status', '=', 'open'),
+      )
+      .execute()
+  },
+  equity: async (trx, record) => {
+    await trx
+      .insertInto('pool_values')
+      .values({
+        pool_id: await bankOf(trx, record.strategy),
+        at: on(record.at),
+        value_usd: record.equityUsd,
+      })
+      .onConflict((conflict) => conflict.columns(['pool_id', 'at']).doNothing())
+      .execute()
+  },
+  call: async (trx, record) => {
+    await trx
+      .insertInto('usage_calls')
+      .values({
+        id: idOf.call(record),
+        at: on(record.at),
+        provider: record.provider,
+        tokens: Math.round(record.tokens),
+        latency_ms: Math.round(record.latencyMs),
+        is_ok: record.ok,
+      })
+      .onConflict((conflict) => conflict.column('id').doNothing())
+      .execute()
+  },
+  pick: async (trx, record) => {
+    await knowCoin(trx, record.mint)
+    const row = { outcome: record.outcome, change_pct: record.changePct }
+    await trx
+      .insertInto('feed_picks')
+      .values({
+        id: idOf.pick(record),
+        mint: record.mint,
+        place: record.group,
+        at: on(record.at),
+        price_usd: record.priceUsd,
+        facts: json(record.facts),
+        ...row,
+      })
+      .onConflict((conflict) => conflict.column('id').doUpdateSet(row))
+      .execute()
+  },
+  tryout: async (trx, record) => {
+    await knowCoin(trx, record.mint)
+    const row = {
+      status: record.status,
+      result_pct: record.resultPct,
+      up_first: record.upFirst,
+      peak_pct: record.peakPct ?? null,
+      end_pct: record.endPct ?? null,
+      checked_at: maybeOn(record.checkedAt),
+      launchpad_label: record.launchpad ?? null,
+      bundled_pct: record.bundledPct ?? null,
+      position: json(record.position),
+      // Older records never measured some things. That is not the same as measuring "none".
+      unknown_fields: (['launchpad', 'bundledPct', 'peakPct', 'endPct'] as const).filter(
+        (field) => record[field] === undefined,
+      ),
+    }
+    await trx
+      .insertInto('background_trades')
+      .values({
+        id: record.id,
+        strategy_version_id: versionOf(record.strategy),
+        mint: record.mint,
+        at: on(record.at),
+        price_usd: record.priceUsd,
+        ...row,
+      })
+      .onConflict((conflict) => conflict.column('id').doUpdateSet(row))
+      .execute()
+  },
+  live: async (trx, record) => {
+    const row = { value: json(record), changed_at: new Date() }
+    await trx
+      .insertInto('live_ledgers')
+      .values({ id: 'ledger', ...row })
+      .onConflict((conflict) => conflict.column('id').doUpdateSet(row))
+      .execute()
+  },
+  restart: async (trx, record) => {
+    await trx
+      .updateTable('pools')
+      .set({ status: 'closed', ended_at: on(record.at) })
+      .where('kind', '=', 'bank')
+      .where('status', '<>', 'closed')
+      .execute()
+  },
+}

@@ -122,6 +122,8 @@ export interface Position {
   realizedUsd: number
   feesUsd: number
   peakPrice: number
+  /** The lowest price seen since buying. Missing on trades from before it was tracked. */
+  lowPrice?: number
   lastPrice: number
   lastPriceAt: number
   takeProfitsHit: number
@@ -210,6 +212,8 @@ export interface Account {
   startUsd: number
   cashUsd: number
   dayStartEquityUsd: number
+  /** The midnight the daily loss limit counts from. */
+  dayStartedAt?: number
   equityUsd: number
 }
 export interface RiskVerdict {
@@ -663,6 +667,15 @@ export interface Routing {
   detail: string
 }
 
+/** Whether records reach the database, and how many are still on their way. */
+export interface DatabaseHealth {
+  isUp: boolean
+  waiting: number
+  /** Records that failed a check since the app started. They are kept aside and never used. */
+  issues: number
+  problem: string | null
+}
+
 export type DeskMode =
   'idle' | 'handed-over' | 'scanning' | 'judging' | 'holding' | 'paused' | 'halted'
 
@@ -690,6 +703,7 @@ export interface DeskSnapshot {
   pilotSteps: PilotStep[]
   marketFeed: MarketFeed
   pickResults: PickResult[]
+  database: DatabaseHealth
   terminal: TerminalState
   live: LiveState
   strategyRecord: StrategyRecord[]
