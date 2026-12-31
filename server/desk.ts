@@ -23,7 +23,7 @@ import type {
   Tuning,
 } from '../shared/types.ts'
 import { transferCostPct } from './engine/fills.ts'
-import { accessOf, whyHidden, whyNotBuyable } from '../shared/coinRules.ts'
+import { accessOf, atPrice, whyHidden, whyNotBuyable } from '../shared/coinRules.ts'
 import { RULES, describePlan } from '../shared/playbook.ts'
 import type { Store } from './store.ts'
 import type { UsageTracker } from './agents/usage.ts'
@@ -40,6 +40,8 @@ import type { Terminal } from './terminal.ts'
 import type { LiveBroker } from './live/broker.ts'
 import type { Tryouts } from './tryouts.ts'
 
+const SETTINGS_UNKNOWN =
+  'Your settings are still being read from the database. Try again in a moment.'
 const MIN = 60_000
 const REVIEW_EVERY = RULES.minutesPerFeedPlan * MIN
 /** The first look at the feed comes soon after starting. */
@@ -531,6 +533,8 @@ export class Desk {
   }
   /** Only the user's own click gets here. Open trades keep their stops when a launchpad goes off. */
   setLaunchpad(id: string, access: LaunchpadAccess) {
+    // Saving now would put the defaults over settings that could not be read yet.
+    if (this.#hasGuessedBalances) throw new Error(SETTINGS_UNKNOWN)
     const was = accessOf({ launchpadId: id }, this.settings)
     if (was === access && Object.hasOwn(this.settings.launchpads, id)) return
     this.#deps.store.saveSwitch({ launchpadId: id, at: this.#now(), was, access })
@@ -539,6 +543,7 @@ export class Desk {
     this.say('desk', 'info', `You set ${id} to ${access}.`)
   }
   updateSettings(settings: Settings) {
+    if (this.#hasGuessedBalances) throw new Error(SETTINGS_UNKNOWN)
     this.#tuning = null
     this.#tuningTurn = Symbol()
     this.settings = settings
@@ -764,7 +769,9 @@ export class Desk {
       judges.judge(before, settings, { wantedBy, record: this.#record() }),
       this.#deps.costPct?.(before.mint, sizeUsd) ?? null,
     ])
-    if (costPct !== null) this.#quoted.set(before.mint, costPct + transferCostPct(before))
+    const transferPct = transferCostPct(before)
+    if (costPct !== null && transferPct !== null)
+      this.#quoted.set(before.mint, costPct + transferPct)
     if (signal.aborted) return
     for (const answer of answers)
       this.say(
@@ -792,8 +799,7 @@ export class Desk {
         : { ...verdict, ok: verdict.ok || isPractice }
     const coin: Candidate = tick
       ? {
-          ...before,
-          priceUsd: tick.priceUsd,
+          ...atPrice(before, tick.priceUsd),
           liquidityUsd: tick.liquidityUsd ?? before.liquidityUsd,
         }
       : before
@@ -866,6 +872,8 @@ export class Desk {
     const refused = whyNotBuyable(coin, this.settings)
     if (refused) return `Not bought: ${refused}.`
     if (this.#bought.has(coin.mint)) return 'Already bought once, so it is not bought again.'
+    if (transferCostPct(coin) === null)
+      return 'What the coin takes from every transfer is not known yet, so it is not bought.'
     const costPct = this.#quoted.get(coin.mint)
     if (this.#deps.costPct && costPct === undefined)
       return 'What it costs to trade is unknown, so it is not bought.'

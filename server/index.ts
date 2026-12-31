@@ -149,7 +149,8 @@ const priceLog = new PriceLog({
 const pads = { rows: launchpadRows([], [], desk.settings), coins: [] as Candidate[], at: 0 }
 /** The Launchpads tab changes slowly, so it is worked out now and then instead of on every update. */
 async function refreshLaunchpads() {
-  if (Date.now() - pads.at < 10_000) return
+  // Until the settings are read, a new launchpad cannot be told from a known one.
+  if (Date.now() - pads.at < 10_000 || !store.knowsBalances) return
   pads.at = Date.now()
   if (clients.size || desk.running) pads.coins = await market.screen()
   pads.rows = launchpadRows(pads.coins, tryouts.origins.launchpads, desk.settings)
@@ -384,6 +385,12 @@ const actions: Record<string, (body: Body) => unknown> = {
     desk.setLaunchpad(change.id, change.access)
     pads.at = 0
     pads.rows = launchpadRows(pads.coins, tryouts.origins.launchpads, desk.settings)
+    const isShown = (coin: Pick<Candidate, 'launchpadId' | 'mcapUsd'>) =>
+      whyHidden(coin, desk.settings) === null
+    marketFeed.show(isShown)
+    const open = terminal.state.coin?.details
+    const isHeld = desk.positions.some(({ mint }) => mint === open?.mint)
+    if (open && !isHeld && !isShown(open)) terminal.showFeed()
     void marketFeed.refresh()
   },
   'models/refresh': () => signIns.refresh(),

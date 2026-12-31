@@ -58,6 +58,7 @@ const coin: Candidate = {
   bundledPct: 5,
   launchpad: 'pump.fun',
   launchpadId: 'pump-fun',
+  transferFeePct: 0,
   mintAuthorityDisabled: true,
   freezeAuthorityDisabled: true,
   lpLockedPct: 100,

@@ -27,7 +27,7 @@ export function launchpadRows(
   ]
   const added = [...new Set(met)].filter((id) => !known.has(id)).map(newlySeen)
   return sortLaunchpads([...LAUNCHPADS, ...added]).map((entry) => {
-    const record = records.find(({ label }) => label === entry.id)
+    const record = records.find(({ label }) => label === entry.name)
     return {
       id: entry.id,
       name: entry.name,
