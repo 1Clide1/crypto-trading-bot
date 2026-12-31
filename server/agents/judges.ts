@@ -24,7 +24,7 @@ import type { UsageTracker } from './usage.ts'
 import { TUNING_PROMPT, TUNING_SCHEMA, readTuning, tuningRequest } from './tuning.ts'
 import type { FeedReview, SearchReview } from './tuning.ts'
 import { pilotPrompt, pilotSchema, describeRecord } from './pilot.ts'
-import { CAPACITY } from '../../shared/capacity.ts'
+import { capacityOf } from '../../shared/capacity.ts'
 import { BusyComputer } from '../local/cost.ts'
 import { COMPARE_PROMPT, COMPARE_SCHEMA, pickBest, whyOf } from './comparing.ts'
 import { askClaude, prepareClaude } from './claude.ts'
@@ -552,7 +552,7 @@ export class Judges {
     const provider = this.picker(settings)
     if (!provider) return null
     const model = modelFor(provider, 'pick', settings)
-    const { most, coins: limit } = CAPACITY[provider]
+    const { most, coins: limit } = capacityOf(provider, settings.localModel)
     const compared = coins.slice(0, limit)
     const ask = async (prompt: string): Promise<Reply> => {
       const startedAt = Date.now()

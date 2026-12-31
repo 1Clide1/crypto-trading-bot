@@ -8,7 +8,7 @@ import { extname, join, normalize, sep } from 'node:path'
 import { json as readJson } from 'node:stream/consumers'
 import { z } from 'zod'
 import { MIN_MCAP_USD, whyNotBuyable, whyNotShown } from '../shared/coinRules.ts'
-import { CAPACITY } from '../shared/capacity.ts'
+import { capacityOf } from '../shared/capacity.ts'
 import { nameOfLaunchpad } from '../shared/launchpads.ts'
 import { LOOK_REASONS, describeLooks } from '../shared/looks.ts'
 import type { LookReason } from '../shared/looks.ts'
@@ -397,7 +397,7 @@ const marketFeed: LiveMarketFeed = new LiveMarketFeed({
   onChange: changed,
   places: () => {
     const provider = judges.picker(desk.settings)
-    return provider ? CAPACITY[provider].coins : 0
+    return provider ? capacityOf(provider, desk.settings.localModel).coins : 0
   },
 })
 /** Moves the judging to another size of Claude once the results prove that it is worth it. */

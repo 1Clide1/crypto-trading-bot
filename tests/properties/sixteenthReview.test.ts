@@ -6,7 +6,7 @@ import { engine } from '../../server/engine/index.ts'
 import { Store } from '../../server/store.ts'
 import { Tryouts } from '../../server/tryouts.ts'
 import { randomFrom } from '../../server/engine/lab.ts'
-import { CAPACITY } from '../../shared/capacity.ts'
+import { capacityOf } from '../../shared/capacity.ts'
 import { pickBar } from '../../shared/pickBar.ts'
 import { USUAL_QUESTION } from '../../shared/tradeQuestion.ts'
 import { DEFAULT_SETTINGS } from '../../shared/types.ts'
@@ -16,7 +16,9 @@ import { candidate } from '../engine/helpers.ts'
 const NOON = Date.UTC(2026, 11, 31, 12)
 const MINUTE = 60_000
 const coinsFor = (provider: ProviderId) =>
-  Array.from({ length: CAPACITY[provider].coins }, (_, index) => candidate({ mint: `M${index}` }))
+  Array.from({ length: capacityOf(provider, null).coins }, (_, index) =>
+    candidate({ mint: `M${index}` }),
+  )
 const settings = {
   ...DEFAULT_SETTINGS,
   localModel: 'local',
@@ -44,7 +46,7 @@ async function mayTradeAfter(provider: ProviderId, turns: number) {
 it('a model that fails to compare coins once may still trade', async () => {
   expect((await mayTradeAfter('claude', 1)).isActive).toBe(true)
   const local = await mayTradeAfter('local', 1)
-  expect(local.asked).toBe(5)
+  expect(local.asked).toBe(3)
   expect(local.isActive).toBe(true)
 })
 it('a cloud model that is too slow to compare coins may still trade', async () => {

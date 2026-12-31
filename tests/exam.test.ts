@@ -7,6 +7,7 @@ import type { PilotView } from '../server/agents/pilot.ts'
 import { sitExam } from '../server/exam.ts'
 import { BusyComputer } from '../server/local/cost.ts'
 import { LocalExam } from '../server/localExam.ts'
+import { capacityOf } from '../shared/capacity.ts'
 import { JOBS, hasPassed, markOf, mayDo } from '../shared/exams.ts'
 import type { ExamJob, ExamResult } from '../shared/exams.ts'
 import { autoChoice, bestLocal } from '../shared/localModels.ts'
@@ -247,6 +248,13 @@ describe('which local model is recommended', () => {
     const half = { ...unknown, exam: { ...exam!, taken: 3 } }
     expect(bestLocal([models[0]!, half], [])).toMatchObject({ id: 'quick' })
   })
+})
+
+it('a list is as long as the model that works was right about', () => {
+  expect(capacityOf('local', 'Qwen4-35B-A3B-UD-IQ4_XS')).toMatchObject({ most: 20, coins: 20 })
+  for (const model of ['Qwen3.5-4B-Q4_K_M', 'nobody-knows-it', null])
+    expect(capacityOf('local', model)).toMatchObject({ most: 5, coins: 15 })
+  expect(capacityOf('claude', 'Qwen4-35B-A3B-UD-IQ4_XS').coins).toBe(80)
 })
 
 describe('exams in the database', () => {

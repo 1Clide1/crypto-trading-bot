@@ -64,7 +64,7 @@ import {
   neededOdds,
   questionOf,
 } from '../shared/tradeQuestion.ts'
-import { CAPACITY } from '../shared/capacity.ts'
+import { capacityOf } from '../shared/capacity.ts'
 import { projectBalance } from './projection.ts'
 import { projectTrade, projectedTooLow } from './tradeProjection.ts'
 import type { Background, Judges } from './agents/judges.ts'
@@ -649,9 +649,10 @@ export class Desk {
     if (!tryouts?.followPick || tryouts.hasRoomForPick === false) return
     const provider = judges.picker?.(this.settings)
     if (!provider) return
-    const waitMs = CAPACITY[provider].everyMs * 2 ** Math.min(this.#failedPicks, 4)
+    const waitMs =
+      capacityOf(provider, this.settings.localModel).everyMs * 2 ** Math.min(this.#failedPicks, 4)
     if (this.#now() - this.#pickedAt < waitMs) return
-    const offered = this.#pickable(CAPACITY[provider].coins)
+    const offered = this.#pickable(capacityOf(provider, this.settings.localModel).coins)
     // One coin alone cannot be compared with anything.
     if (offered.length < 2) return
     this.#pickedAt = this.#now()
