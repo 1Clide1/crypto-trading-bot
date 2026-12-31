@@ -15,7 +15,7 @@
 - The wallet key comes from the app's Real money tab or from the user's own `.env` file, which git ignores. Only `server/live/savedKey.ts` reads that file. Never put the key in code, comments, tests, `process.env`, logs, the database, a reply or a prompt, and never ask for it in a chat.
 - Claude decides every buy and early sale. Grok runs the feed and can block a coin, but never holds Claude up for more than `RULES.secondOpinionSeconds`. Each does the other’s job when it is stuck or out of usage.
 - A cloud model that is on and has usage left decides every buy and every early sale. Only without one does a model on this computer (`server/local`) do every job, on paper. For real money only the two cloud models count.
-- A buy may pay at most `maxSlippagePct` more than the price it was decided on, on paper and with real money. Sales have more room, so that a stop goes through.
+- A buy may pay at most `maxSlippagePct` more than the price it was decided on, on paper and with real money. Taking a profit is held to it on the first try. A stop has more room, because it has to go through.
 - The app never changes the folder or the program of the user's Local AI Agent by itself. Only the user's own click, confirmed, moves a model or puts it into the recycle bin, and no other program is ever pushed off the graphics card.
 - Whenever the app runs or is tested, cloud and local models are switched on together, so the data shows how the app is meant to work. Every comparison question goes to all of them.
 - Local AI means models that chat. Models for pictures and videos, and helpers that only read, are never listed, loaded, downloaded or tested here.

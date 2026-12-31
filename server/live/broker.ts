@@ -72,6 +72,8 @@ interface Swap {
   order: Order
   /** How much of the coin the wallet had before, to see whether an unclear swap landed. */
   coinBefore: bigint
+  /** The most it may bring less than its quote. */
+  slippagePct: number
   /** Runs while the swap is checked. Nothing is sent unless it answers true. */
   isWanted?: () => Promise<boolean>
   onSend?: () => void
@@ -79,8 +81,8 @@ interface Swap {
 
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0)
 const inSol = (lamports: bigint) => Number(lamports) / LAMPORTS
-/** A sale may bring at most 3% less than its quote. A buy is held to the user's own limit. */
-const SALE_SLIPPAGE_PCT = 3
+/** A stop may bring at most 3% less than its quote. Anything else is held to the user's own limit. */
+const STOP_SLIPPAGE_PCT = 3
 const leastOf = (quoted: bigint, slippagePct: number) =>
   (quoted * BigInt(Math.round((100 - slippagePct) * 100))) / 10_000n
 
@@ -110,8 +112,8 @@ export class LiveBroker {
   }
   #now = () => (this.#deps.now ?? Date.now)()
 
-  get #buySlippagePct() {
-    return Math.min(SALE_SLIPPAGE_PCT, this.#deps.maxSlippagePct?.() ?? SALE_SLIPPAGE_PCT)
+  get #slippagePct() {
+    return Math.min(STOP_SLIPPAGE_PCT, this.#deps.maxSlippagePct?.() ?? STOP_SLIPPAGE_PCT)
   }
   /** Whether real money is in this trade, or on its way into it. */
   hasCopy(positionId: string): boolean {
@@ -210,14 +212,17 @@ export class LiveBroker {
     if (this.#deps.mayNotCopy(position)) return Promise.resolve()
     return this.#inOrder(() => this.#buy(position))
   }
-  /** fraction is of what the paper position still held; closed sells whatever is left. */
-  paperSold(positionId: string, fraction: number, closed: boolean): Promise<void> {
+  /**
+   * fraction is of what the paper position still held; closed sells whatever is left. isCalm: taking
+   * a profit, so the price matters more than the second. A stop never waits for a better price.
+   */
+  paperSold(positionId: string, fraction: number, closed: boolean, isCalm = false): Promise<void> {
     return this.#inOrder(async () => {
       const held = this.#ledger.holdings.find((entry) => entry.positionId === positionId)
       if (!held) return
       const rest = this.#owed.get(positionId)?.keep ?? BigInt(held.tokens)
       const slice = (rest * BigInt(Math.round(fraction * 1e6))) / FRACTION_UNITS
-      await this.#sellDownTo(positionId, closed ? 0n : rest - slice)
+      await this.#sellDownTo(positionId, closed ? 0n : rest - slice, isCalm)
     })
   }
   async sellAll(): Promise<void> {
@@ -283,10 +288,7 @@ export class LiveBroker {
     const { from, to, amount, order, coinBefore, isWanted, onSend } = swap
     const wallet = this.#wallet
     if (!wallet) throw new Error('The wallet is not connected.')
-    const atLeast = leastOf(
-      order.outAmount,
-      from === SOL ? this.#buySlippagePct : SALE_SLIPPAGE_PCT,
-    )
+    const atLeast = leastOf(order.outAmount, swap.slippagePct)
     if (order.inAmount !== amount)
       throw new Error('Jupiter changed the amount, so the swap was refused.')
     if (!order.transaction) throw new Error(order.problem ?? 'Jupiter could not make this swap.')
@@ -357,7 +359,7 @@ export class LiveBroker {
     if (!wallet) return false
     const amount = BigInt(Math.floor(spendSol * LAMPORTS))
     const [order, balanceBefore, coinBefore] = await Promise.all([
-      this.#service.order(SOL, mint, amount, wallet.address, false, this.#buySlippagePct),
+      this.#service.order(SOL, mint, amount, wallet.address, false, this.#slippagePct),
       wallet.lamports(),
       wallet.tokens(mint),
     ])
@@ -389,6 +391,7 @@ export class LiveBroker {
       amount,
       order,
       coinBefore,
+      slippagePct: this.#slippagePct,
       // The user may switch it off, or the paper trade close, while prices are checked.
       isWanted: async () => (await isCheap()) && isWanted(),
       onSend: () => this.#save({ ...this.#ledger, buying }),
@@ -427,7 +430,10 @@ export class LiveBroker {
     void this.#refreshBalance().catch(() => undefined)
   }
 
-  async #sellDownTo(positionId: string, keep: bigint) {
+  async #sellDownTo(positionId: string, keep: bigint, isCalm = false) {
+    // Only the first try is held to the user's limit. After that, being sold matters more.
+    const limitPct = isCalm && !this.#owed.has(positionId) ? this.#slippagePct : undefined
+    const slippagePct = limitPct ?? STOP_SLIPPAGE_PCT
     const held = this.#ledger.holdings.find((entry) => entry.positionId === positionId)
     if (!held) return
     try {
@@ -439,7 +445,7 @@ export class LiveBroker {
         wallet.tokens(held.mint),
         wallet.lamports(),
         this.#service
-          .order(held.mint, SOL, wanted, wallet.address)
+          .order(held.mint, SOL, wanted, wallet.address, false, limitPct)
           .catch((error: unknown) => error),
       ])
       if (coinBefore === 0n && this.#now() - held.openedAt < LANDS_WITHIN_MS)
@@ -453,8 +459,10 @@ export class LiveBroker {
       const order =
         amount === wanted
           ? (early as Order)
-          : await this.#service.order(held.mint, SOL, amount, wallet.address)
-      const swap = await this.#swap({ from: held.mint, to: SOL, amount, order, coinBefore })
+          : await this.#service.order(held.mint, SOL, amount, wallet.address, false, limitPct)
+      const swap = await this.#swap({
+        ...{ from: held.mint, to: SOL, amount, order, coinBefore, slippagePct },
+      })
       if (!swap) return
       const gotSol = await this.#solMoved(solBefore, swap.received)
       const gotUsd = gotSol * (await this.#solPrice().catch(() => held.costUsd / held.costSol))

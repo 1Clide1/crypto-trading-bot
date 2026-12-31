@@ -63,7 +63,7 @@ export class DeskWorld {
   sold: [id: string, fraction: number, isAll: boolean][] = []
   live: DeskDeps['live'] = {
     paperBought: async () => {},
-    paperSold: async (...sale) => void this.sold.push(sale),
+    paperSold: async (id, fraction, isAll) => void this.sold.push([id, fraction, isAll]),
   }
   late: ((answers: JudgeAnswer[]) => void)[] = []
   desk: Desk

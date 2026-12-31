@@ -108,7 +108,7 @@ export function playbook(settings: Settings): { title: string; rules: string[] }
               `Until a strategy has passed its tests, ${share(RULES.practiceConfidence)} is enough, so there are results to learn from. It then trades at ${share(RULES.unprovenSize)} of the normal size, and real money never copies it.`,
             ]
           : []),
-        `Never with more than ${settings.maxSlippagePct}% slippage: that is how much more a buy may pay than the price it was decided on. Sales have more room, because a stop has to go through.`,
+        `Never with more than ${settings.maxSlippagePct}% slippage: that is how much more a buy may pay than the price it was decided on. Taking a profit is held to it on the first try. A stop has more room, because it has to go through.`,
         `Never when buying and selling the coin costs more than ${RULES.maxCostPct}% together, by live quotes.`,
         `At most ${settings.maxCoinPct}% of the pool in one coin, at least ${usd(RULES.smallestTradeUsd)} per trade, ${settings.maxOpenCoins} open trades at once, and each coin only once, ever.`,
       ],

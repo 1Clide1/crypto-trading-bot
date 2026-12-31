@@ -1305,7 +1305,12 @@ export class Desk {
       if (trade) void this.#deps.live?.paperSold(position.id, exit.sellFraction, true)
       throw error
     }
-    void this.#deps.live?.paperSold(position.id, exit.sellFraction, trade !== null)
+    void this.#deps.live?.paperSold(
+      position.id,
+      exit.sellFraction,
+      trade !== null,
+      ...(exit.reason === 'take-profit' ? ([true] as const) : []),
+    )
     this.positions = trade
       ? this.positions.filter((open) => open.id !== position.id)
       : this.positions.map((open) => (open.id === position.id ? sale.position : open))

@@ -33,7 +33,7 @@ const paper = (id: string, mint = id): Position =>
 const LIMITS = { strategy: 'pullback' as const, tradeUsd: 10, maxLossUsd: 20 }
 
 /** A tiny market: SOL is $100, one coin unit is worth `price` lamports. */
-async function setup(store = new Store(':memory:')) {
+async function setup(store = new Store(':memory:'), maxSlippagePct = 1) {
   const market = { price: 1000, spread: 0, fails: 0, landsAnyway: false, sol: 1e9, solUsd: 100 }
   const owned = new Map<string, bigint>()
   const pending = new Map<string, () => { spent: bigint; received: bigint }>()
@@ -81,6 +81,7 @@ async function setup(store = new Store(':memory:')) {
   const live = new LiveBroker({
     store,
     service,
+    maxSlippagePct: () => maxSlippagePct,
     openPaperIds: () => [...openPaper],
     announce,
     mayNotCopy: () => null,
@@ -105,8 +106,8 @@ const restarted = (store: Store, service: SwapService, openPaper: string[], now 
     now: () => now,
     settleMs: 0,
   })
-async function on() {
-  const world = await setup()
+async function on(store?: Store, maxSlippagePct?: number) {
+  const world = await setup(store, maxSlippagePct)
   world.live.enable(LIMITS, CONFIRMATION)
   return world
 }
@@ -293,6 +294,28 @@ describe('real money', () => {
       await live.settle()
     }
     expect(owned.get('A')).toBe(all / 2n)
+  })
+  it('takes a profit within the slippage limit first, and a stop with more room at once', async () => {
+    const { live, service, market, clock } = await on(undefined, 0.5)
+    await live.paperBought(paper('A'))
+    const limits = () =>
+      vi
+        .mocked(service.order)
+        .mock.calls.filter(([from, , , taker]) => from === 'A' && taker)
+        .map(([, , , , , slippage]) => slippage)
+    const bought = vi
+      .mocked(service.order)
+      .mock.calls.find(([, to, , taker]) => to === 'A' && taker)
+    expect(bought?.[5]).toBe(0.5)
+    market.fails = 1
+    await live.paperSold('A', 0.5, false, true).catch(() => {})
+    expect(limits()).toEqual([0.5])
+    clock.now += 11_000
+    live.reconcile()
+    await live.settle()
+    expect(limits()).toEqual([0.5, undefined])
+    await live.paperSold('A', 1, true)
+    expect(limits()).toEqual([0.5, undefined, undefined])
   })
   it('refuses when Jupiter changes the amount', async () => {
     const { live, service } = await on()

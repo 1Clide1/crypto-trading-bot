@@ -56,7 +56,6 @@ const TRADING: Field[] = [
     help: 'Wallets that sent the coin to each other, as on a bubble map.',
   },
   { key: 'minScore', label: 'Lowest score to consider', unit: 'of 100' },
-  { key: 'maxSlippagePct', label: 'Most slippage when buying', unit: '%' },
   { key: 'pilotSeconds', label: 'Agents steer every', unit: 'seconds' },
   { key: 'scanSeconds', label: 'Look for coins every', unit: 'seconds' },
   { key: 'feePct', label: 'Fee when there is no live quote', unit: '%' },
@@ -123,6 +122,67 @@ function Numbers({ fields, desk }: { fields: Field[]; desk: DeskSnapshot }) {
         <Problem>{error}</Problem>
       </div>
     </form>
+  )
+}
+
+const SLIPPAGE = { least: 0.1, most: 3, recommended: 2 }
+/** Saved when the handle is let go, so that dragging does not save every step on the way. */
+function Slippage({ desk }: { desk: DeskSnapshot }) {
+  const { error, run } = useAction()
+  const saved = desk.settings.maxSlippagePct
+  const [draft, setDraft] = useState<number | null>(null)
+  const value = draft ?? saved
+  const save = () => {
+    if (draft === null || draft === saved) return setDraft(null)
+    void run(() => post('settings', { maxSlippagePct: draft })).then(() => setDraft(null))
+  }
+  const place = (at: number) => ((at - SLIPPAGE.least) / (SLIPPAGE.most - SLIPPAGE.least)) * 100
+  const isHigh = value > SLIPPAGE.recommended
+  return (
+    <div className="mb-6 max-w-xl">
+      <label htmlFor="slippage" className="flex items-baseline justify-between gap-3 font-medium">
+        Most slippage
+        <b className={`text-xl leading-none ${isHigh ? 'text-down' : 'text-up'}`}>
+          {value.toFixed(1)}%
+        </b>
+      </label>
+      <input
+        id="slippage"
+        type="range"
+        min={SLIPPAGE.least}
+        max={SLIPPAGE.most}
+        step={0.1}
+        value={value}
+        aria-describedby="slippage-help"
+        className="mt-2 h-8 w-full accent-violet"
+        onChange={(event) => setDraft(Number(event.target.value))}
+        onPointerUp={save}
+        onKeyUp={save}
+        onBlur={save}
+      />
+      <div className="relative h-5 text-[13px] text-soft">
+        <span className="absolute left-0">{SLIPPAGE.least}% exact</span>
+        <span
+          className="absolute -translate-x-1/2"
+          style={{ left: `${place(SLIPPAGE.recommended)}%` }}
+        >
+          {SLIPPAGE.recommended}% or lower is best
+        </span>
+        <span className="absolute right-0">{SLIPPAGE.most}%</span>
+      </div>
+      <p id="slippage-help" className="mt-2 text-[13px] text-soft">
+        How much worse than the price you or the agents decided on a trade may be. Lower is more
+        exact, but more buys are refused while a price moves fast. It counts for buying and for
+        taking a profit. A stop always goes through, because a late sale costs more than a poor
+        price.
+      </p>
+      {isHigh && (
+        <p className="mt-1 text-[13px] text-down">
+          That is more than recommended. You may pay clearly more than the price you saw.
+        </p>
+      )}
+      <Problem>{error}</Problem>
+    </div>
   )
 }
 
@@ -454,6 +514,7 @@ function Trading({ desk }: { desk: DeskSnapshot }) {
     <div className="space-y-8">
       <AgentPilot desk={desk} />
       <AgentTuning desk={desk} />
+      <Slippage desk={desk} />
       <Numbers fields={TRADING} desk={desk} />
       <div>
         <h3 className="text-lg font-semibold">Strategies being tested</h3>

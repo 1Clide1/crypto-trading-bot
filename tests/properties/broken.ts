@@ -263,6 +263,13 @@ export const BROKEN: Broken[] = [
     'tests/nearFits',
   ),
   broken(
+    'A stop never waits for a better price',
+    'server/live/broker.ts',
+    `isCalm && !this.#owed.has(positionId)`,
+    `(true as boolean)`,
+    'tests/live',
+  ),
+  broken(
     'Coins a trader never sold count as lost',
     'shared/walletProfit.ts',
     'if (!isSold && now - lastAt < FORGOTTEN_MS) return null',
