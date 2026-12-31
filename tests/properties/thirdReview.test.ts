@@ -19,12 +19,17 @@ beforeAll(async () => {
   await postgres.start()
 }, 60_000)
 beforeEach(() => postgres.empty())
-afterAll(() => postgres.stop())
+const opened: Store[] = []
+afterAll(async () => {
+  for (const store of opened) await store.close()
+  await postgres.stop()
+})
 
 const openStore = async (isAway = false) => {
   const { database, trouble } = postgres.connect()
   trouble.isAway = isAway
   const store = new Store(':memory:', { database, strategies: engine.strategies })
+  opened.push(store)
   await store.open()
   return { store, trouble }
 }
@@ -48,28 +53,22 @@ const listed = (coin = candidate()): RankedCoin => ({
   why: '',
 })
 
-/** Marked `fails` until each is fixed. Then remove `.fails`, and it guards the fix. */
 describe('findings of the third review', () => {
-  it.fails('the transfer fee is read for a coin that has a label too', async () => {
-    const confirm = vi.fn(async () => ({
-      launchpadId: 'stonkfun',
-      status: 'confirmed' as const,
-      evidence: '',
-      transferFeeBps: 300,
-    }))
-    const origins = new Origins({ store: new Store(':memory:'), confirm })
+  it('the transfer fee is read for a coin that has a label too', async () => {
+    const readFees = vi.fn(async (mints: string[]) => new Map(mints.map((mint) => [mint, 300])))
+    const origins = new Origins({ store: new Store(':memory:'), readFees })
     const coin = candidate({ launchpad: 'stonkfun', launchpadId: 'stonkfun' })
     origins.fill([coin])
     await origins.work()
     expect(origins.fill([coin])[0]!.transferFeePct).toBe(3)
   })
-  it.fails('a coin whose transfer fee is unknown is not bought as if it had none', async () => {
+  it('a coin whose transfer fee is unknown is not bought as if it had none', async () => {
     const world = new DeskWorld()
     world.facts = { launchpad: 'stonkfun', launchpadId: 'stonkfun', transferFeePct: null }
     await world.offerOne()
     expect(world.desk.positions).toEqual([])
   })
-  it.fails('a coin that falls under $1M while the agents decide is not bought', async () => {
+  it('a coin that falls under $1M while the agents decide is not bought', async () => {
     const world = new DeskWorld()
     world.facts = { mcapUsd: 1_010_000, priceUsd: 1 }
     world.listed = ['CoinA']
@@ -79,7 +78,7 @@ describe('findings of the third review', () => {
     await world.reply([answer('claude', 0.9), answer('grok', 0.9)])
     expect(world.desk.positions).toEqual([])
   })
-  it.fails('the database accepts a coin whose label Jupiter corrected', async () => {
+  it('the database accepts a coin whose label Jupiter corrected', async () => {
     const { store } = await openStore()
     store.saveAccount(account)
     store.savePrice({
@@ -92,7 +91,7 @@ describe('findings of the third review', () => {
     await store.settle()
     expect(await postgres.count('trades')).toBe(1)
   })
-  it.fails('a buy the database refused does not come in later as a finished trade', async () => {
+  it('a buy the database refused does not come in later as a finished trade', async () => {
     const { store } = await openStore()
     store.saveAccount(account)
     const held = bought('bad', 'heaven')
@@ -109,7 +108,7 @@ describe('findings of the third review', () => {
     await store.settle()
     expect(await postgres.count('trades')).toBe(0)
   })
-  it.fails('a new launchpad does not reset settings that could not be read yet', async () => {
+  it('a new launchpad does not reset settings that could not be read yet', async () => {
     const launchpads = { ...DEFAULT_SETTINGS.launchpads, 'pump-fun': 'off' as const }
     const first = await openStore()
     first.store.saveAccount(account)
@@ -119,13 +118,13 @@ describe('findings of the third review', () => {
     const world = new DeskWorld()
     world.store = store
     world.crash()
-    world.desk.setLaunchpad('new:brand.new', 'off')
+    expect(() => world.desk.setLaunchpad('new:brand.new', 'off')).toThrow(/still being read/)
     trouble.isAway = false
     await store.settle()
     world.desk.readHistory()
     expect(world.desk.settings.launchpads['pump-fun']).toBe('off')
   })
-  it.fails('the Launchpads tab shows the results of its coins', () => {
+  it('the Launchpads tab shows the results of its coins', () => {
     const clock = { now: NOON }
     const tryouts = new Tryouts({
       engine,
@@ -141,45 +140,46 @@ describe('findings of the third review', () => {
     const rows = launchpadRows([], tryouts.origins.launchpads, DEFAULT_SETTINGS)
     expect(rows.find(({ id }) => id === 'pump-fun')!.measured).toBe(1)
   })
-  it.fails('Solana being busy is not taken for an answer about a coin', async () => {
+  it('Solana being busy is not taken for an answer about a coin', async () => {
     const busy = () => Promise.reject(new Error('code 429'))
     const mint = '613pZo1z3DRD2iByu31DLTN6oHCr9SdjbgSrM6Z3NmB2'
     const confirm = vi.fn(() => confirmOrigin(mint, null, busy, busy))
     const clock = { now: NOON }
     const store = new Store(':memory:')
-    const origins = new Origins({ store, confirm, now: () => clock.now })
+    const readFees = async () => new Map<string, number>()
+    const origins = new Origins({ store, confirm, readFees, now: () => clock.now })
     const coin = candidate({ mint, launchpad: null, launchpadId: null })
     for (const later of [0, 3 * HOUR]) {
       clock.now = NOON + later
       origins.fill([coin])
+      // The fees of all coins go first, in one question.
+      await origins.work()
+      clock.now += 12_000
       await origins.work().catch(() => undefined)
     }
     expect(confirm).toHaveBeenCalledTimes(2)
   })
-  it.fails(
-    'a launchpad that is switched off leaves the screen, also between two prices',
-    async () => {
-      vi.useFakeTimers({ toFake: ['Date'], now: NOON })
-      try {
-        const state = { isOff: false, rounds: 0 }
-        const feed = new LiveMarketFeed({
-          coins: async () => [candidate()],
-          // With a trade open, new prices for the screen are asked for less often.
-          prices: async () => (state.rounds++ ? null : new Map()),
-          rank: (coins) => (state.isOff ? [] : coins.map((coin) => listed(coin))),
-          aboutCostPct: () => 1,
-          onRanked: () => undefined,
-          isNeeded: () => true,
-          onChange: () => undefined,
-        })
-        await feed.refresh()
-        state.isOff = true
-        vi.setSystemTime(NOON + 9_000)
-        await feed.refresh()
-        expect(feed.current.coins).toEqual([])
-      } finally {
-        vi.useRealTimers()
-      }
-    },
-  )
+  it('a launchpad that is switched off leaves the screen, also between two prices', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: NOON })
+    try {
+      const state = { isOff: false, rounds: 0 }
+      const feed = new LiveMarketFeed({
+        coins: async () => [candidate()],
+        // With a trade open, new prices for the screen are asked for less often.
+        prices: async () => (state.rounds++ ? null : new Map()),
+        rank: (coins) => (state.isOff ? [] : coins.map((coin) => listed(coin))),
+        aboutCostPct: () => 1,
+        onRanked: () => undefined,
+        isNeeded: () => true,
+        onChange: () => undefined,
+      })
+      await feed.refresh()
+      state.isOff = true
+      vi.setSystemTime(NOON + 9_000)
+      await feed.refresh()
+      expect(feed.current.coins).toEqual([])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

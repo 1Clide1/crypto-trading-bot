@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
@@ -30,7 +31,7 @@ const freePort = () =>
     })
   })
 
-const login = { user: 'nobody', password: 'nothing' }
+const login = { user: 'nobody', password: randomUUID() }
 /** Any request to the internet fails, as it does without a connection. */
 const OFFLINE = `data:text/javascript,globalThis.fetch=()=>Promise.reject(new Error('offline'))`
 

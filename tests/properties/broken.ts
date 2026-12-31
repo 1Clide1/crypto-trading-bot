@@ -464,6 +464,37 @@ export const BROKEN: Broken[] = [
     'if (isAny(type)) return false',
     'tests/types',
   ),
+  broken(
+    'A trade whose buy was refused is not counted',
+    'server/store.ts',
+    `if (waiting.kind === 'trade' && this.#refusedBuys.has(waiting.id))`,
+    `if (false as boolean)`,
+    'thirdReview',
+  ),
+  broken(
+    'A coin with an unknown transfer fee is not bought',
+    'server/desk.ts',
+    `    if (transferCostPct(coin) === null)
+      return 'What the coin takes from every transfer is not known yet, so it is not bought.'
+`,
+    ``,
+    'thirdReview',
+  ),
+  broken(
+    'The market cap moves along with the price',
+    'shared/coinRules.ts',
+    `mcapUsd: coin.mcapUsd * (priceUsd / coin.priceUsd),`,
+    `mcapUsd: coin.mcapUsd,`,
+    'thirdReview',
+  ),
+  broken(
+    'Settings that were not read yet are not written over',
+    'server/desk.ts',
+    `    if (this.#hasGuessedBalances) throw new Error(SETTINGS_UNKNOWN)
+    const was`,
+    `    const was`,
+    'thirdReview',
+  ),
 ]
 
 /** Breaks the rule numbered BREAK while the file is loaded. Nothing on disk changes. */
