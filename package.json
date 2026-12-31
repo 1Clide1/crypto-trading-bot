@@ -19,7 +19,9 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "research": "node server/engine/research.ts",
-    "check": "npm run typecheck && npm run lint && npm run format:check && npm test"
+    "secrets": "node tools/checkSecrets.ts",
+    "prepare": "git config core.hooksPath .githooks || exit 0",
+    "check": "npm run secrets && npm run typecheck && npm run lint && npm run format:check && npm test"
   },
   "dependencies": {
     "@cursor/sdk": "^1.7.0",

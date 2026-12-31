@@ -9,6 +9,8 @@ const here = (folder: string) => fileURLToPath(new URL(folder, import.meta.url))
 export default defineConfig({
   root: here('web'),
   plugins: [react(), tailwindcss(), ...(process.env['BREAK'] ? [breakRule()] : [])],
+  // Only what the page is made of. Settings with passwords, and records, are never handed out.
+  server: { fs: { allow: ['web', 'shared', 'node_modules'].map(here) } },
   build: { outDir: here('dist'), emptyOutDir: true },
   test: {
     root: here('.'),

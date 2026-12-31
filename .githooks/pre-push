@@ -1,0 +1,3 @@
+#!/bin/sh
+# Nothing is pushed when a commit holds a secret, even one that was deleted later.
+exec node tools/checkSecrets.ts --push

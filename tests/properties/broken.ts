@@ -350,6 +350,18 @@ export const BROKEN: Broken[] = [
     'if (isSame && now - before.lastAt < APART_MS) return false',
     '',
     'tests/engine/priceGuard',
+    'A secret in the code is found',
+    'tools/checkSecrets.ts',
+    'isReal?.(found) ?? true',
+    'false',
+    'tests/secrets',
+  ),
+  broken(
+    'A deleted secret is still found before a push',
+    'tools/checkSecrets.ts',
+    "if (!line.startsWith('+') || at.path === LOCK_FILE) return []",
+    'if (at.path) return []',
+    'tests/secrets',
   ),
 ]
 
