@@ -58,6 +58,9 @@ What was asked for, and where it stands. The plan itself is in [LEARNING_LOOP.md
 | Profitable from 50% wins, real money recommended from 60%                  | Built as checks. Needs results                                                                                        |
 | The loop also tries sizes, targets and how many days to hold               | Not started, steps 5, 6 and 12                                                                                        |
 | A published baseline of what was learned, for new users                    | Not started. Needs enough results                                                                                     |
+| Heads-up at 80% and 90% of a limit, and work goes on after the reset       | Built                                                                                                                 |
+| Paper trades say what is held, by which strategy and what sells it         | Built                                                                                                                 |
+| The best local model works by default, named after the model               | Built                                                                                                                 |
 | Splash screen and guided first start with a character                      | Not started. Comes last                                                                                               |
 | Hourly, daily, monthly, yearly and all-time tests: back, blind and future  | Results per period, backtests and blind test at three lengths built, v0.8.0. The future test for longer trades is not |
 | More strategies with evidence that they work                               | Not started, step 6                                                                                                   |

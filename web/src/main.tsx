@@ -1,5 +1,6 @@
 import { StrictMode, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import { headsUps } from '../../shared/headsUp.ts'
 import type { DeskMode, DeskSnapshot } from '../../shared/types.ts'
 import { AgentRing } from './Agents.tsx'
 import { Coins, Feed, Judges, Trades } from './Desk.tsx'
@@ -26,11 +27,23 @@ const MODE: Record<DeskMode, string> = {
 function useUsageAlerts(desk: DeskSnapshot | null) {
   const told = useRef(new Set<string>())
   useEffect(() => {
+    const canTell = 'Notification' in window && Notification.permission === 'granted'
     for (const usage of desk?.usage ?? []) {
+      for (const { key, label, usedPct, resetsAt } of headsUps(usage)) {
+        if (told.current.has(key)) continue
+        told.current.add(key)
+        if (canTell && usage.level !== 'stop')
+          new Notification(
+            `${MODEL[usage.provider]}: ${Math.floor(usedPct)}% of the ${label} used`,
+            {
+              body: `Resets ${when(resetsAt)}.`,
+            },
+          )
+      }
       const key = `${usage.provider}${usage.resetsAt}`
       if (!usage.enabled || usage.level !== 'stop' || told.current.has(key)) continue
       told.current.add(key)
-      if ('Notification' in window && Notification.permission === 'granted')
+      if (canTell)
         new Notification(`${MODEL[usage.provider]} is out of usage`, {
           body:
             usage.resetsAt === null

@@ -5,6 +5,7 @@
 - Every call the app makes to Claude or Grok goes through `server/agents`, and is recorded by the usage tracker there. No side-channel model calls.
 - The UI always shows a usage visualizer for both models. The user can switch a model off: then it is never asked, and its agents leave the screen. Out of usage is not the same: then they stay, dimmed.
 - A limit that is used up is shown as 100%, with a full bar. Every limit a provider reports is shown with its reset time, next to what the desk used today.
+- The user gets a heads-up at 80% and at 90% of every limit, in the app and from whoever is building in a thread, with the time it resets. After the reset the work goes on by itself.
 - At 95% used (`usageWarnPct`) the user is told to stop using that cloud model. At 98% (`usageStopPct`) it says good night and is switched off by itself until the limit resets.
 - When one model runs out, the desk moves to the one with more usage left and says so. Only when neither is available does it close every open position and pause until the earliest reset. The user can take over then: in the user's hands, trades stay open, with their stops.
 

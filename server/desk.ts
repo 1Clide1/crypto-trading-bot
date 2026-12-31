@@ -1,3 +1,4 @@
+import { headsUps } from '../shared/headsUp.ts'
 import { fitPctOf, isCloseEnough, signalsFor } from './engine/strategies.ts'
 import type { MarketMood } from '../shared/market.ts'
 import { randomUUID } from 'node:crypto'
@@ -781,6 +782,17 @@ export class Desk {
     const now = this.#now()
     const all = this.#deps.usage.all(this.settings, now)
     for (const usage of all) {
+      for (const { key, label, usedPct, resetsAt } of headsUps(usage)) {
+        if (this.#warned.has(key)) continue
+        this.#warned.add(key)
+        // From here on, the messages below say it.
+        if (usedPct < this.settings.usageWarnPct)
+          this.say(
+            usage.provider,
+            'warn',
+            `Heads-up: ${Math.floor(usedPct)}% of the ${label} is used. It resets ${clock(resetsAt)}, and work goes on by itself after that.`,
+          )
+      }
       const key = `${usage.provider}:${usage.level}:${usage.resetsAt}`
       if ((usage.level !== 'warn' && usage.level !== 'stop') || this.#warned.has(key)) continue
       this.#warned.add(key)
