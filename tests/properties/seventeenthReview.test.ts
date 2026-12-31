@@ -157,10 +157,25 @@ describe('the system check after starting again', () => {
     const part = 'One real trade, from the database to Analytics'
     const deps = () => live({ store }, { trades: store.trades(50) })
     expect(await lookAt(part, deps())).toMatchObject({ status: 'working' })
+    // A balance from before there was one pool was set aside, so its trades are not missing.
+    await postgres.run(`update pools set kind = 'bank', strategy_id = 'scalp'`)
+    expect(await store.newestTrade()).toBeNull()
+    await postgres.run(`update pools set kind = 'pool', strategy_id = null`)
     store.startAgain(NOON + HOUR)
     store.savePool(pool({ number: 2, startedAt: NOON + HOUR }))
     await store.settle()
     expect((await lookAt(part, deps())).status).toBe('not-enough-data')
+    await store.close()
+  })
+  it('does not let the daily history of Bitcoin hide that no coin is read any more', async () => {
+    const store = new Store(':memory:', { database: postgres.connect().database })
+    await store.open()
+    await postgres.run(`
+      insert into candle_series (mint, minutes, source, read_at)
+        values ('CoinA', 5, 'test', now() - interval '3 days');
+      insert into candle_series (benchmark, minutes, source, read_at)
+        values ('BTC', 60, 'test', now())`)
+    expect((await store.filled())!.candleMinutes).toBeGreaterThan(2 * 24 * 60)
     await store.close()
   })
 })
