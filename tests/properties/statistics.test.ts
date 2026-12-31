@@ -226,6 +226,7 @@ const ranked = (mint: string, wantedBy: StrategyId[], priceUsd = 1): RankedCoin 
   status: wantedBy.length ? 'ready' : 'waiting',
   wantedBy,
   priority: 80,
+  isTest: false,
   why: '',
 })
 

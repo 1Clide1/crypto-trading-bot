@@ -129,6 +129,7 @@ describe('the running app', () => {
       openPaperIds: () => [],
       announce: (_good, text) => said.push(text),
       onChange: () => undefined,
+      mayNotCopy: () => null,
       notProven: () => 'Locked.',
     })
     const failures = [

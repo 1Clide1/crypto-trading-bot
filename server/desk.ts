@@ -11,6 +11,7 @@ import type {
   FeedEvent,
   Fill,
   JudgeAnswer,
+  LaunchpadAccess,
   PickedBy,
   Position,
   PriceTick,
@@ -21,6 +22,8 @@ import type {
   StrategyId,
   Tuning,
 } from '../shared/types.ts'
+import { transferCostPct } from './engine/fills.ts'
+import { accessOf, whyHidden, whyNotBuyable } from '../shared/coinRules.ts'
 import { RULES, describePlan } from '../shared/playbook.ts'
 import type { Store } from './store.ts'
 import type { UsageTracker } from './agents/usage.ts'
@@ -345,6 +348,8 @@ export class Desk {
     const mint = terminal.state.coin?.details.mint
     const coin = (await coins.byMint(mint ? [mint] : [], signal))[0]
     if (!coin) return 'No market data for this coin yet'
+    const refused = whyNotBuyable(coin, this.settings)
+    if (refused) return `Not allowed: ${refused}`
     if (this.#bought.has(coin.mint)) return 'Already bought once'
     if (store.benched(this.#now()).has(coin.mint)) return 'It was turned down recently'
     const { survivors, rejections } = engine.funnel(
@@ -429,6 +434,8 @@ export class Desk {
       const coin = (await this.#deps.coins.byMint([mint]))[0]
       if (!coin)
         throw new Error('No market data for that address. Check that it is a Solana token address.')
+      const hidden = whyHidden(coin, this.settings)
+      if (hidden) throw new Error(`${coin.symbol} cannot be studied: ${hidden}.`)
       this.study = { mint: coin.mint, symbol: coin.symbol }
     }
     this.#candidates = []
@@ -521,6 +528,15 @@ export class Desk {
       'info',
       `${isSame ? 'Kept the feed' : 'Changed the feed'}: looking for ${describePlan(tuning)}. ${tuning.reason}`,
     )
+  }
+  /** Only the user's own click gets here. Open trades keep their stops when a launchpad goes off. */
+  setLaunchpad(id: string, access: LaunchpadAccess) {
+    const was = accessOf({ launchpadId: id }, this.settings)
+    if (was === access && Object.hasOwn(this.settings.launchpads, id)) return
+    this.#deps.store.saveSwitch({ launchpadId: id, at: this.#now(), was, access })
+    this.settings = { ...this.settings, launchpads: { ...this.settings.launchpads, [id]: access } }
+    this.#deps.store.saveSettings(this.settings)
+    this.say('desk', 'info', `You set ${id} to ${access}.`)
   }
   updateSettings(settings: Settings) {
     this.#tuning = null
@@ -638,6 +654,7 @@ export class Desk {
       if (this.#interrupted(abort.signal)) return
       const pool = funnel.survivors.filter(
         (scored) =>
+          whyNotBuyable(scored.candidate, this.settings) === null &&
           !this.#bought.has(scored.candidate.mint) &&
           scored.signals.some((signal) => signal.enter && !busy.has(signal.strategy)),
       )
@@ -693,6 +710,8 @@ export class Desk {
     const coin = (await coins.byMint([this.study!.mint], signal))[0]
     if (!coin)
       return this.#set('scanning', `No fresh data for ${this.study!.symbol}. Trying again soon.`)
+    const hidden = whyHidden(coin, this.settings)
+    if (hidden) return this.#set('scanning', `${coin.symbol} is not looked at: ${hidden}.`)
     this.#scanned++
     const signals =
       engine.funnel(
@@ -745,7 +764,7 @@ export class Desk {
       judges.judge(before, settings, { wantedBy, record: this.#record() }),
       this.#deps.costPct?.(before.mint, sizeUsd) ?? null,
     ])
-    if (costPct !== null) this.#quoted.set(before.mint, costPct)
+    if (costPct !== null) this.#quoted.set(before.mint, costPct + transferCostPct(before))
     if (signal.aborted) return
     for (const answer of answers)
       this.say(
@@ -844,6 +863,8 @@ export class Desk {
   #tryToBuy(scored: ScoredCandidate, decision: Decision, isPractice: boolean): string | null {
     const { candidate: coin, signals } = scored
     if (!this.#deps.store.canBuy) return 'The database is away, so nothing new is bought.'
+    const refused = whyNotBuyable(coin, this.settings)
+    if (refused) return `Not bought: ${refused}.`
     if (this.#bought.has(coin.mint)) return 'Already bought once, so it is not bought again.'
     const costPct = this.#quoted.get(coin.mint)
     if (this.#deps.costPct && costPct === undefined)
@@ -918,6 +939,7 @@ export class Desk {
       ...opened,
       pickedBy,
       entryMcapUsd: coin.mcapUsd,
+      ...(coin.launchpadId === null ? {} : { launchpadId: coin.launchpadId }),
       ...(isPractice ? { isPractice } : {}),
       ...(roundTripPct === undefined ? {} : { roundTripPct }),
     }
@@ -1090,7 +1112,7 @@ export class Desk {
             detail: `${account.strategy} reached its ${this.settings.dailyLossLimitPct}% daily loss limit.`,
           })
       }
-      if (this.running && now - this.#lastEquityAt > 5 * MIN) {
+      if (this.running && !this.#hasGuessedBalances && now - this.#lastEquityAt > 5 * MIN) {
         this.#lastEquityAt = now
         for (const account of this.accounts)
           this.#deps.store.addEquity({
@@ -1127,6 +1149,7 @@ export class Desk {
       held: new Set(this.positions.map((position) => position.mint)),
       bought: this.#bought,
       benched: this.#deps.store.benched(this.#now()),
+      shown: new Set(this.#ranked.map(({ coin }) => coin.mint)),
     }
     return rankCoins(
       coins,
@@ -1139,7 +1162,7 @@ export class Desk {
 
   snapshot(): Omit<
     DeskSnapshot,
-    'signIns' | 'marketFeed' | 'pickResults' | 'database' | 'terminal' | 'live'
+    'signIns' | 'marketFeed' | 'pickResults' | 'database' | 'launchpads' | 'terminal' | 'live'
   > {
     const now = this.#now()
     const { usage, store, engine } = this.#deps

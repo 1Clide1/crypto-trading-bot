@@ -8,6 +8,7 @@ interface FeedDeps {
   /** null = nothing new for now; the last prices stay, with their age. */
   prices: (mints: string[]) => Promise<Map<string, number> | null>
   rank: (coins: Candidate[]) => RankedCoin[]
+  aboutCostPct: (coin: Candidate) => number
   onRanked: (ranked: RankedCoin[]) => void
   /** False while neither the user nor an agent is looking. */
   isNeeded: () => boolean
@@ -40,8 +41,14 @@ export class LiveMarketFeed {
     const before = new Map(this.current.coins.map((coin) => [coin.mint, coin.priceUsd]))
     try {
       const listed = this.#deps.rank(await this.#deps.coins()).slice(0, SHOWN)
-      const prices = await this.#deps.prices(listed.map(({ coin }) => coin.mint))
-      if (!prices && this.current.coins.length) return
+      const isFirst = !this.current.coins.length
+      const mints = listed.map(({ coin }) => coin.mint)
+      const prices = await this.#deps.prices(mints).catch((error: unknown) => {
+        // The list has prices of its own, which are better than an empty screen.
+        if (isFirst) return null
+        throw error
+      })
+      if (!prices && !isFirst) return
       const ranked = listed.map((entry) => ({
         ...entry,
         coin: { ...entry.coin, priceUsd: prices?.get(entry.coin.mint) ?? entry.coin.priceUsd },
@@ -50,7 +57,7 @@ export class LiveMarketFeed {
       this.current = {
         at: Date.now(),
         error: null,
-        coins: ranked.map(({ coin, priority, status, why }) => ({
+        coins: ranked.map(({ coin, priority, status, why, isTest }) => ({
           mint: coin.mint,
           symbol: coin.symbol,
           name: coin.name,
@@ -60,18 +67,30 @@ export class LiveMarketFeed {
             : null,
           change5mPct: coin.m5.priceChangePct,
           change1hPct: coin.h1.priceChangePct,
+          change24hPct: coin.h24.priceChangePct,
+          holderCount: coin.holderCount,
+          topHoldersPct: coin.topHoldersPct,
+          bundledPct: coin.bundledPct,
+          aboutCostPct: this.#deps.aboutCostPct(coin),
           mcapUsd: coin.mcapUsd,
           liquidityUsd: coin.liquidityUsd,
           buys: coin.m5.buys,
           sells: coin.m5.sells,
           launchpad: coin.launchpad,
+          launchpadId: coin.launchpadId,
+          isTest,
           priority,
           status,
           why,
         })),
       }
     } catch (error) {
-      this.current = { ...this.current, error: (error as Error).message }
+      const { message } = error as Error
+      const isBusy = message.includes('HTTP 429')
+      this.current = {
+        ...this.current,
+        error: isBusy ? 'The price source is busy. Trying again in a few seconds.' : message,
+      }
     } finally {
       this.#busy = false
       this.#deps.onChange()

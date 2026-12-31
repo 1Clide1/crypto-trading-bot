@@ -82,6 +82,7 @@ function setup(store = new Store(':memory:')) {
 const listed = (mint: string, isWanted: boolean, status: RankedCoin['status']): RankedCoin => ({
   coin: candidate({ mint, priceUsd: 1 }),
   wantedBy: isWanted ? ['scalp'] : [],
+  isTest: false,
   status,
   priority: 1,
   why: '',

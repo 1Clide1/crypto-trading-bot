@@ -4,7 +4,15 @@ import type { Candidate, RankedCoin } from '../shared/types.ts'
 
 const activity = { priceChangePct: 4, buys: 9, sells: 3 }
 const coinAt = (priceUsd: number) =>
-  ({ mint: 'M', symbol: 'COIN', name: 'Coin', priceUsd, m5: activity, h1: activity }) as Candidate
+  ({
+    mint: 'M',
+    symbol: 'COIN',
+    name: 'Coin',
+    priceUsd,
+    m5: activity,
+    h1: activity,
+    h24: activity,
+  }) as Candidate
 
 afterEach(() => vi.useRealTimers())
 
@@ -20,9 +28,11 @@ const setup = (isNeeded = true) => {
         coin,
         status: 'ready',
         wantedBy: ['scalp'],
+        isTest: false,
         priority: 80,
         why: 'Dip',
       })),
+    aboutCostPct: () => 2,
     onRanked,
     isNeeded: () => isNeeded,
     onChange: vi.fn(),
@@ -57,6 +67,18 @@ describe('LiveMarketFeed', () => {
     await feed.refresh()
     expect(feed.current).toMatchObject({ error: 'offline', at: 1_000_000 })
     expect(feed.current.coins).toHaveLength(1)
+  })
+  it('starts with the prices of the list when the price source refuses the first time', async () => {
+    const { feed, prices } = setup()
+    prices.mockRejectedValue(new Error('HTTP 429'))
+    await feed.refresh()
+    expect(feed.current).toMatchObject({ error: null, coins: [{ priceUsd: 1 }] })
+  })
+  it('says in plain words when the source is busy', async () => {
+    const { feed, coins } = setup()
+    coins.mockRejectedValue(new Error('HTTP 429 from lite-api.jup.ag'))
+    await feed.refresh()
+    expect(feed.current.error).toMatch(/busy/)
   })
   it('stays quiet when nobody needs it', async () => {
     const { feed, coins } = setup(false)

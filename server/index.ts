@@ -4,8 +4,9 @@ import { readFile } from 'node:fs/promises'
 import { extname, join, normalize, sep } from 'node:path'
 import { json as readJson } from 'node:stream/consumers'
 import { z } from 'zod'
+import { MIN_MCAP_USD, whyHidden, whyNotBuyable } from '../shared/coinRules.ts'
 import { DEFAULT_SETTINGS } from '../shared/types.ts'
-import type { Settings } from '../shared/types.ts'
+import type { Candidate, Settings } from '../shared/types.ts'
 import { notProven } from './engine/analytics.ts'
 import { engine } from './engine/index.ts'
 import { Store } from './store.ts'
@@ -19,11 +20,15 @@ import { closeClaude } from './agents/claude.ts'
 import { closeGrok } from './agents/grok.ts'
 import { SignIns } from './agents/signIn.ts'
 import { fetchCoins, latestCoins, minuteBars, screenCoins, screenPrices } from './coinFeed.ts'
+import { launchpadRows } from './launchpadRows.ts'
+import { Origins } from './origins.ts'
 import { PickRecord } from './pickRecord.ts'
+import { PriceLog } from './priceLog.ts'
 import { Tryouts } from './tryouts.ts'
 import { Terminal } from './terminal.ts'
 import { LiveMarketFeed } from './marketFeed.ts'
 import { LiveBroker } from './live/broker.ts'
+import { aboutCostPct } from './engine/fills.ts'
 import { roundTripCostPct } from './live/jupiter.ts'
 import { savedKey } from './live/savedKey.ts'
 import { openWallet } from './live/wallet.ts'
@@ -52,14 +57,24 @@ const store = new Store(process.env['DESK_LOCAL'], {
   needsDatabase: true,
 })
 await store.open()
+const origins = new Origins({ store })
+/** Every way a coin gets into the app goes through here, so its launchpad is always filled in. */
+const market = {
+  universe: async () => origins.fill(await latestCoins(SCAN_AGE_MS)),
+  screen: async () =>
+    origins.fill(await screenCoins(SCREEN_AGE_MS[desk.positions.length ? 'trading' : 'quiet'])),
+  byMint: async (mints: string[]) => origins.fill(await fetchCoins(mints)),
+}
 const usage = new UsageTracker(store)
 const judges = new Judges(usage)
 judges.onActivity = changed
 const terminal: Terminal = new Terminal({
   rows: () => marketFeed.current.coins,
   coin: async (mint) => {
-    const coin = (await fetchCoins([mint]))[0]
-    return coin ? engine.enrich(coin) : null
+    const [coin] = await market.byMint([mint])
+    const isHeld = desk.positions.some((position) => position.mint === mint)
+    if (!coin || (!isHeld && whyHidden(coin, desk.settings))) return null
+    return engine.enrich(coin)
   },
   bars: minuteBars,
   mayAct: () => desk.control === 'agents',
@@ -69,6 +84,8 @@ const live = new LiveBroker({
   store,
   openPaperIds: () => desk.positions.map((position) => position.id),
   announce: (good, text) => desk.say('broker', good ? 'good' : 'bad', text),
+  mayNotCopy: ({ launchpadId, entryMcapUsd }) =>
+    whyNotBuyable({ launchpadId: launchpadId ?? null, mcapUsd: entryMcapUsd ?? 0 }, desk.settings),
   notProven: (strategy) => notProven(desk.analytics().readiness, strategy),
   onChange: changed,
 })
@@ -83,11 +100,11 @@ const desk: Desk = new Desk({
   tryouts,
   costPct: roundTripCostPct,
   terminal,
-  engine: { ...engine, fetchUniverse: () => latestCoins(SCAN_AGE_MS) },
+  engine: { ...engine, fetchUniverse: market.universe },
   store,
   usage,
   judges,
-  coins: { byMint: fetchCoins },
+  coins: { byMint: market.byMint },
   onChange: changed,
 })
 const signIns = new SignIns({
@@ -107,9 +124,15 @@ const picks = new PickRecord({
   },
 })
 const marketFeed: LiveMarketFeed = new LiveMarketFeed({
-  coins: () => screenCoins(SCREEN_AGE_MS[desk.positions.length ? 'trading' : 'quiet']),
+  coins: market.screen,
   prices: screenPrices,
   rank: (coins) => desk.rank(coins),
+  aboutCostPct: (coin) =>
+    aboutCostPct(
+      coin,
+      (desk.settings.bankPerStrategyUsd * desk.settings.maxPositionPct) / 100,
+      desk.settings,
+    ),
   onRanked: (ranked) => {
     picks.note(ranked)
     desk.onFeed(ranked)
@@ -117,6 +140,29 @@ const marketFeed: LiveMarketFeed = new LiveMarketFeed({
   isNeeded: () => clients.size > 0 || desk.running,
   onChange: changed,
 })
+const priceLog = new PriceLog({
+  store,
+  settings: () => desk.settings,
+  coins: market.screen,
+  lookUp: market.byMint,
+})
+const pads = { rows: launchpadRows([], [], desk.settings), coins: [] as Candidate[], at: 0 }
+/** The Launchpads tab changes slowly, so it is worked out now and then instead of on every update. */
+async function refreshLaunchpads() {
+  if (Date.now() - pads.at < 10_000) return
+  pads.at = Date.now()
+  if (clients.size || desk.running) pads.coins = await market.screen()
+  pads.rows = launchpadRows(pads.coins, tryouts.origins.launchpads, desk.settings)
+  for (const { id, name } of pads.rows) {
+    if (!id.startsWith('new:') || id in desk.settings.launchpads) continue
+    desk.setLaunchpad(id, 'off')
+    desk.say(
+      'desk',
+      'warn',
+      `Jupiter reports a new launchpad: ${name}. It is off until you change it.`,
+    )
+  }
+}
 const lastHealth = { isUp: store.health.isUp }
 /** Says once when the database goes away or comes back, and takes in what was missed. */
 function onStoreChange() {
@@ -205,6 +251,9 @@ setInterval(() => {
   void desk.pilotTurn()
   void terminal.refreshCoin()
   live.reconcile()
+  void origins.work().catch(() => {})
+  void priceLog.work().catch(() => {})
+  void refreshLaunchpads().catch(() => {})
   void picks.check()
 }, 1000)
 
@@ -216,6 +265,7 @@ process.on('unhandledRejection', (cause) => {
 
 const num = (min: number, max: number) => z.number().min(min).max(max)
 const model = z.string().regex(/^[\w.-]{2,60}$/)
+const access = z.enum(['off', 'test', 'full'])
 const settingsSchema: z.ZodType<Settings> = z
   .object({
     autoStart: z.boolean(),
@@ -228,8 +278,9 @@ const settingsSchema: z.ZodType<Settings> = z
     maxPositionPct: num(1, 25),
     dailyLossLimitPct: num(1, 20),
     hardStopPct: num(2, 10),
-    minMcapUsd: num(50_000, 1e10),
-    maxMcapUsd: num(100_000, 1e12),
+    launchpads: z.record(z.string(), access),
+    minMcapUsd: num(MIN_MCAP_USD, 1e10),
+    maxMcapUsd: num(2 * MIN_MCAP_USD, 1e12),
     minLiquidityUsd: num(10_000, 1e9),
     maxTopHoldersPct: num(5, 100),
     maxBundledPct: num(1, 100),
@@ -259,6 +310,7 @@ const snapshot = () => ({
   marketFeed: marketFeed.current,
   pickResults: picks.results,
   database: store.health,
+  launchpads: pads.rows,
   terminal: terminal.state,
   live: live.state,
   signIns: signIns.state,
@@ -315,8 +367,25 @@ const actions: Record<string, (body: Body) => unknown> = {
   },
   'desk/close': (body) => desk.closeOne(String(body['id'])),
   'desk/reset': () => desk.resetPaper(),
+  // The switches have their own action, so no other setting can carry them along.
   settings: (body) =>
-    desk.updateSettings(settingsSchema.parse({ ...DEFAULT_SETTINGS, ...desk.settings, ...body })),
+    desk.updateSettings(
+      settingsSchema.parse({
+        ...DEFAULT_SETTINGS,
+        ...desk.settings,
+        ...body,
+        launchpads: desk.settings.launchpads,
+      }),
+    ),
+  'launchpads/access': (body) => {
+    const change = z.object({ id: z.string().max(60), access }).parse(body)
+    if (!pads.rows.some(({ id }) => id === change.id))
+      throw new Error('That launchpad is not known.')
+    desk.setLaunchpad(change.id, change.access)
+    pads.at = 0
+    pads.rows = launchpadRows(pads.coins, tryouts.origins.launchpads, desk.settings)
+    void marketFeed.refresh()
+  },
   'models/refresh': () => signIns.refresh(),
   'models/sign-in': (body) => signIns.start(provider.parse(body['provider'])),
   'models/test': (body) => signIns.test(provider.parse(body['provider'])),
