@@ -4,11 +4,14 @@ import { parseOhlcv } from './backtest.ts'
 import { fetchJson } from './http.ts'
 
 const CANDLE_MS = 5 * 60_000
+/** Candles exist only when someone traded, so the first can be a little late. */
+const LATE_MS = 2 * CANDLE_MS
 const DAY_MS = 24 * 60 * 60_000
 /** A day of candles, and a few more. */
 const CANDLES = 300
 const SOURCE = 'https://api.geckoterminal.com/api/v2/networks/solana/pools'
 
+export const supplyOf = ({ mcapUsd, priceUsd }: Candidate): number => mcapUsd / priceUsd
 export const bornAt = ({ ageMinutes, fetchedAt }: Candidate): number | null =>
   ageMinutes === null ? null : fetchedAt - ageMinutes * 60_000
 
@@ -28,10 +31,16 @@ export async function earlyPeakUsd(
     .filter(({ t: startedAt }) => startedAt > born - CANDLE_MS)
     .toSorted((left, right) => left.t - right.t)
   // The supply hardly changes, so the price says how much the coin was worth.
-  const supply = coin.mcapUsd / coin.priceUsd
+  const supply = supplyOf(coin)
+  const [first] = candles
+  if (!first) return null
+  // Candles that begin later than the coin may miss its rise. Only on a bonding curve is it sure to
+  // have been far below $1M: a coin leaves the curve long before that.
+  const leftCurveAt = coin.graduatedAt ?? born
+  const isWhole = [born, leftCurveAt].some((start) => Math.abs(first.t - start) <= LATE_MS)
+  if (!isWhole) return null
   const early = candles.filter(({ t: startedAt }) => startedAt < born + EARLY_MS)
   if (early.length) return Math.max(...early.map(({ c: close }) => close)) * supply
-  // Its main pool opened later. When it opened under $1M, the coin was not worth more before that.
-  const opening = candles[0] ? candles[0].o * supply : null
-  return opening !== null && opening < MIN_MCAP_USD ? opening : null
+  const openingUsd = first.o * supply
+  return openingUsd < MIN_MCAP_USD ? openingUsd : null
 }

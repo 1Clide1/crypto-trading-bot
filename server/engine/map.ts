@@ -68,6 +68,7 @@ export function mapJupiterToken(raw: unknown, now: number): Candidate | null {
 
   const audit = asRecord(token.audit)
   const firstPool = asRecord(token.firstPool)
+  const graduatedAt = Date.parse(str(token.graduatedAt) ?? '')
   const pairAddress = str(token.graduatedPool) ?? str(firstPool?.id)
 
   return {
@@ -80,6 +81,7 @@ export function mapJupiterToken(raw: unknown, now: number): Candidate | null {
     mcapUsd,
     liquidityUsd,
     holderCount: num(token.holderCount),
+    ...(Number.isFinite(graduatedAt) ? { graduatedAt } : {}),
     ageMinutes: ageMinutes(firstPool?.createdAt ?? token.createdAt, now),
     m5: mapWindow(token.stats5m),
     h1: mapWindow(token.stats1h),

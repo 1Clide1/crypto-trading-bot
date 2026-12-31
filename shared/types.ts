@@ -45,6 +45,8 @@ export interface Candidate {
   launchpadId: string | null
   /** What the coin itself takes from every transfer. null: not read yet. */
   transferFeePct?: number | null
+  /** When it left its bonding curve for a normal pool. Missing: it did not, or it is not known. */
+  graduatedAt?: number
   /** Missing: not checked yet. */
   earlyRise?: EarlyRise
   mintAuthorityDisabled: boolean | null
