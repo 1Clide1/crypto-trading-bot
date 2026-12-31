@@ -25,6 +25,7 @@ const BENCHMARKS: BenchmarkAsset[] = ['BTC', 'SOL']
 
 interface CandleDeps {
   store: Pick<Store, 'saveCandles' | 'historiesNeeded' | 'benchmarkReadAt' | 'settle' | 'health'>
+  knownPool?: (mint: string) => string | null
   pool?: (mint: string) => Promise<PoolRef | null>
   page?: (pool: PoolRef, size: BarSize, before: number) => Promise<unknown[]>
   benchmark?: (
@@ -33,6 +34,12 @@ interface CandleDeps {
   ) => Promise<Pick<Awaited<ReturnType<typeof benchmarkHistory>>, 'sizes' | 'problems'>>
   now?: () => number
 }
+
+/** Prices are asked for by the address of the coin, so its side in the pool does not matter. */
+const poolAt = (pool: string, mint: string): PoolRef => ({
+  ...{ pool, mint, dex: null, liquidityUsd: null, createdAt: null, baseMint: null },
+  quoteMint: mint,
+})
 
 /**
  * The candle of the moment it was asked for still changes, and what is saved is never replaced. By
@@ -116,6 +123,8 @@ export class CandleLog {
   async #readPage({ mint, minutes, readAt, oldest, newest }: HistoryNeed) {
     const size = KEPT_SIZES.find((kept) => BAR_MS[kept] === minutes * 60_000)!
     const series = { mint, benchmark: null, source: 'geckoterminal' } as const
+    const address = this.#deps.knownPool?.(mint)
+    if (address && !this.#pools.has(mint)) this.#pools.set(mint, poolAt(address, mint))
     const pool = this.#pools.get(mint) ?? (await (this.#deps.pool ?? poolOf)(mint))
     if (!pool) return this.#save(series, size, [], 'no pool')
     const isNew = !this.#pools.has(mint)

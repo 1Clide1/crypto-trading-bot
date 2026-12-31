@@ -201,7 +201,11 @@ const marketFeed: LiveMarketFeed = new LiveMarketFeed({
   isNeeded: () => clients.size > 0 || desk.running,
   onChange: changed,
 })
-const candleLog = new CandleLog({ store })
+const candleLog = new CandleLog({
+  store,
+  // The feed knows the pool of most coins, which saves a question.
+  knownPool: (mint) => marketFeed.candidateOf(mint)?.pairAddress ?? null,
+})
 const looks = new CoinLooks({ store, settings: () => desk.settings })
 const trials = new ModelTrials({
   store,
@@ -339,7 +343,8 @@ void signIns.watch()
 setInterval(() => {
   desk.startIfReady()
   void desk.pilotTurn()
-  void terminal.refreshCoin()
+  // The moving chart is for someone who looks. It shares its source with the price history.
+  if (clients.size) void terminal.refreshCoin()
   live.reconcile()
   // Only for someone who may open one. The agents read a coin's figures, not its chart.
   if (clients.size) void charts.work().catch(() => {})
