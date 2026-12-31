@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { LOOK_REASONS, ENOUGH_LOOKS, resultsOf, upShareOf } from '../../shared/looks.ts'
 import type { LookResult } from '../../shared/looks.ts'
+import { WIN_RATE, describeProfit } from '../../shared/profit.ts'
 import type {
   DeskReport,
   DeskSnapshot,
@@ -489,6 +490,18 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
           head={['Strategy', 'Coins', 'Best multiple', 'Average at it', 'Coins that reached it']}
           rows={desk.targetRecord.map(targetRow)}
         />
+      </Section>
+      <Section
+        title="Does it make money?"
+        note={`Profitable means that at least ${WIN_RATE.profitable}% of its trades win and that it makes money after costs. The goal is ${WIN_RATE.goal}% or more. Real money is only recommended from ${WIN_RATE.realMoney}%, when the other checks below pass as well.`}
+      >
+        <ul className="mt-2">
+          {report.strategies.map((stats) => (
+            <li key={stats.strategy} className="border-t border-line py-1.5">
+              <b>{STRATEGY[stats.strategy]}</b> {describeProfit(stats)}.
+            </li>
+          ))}
+        </ul>
       </Section>
       <Section
         title={

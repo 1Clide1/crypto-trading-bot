@@ -1,3 +1,4 @@
+import { WIN_RATE } from './profit.ts'
 import type { CapGroup } from './coinRules.ts'
 import type { FeedPlan, FeedTrait, Settings } from './types.ts'
 
@@ -109,6 +110,13 @@ export function playbook(settings: Settings): { title: string; rules: string[] }
           : []),
         `Never when buying and selling the coin costs more than ${RULES.maxCostPct}% together, by live quotes.`,
         `At most ${settings.maxCoinPct}% of the pool in one coin, at least ${usd(RULES.smallestTradeUsd)} per trade, ${settings.maxOpenCoins} open trades at once, and each coin only once, ever.`,
+      ],
+    },
+    {
+      title: 'What success means',
+      rules: [
+        `A strategy is profitable when at least ${WIN_RATE.profitable}% of its trades win and it makes money after costs. Aim for ${WIN_RATE.goal}% or more.`,
+        'Never reach a win rate by taking tiny profits, holding losing trades longer or loosening a stop.',
       ],
     },
     {
