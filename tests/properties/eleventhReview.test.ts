@@ -7,7 +7,7 @@ import { whyNotPaths } from '../../server/local/paths.ts'
 import { Store } from '../../server/store.ts'
 import { Terminal } from '../../server/terminal.ts'
 import { WalletWatch } from '../../server/walletWatch.ts'
-import { judgeLocal } from '../../shared/localModels.ts'
+import { LOCAL_GRADED, judgeLocal } from '../../shared/localModels.ts'
 import type { JudgeAnswer, ProviderId, Trade } from '../../shared/types.ts'
 import type { TrackedWallet } from '../../shared/wallets.ts'
 import { candidate, win } from '../engine/helpers.ts'
@@ -79,6 +79,16 @@ describe('a trade by hand', () => {
     await desk.buyAsUser('M').catch(() => {})
     for (const { entryPrice } of desk.positions) expect(entryPrice).toBeGreaterThan(1.9)
   })
+  it('is refused when the price ran away, and bought when it hardly moved', async () => {
+    const { desk, market } = setup()
+    desk.takeOver()
+    market.whileChecking = () => (market.price = 1.06)
+    await expect(desk.buyAsUser('M')).rejects.toThrow('Price moved 6.0%')
+    expect(desk.positions).toEqual([])
+    market.whileChecking = () => (market.price = 1.04)
+    await desk.buyAsUser('M')
+    expect(desk.positions[0]!.entryPrice).toBeGreaterThan(1.039)
+  })
   it('never makes the strategy lose its place', () => {
     const { desk } = setup()
     const { pool } = desk
@@ -106,6 +116,18 @@ describe('settings with places on this computer', () => {
     expect(whyNotPaths(before, more, () => true)).toBeNull()
     const other = { ...before, localEngine: 'D:\\ai\\other.exe' }
     expect(whyNotPaths(before, other, () => true)).toMatch(/llama-server/)
+  })
+})
+
+describe('a local model next to the cloud', () => {
+  const compared = (shared: number) =>
+    judgeLocal({
+      ...{ model: 'small', asked: 60, failed: 0, usualMs: 900, slowMs: 900, costUsd: 0 },
+      ...{ graded: 60, error: 0.4, shared, sharedError: 0.4, rivalError: 0.1 },
+    }).verdict
+  it('is refused only on enough questions that both answered', () => {
+    expect(compared(LOCAL_GRADED - 1)).not.toBe('refused')
+    expect(compared(LOCAL_GRADED)).toBe('refused')
   })
 })
 
