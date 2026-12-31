@@ -54,6 +54,10 @@ export class DeskWorld {
   store = new Store(':memory:')
   usage = new UsageTracker(this.store)
   asked: { mint: string; reply: (verdicts: Verdicts) => void }[] = []
+  liquidityUsd = 2e5
+  isSourceUp = true
+  /** What the desk asked the real wallet to sell. */
+  sold: [id: string, fraction: number, isAll: boolean][] = []
   late: ((answers: JudgeAnswer[]) => void)[] = []
   desk: Desk
 
@@ -90,14 +94,20 @@ export class DeskWorld {
       usage: this.usage,
       now: () => this.now,
       costPct: (mint, usd) => this.costPct!(mint, usd),
+      live: {
+        paperBought: async () => {},
+        paperSold: async (...sale) => void this.sold.push(sale),
+      },
       engine: {
         ...real,
         fetchUniverse: async () => this.#coins().filter(({ mint }) => this.listed.includes(mint)),
         enrich: async (coin) => coin,
         fetchPrices: async (mints): Promise<PriceTick[]> =>
           mints.flatMap((mint) => {
-            const priceUsd = this.prices.get(mint) ?? null
-            return priceUsd === null ? [] : [{ mint, priceUsd, liquidityUsd: 2e5, at: this.now }]
+            // SOL always has a price, unless the source itself is down.
+            const priceUsd = mint.startsWith('So111') ? 150 : (this.prices.get(mint) ?? null)
+            if (priceUsd === null || !this.isSourceUp) return []
+            return [{ mint, priceUsd, liquidityUsd: this.liquidityUsd, at: this.now }]
           }),
       },
       coins: { byMint: async (mints) => this.#coins().filter(({ mint }) => mints.includes(mint)) },
