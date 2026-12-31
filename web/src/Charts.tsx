@@ -1,3 +1,5 @@
+import { modelTitle } from '../../shared/modelNames.ts'
+import { ModelLabel } from './ModelIcon.tsx'
 import { useState } from 'react'
 import { LOOK_REASONS, resultsOf } from '../../shared/looks.ts'
 import type { LookResult } from '../../shared/looks.ts'
@@ -320,7 +322,7 @@ export function ModelBars({
   mark,
 }: {
   title: string
-  rows: { name: string; value: number | null; text: string }[]
+  rows: { model: string; isLocal: boolean; value: number | null; text: string }[]
   /** A value to compare with, such as pure guessing. */
   mark?: { value: number; name: string }
 }) {
@@ -331,30 +333,40 @@ export function ModelBars({
         {title}
         {mark && `. The line is ${mark.name}.`}
       </figcaption>
-      {rows.map(({ name, value, text }) => (
-        <div
-          key={name}
-          className="grid grid-cols-[9rem_1fr_7rem] items-center gap-3 py-1"
-          title={`${name}: ${text}`}
-        >
-          <span className="text-[13px] leading-tight break-words">{name}</span>
-          <span className="relative h-4">
-            {value !== null && (
-              <i
-                className="absolute inset-y-0 left-0 rounded-r-sm bg-violet"
-                style={{ width: `${(value / most) * 100}%` }}
-              />
-            )}
-            {mark && (
-              <i
-                className="absolute inset-y-0 w-0.5 bg-ink"
-                style={{ left: `${(mark.value / most) * 100}%` }}
-              />
-            )}
-          </span>
-          <span className="text-[13px]">{text}</span>
-        </div>
-      ))}
+      {[false, true].map((isLocal) => {
+        const own = rows.filter((row) => row.isLocal === isLocal)
+        return own.length ? (
+          <div key={String(isLocal)} className="mt-2">
+            <p className="text-[13px] font-semibold">{isLocal ? 'On this computer' : 'Cloud'}</p>
+            {own.map(({ model, value, text }) => (
+              <div
+                key={model}
+                className="grid grid-cols-[11rem_1fr_6.5rem] items-center gap-3 py-1"
+                title={`${modelTitle(model)}: ${text}`}
+              >
+                <span className="text-[13px] leading-tight">
+                  <ModelLabel model={model} />
+                </span>
+                <span className="relative h-4">
+                  {value !== null && (
+                    <i
+                      className={`absolute inset-y-0 left-0 rounded-r-sm ${isLocal ? 'bg-mint' : 'bg-violet'}`}
+                      style={{ width: `${(value / most) * 100}%` }}
+                    />
+                  )}
+                  {mark && (
+                    <i
+                      className="absolute inset-y-0 w-0.5 bg-ink"
+                      style={{ left: `${(mark.value / most) * 100}%` }}
+                    />
+                  )}
+                </span>
+                <span className="text-[13px]">{text}</span>
+              </div>
+            ))}
+          </div>
+        ) : null
+      })}
     </figure>
   )
 }

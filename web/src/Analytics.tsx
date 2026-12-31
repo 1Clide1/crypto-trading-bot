@@ -5,6 +5,7 @@ import type { ReactNode } from 'react'
 import { LOOK_REASONS, ENOUGH_LOOKS, resultsOf, upShareOf } from '../../shared/looks.ts'
 import type { LookResult } from '../../shared/looks.ts'
 import { isByTheRules, isDeskTrade } from '../../shared/types.ts'
+import { ModelLabel } from './ModelIcon.tsx'
 import { WIN_RATE, describeProfit } from '../../shared/profit.ts'
 import type {
   DeskReport,
@@ -238,16 +239,28 @@ const JOBS: Record<ModelJob, string> = {
 const ENOUGH_GRADES = 20
 const isJob = (job: string): job is ModelJob => Object.hasOwn(JOBS, job)
 const seconds = (ms: number | null) => (ms === null ? 'none yet' : `${(ms / 1000).toFixed(1)} s`)
-const modelRow = ({ model, job, calls, failed, ...score }: ModelScore) => ({
-  key: `${model}:${job}`,
+const MODEL_GROUPS = [
+  {
+    ...{ isLocal: false, title: 'Cloud', head: ['100 answers'] },
+    note: 'Uses the limits of your plans. The price is the list price of 100 answers. Your plan does not charge it, but it shows which model is cheap enough for simple work.',
+  },
+  {
+    ...{ isLocal: true, title: 'On this computer', head: [] },
+    note: 'Uses this computer instead of a limit. What the loaded model takes is shown at the top of the main screen.',
+  },
+]
+const modelRow = ({ provider, model, job, calls, failed, ...score }: ModelScore) => ({
+  key: `${provider}:${model}:${job}`,
   cells: [
-    model,
+    <ModelLabel key="model" model={model} />,
     isJob(job) ? JOBS[job] : job,
     calls,
     share((failed / calls) * 100),
     seconds(score.usualMs),
     seconds(score.slowMs),
-    score.costUsd === null ? 'not told' : `$${(score.costUsd * 100).toFixed(2)}`,
+    ...(provider === 'local'
+      ? []
+      : [score.costUsd === null ? 'not told' : `$${(score.costUsd * 100).toFixed(2)}`]),
     job !== 'judge' && job !== 'check'
       ? 'not graded'
       : score.error === null || score.graded < ENOUGH_GRADES
@@ -255,6 +268,13 @@ const modelRow = ({ model, job, calls, failed, ...score }: ModelScore) => ({
         : score.error.toFixed(3),
   ],
 })
+/** The model that was asked most comes first, with all its jobs together. */
+function byModel(models: ModelScore[]): ModelScore[] {
+  const callsOf = (list: ModelScore[]) => list.reduce((total, { calls }) => total + calls, 0)
+  return [...Map.groupBy(models, ({ model }) => model).values()]
+    .toSorted((left, right) => callsOf(right) - callsOf(left))
+    .flatMap((own) => own.toSorted((left, right) => right.calls - left.calls))
+}
 
 const LENGTH: Record<TestResult['style'], string> = {
   day: 'Hourly',
@@ -432,11 +452,14 @@ function headline(report: DeskReport): string {
 }
 
 export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }) {
-  const placed = (model: string) =>
-    desk.local.models.some(({ id }) => id === model) ? `${model} (this computer)` : model
   const [report, setReport] = useState<DeskReport | null>(null)
   const [test, setTest] = useState<Backtest | null>(null)
   const [models, setModels] = useState<ModelScore[]>([])
+  const localModels = new Set([
+    ...desk.local.models.map(({ id }) => id),
+    ...models.flatMap(({ provider, model }) => (provider === 'local' ? model : [])),
+  ])
+  const isLocal = (model: string) => localModels.has(model)
   const [tests, setTests] = useState<TestResult[]>([])
   const [failed, setFailed] = useState(false)
   const latest = desk.trades[0]?.id
@@ -770,7 +793,7 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
               title="Mistakes, less is better"
               mark={{ value: 0.25, name: 'guessing' }}
               rows={desk.trialScores.map(({ model, graded, error }) => ({
-                name: placed(model),
+                ...{ model, isLocal: isLocal(model) },
                 value: graded < ENOUGH_GRADES ? null : error,
                 text:
                   error === null || graded < ENOUGH_GRADES
@@ -781,18 +804,20 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
             <ModelBars
               title="9 in 10 answers within, less is better"
               rows={desk.trialScores.map(({ model, slowMs }) => ({
-                name: placed(model),
+                ...{ model, isLocal: isLocal(model) },
                 value: slowMs,
                 text: seconds(slowMs),
               }))}
             />
             <ModelBars
-              title="List price of 100 answers"
-              rows={desk.trialScores.map(({ model, costUsd }) => ({
-                name: placed(model),
-                value: costUsd,
-                text: costUsd === null ? 'not told' : `$${(costUsd * 100).toFixed(2)}`,
-              }))}
+              title="List price of 100 answers, cloud only"
+              rows={desk.trialScores
+                .filter(({ model }) => !isLocal(model))
+                .map(({ model, costUsd }) => ({
+                  ...{ model, isLocal: isLocal(model) },
+                  value: costUsd,
+                  text: costUsd === null ? 'not told' : `$${(costUsd * 100).toFixed(2)}`,
+                }))}
             />
           </div>
         ) : (
@@ -801,22 +826,38 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
       </Section>
       <Section
         title="What each model costs, and how well it works"
-        note="Cost is the list price of 100 answers. Your subscription does not charge it, but it shows which model is cheap enough for simple work. Error works as above: 0.25 is guessing."
+        note="Cloud models and models on this computer are listed apart. Error works as above: 0.25 is guessing."
       >
         {models.length ? (
-          <Table
-            head={[
-              'Model',
-              'Job',
-              'Asked',
-              'Failed',
-              'Usual time',
-              '9 in 10 within',
-              '100 answers',
-              'Error',
-            ]}
-            rows={models.map(modelRow)}
-          />
+          MODEL_GROUPS.map(({ isLocal, title, head, note }) => {
+            const own = models.filter(({ provider }) => (provider === 'local') === isLocal)
+            return (
+              <div key={title} className="mt-4">
+                <h4 className="flex items-center gap-2 text-base font-semibold">
+                  <span
+                    className={`rounded-full px-2.5 text-[13px] text-on-fill ${isLocal ? 'bg-mint' : 'bg-violet'}`}
+                  >
+                    {title}
+                  </span>
+                  <span className="text-[13px] font-normal text-soft">
+                    {new Set(own.map(({ model }) => model)).size} models
+                  </span>
+                </h4>
+                <p className="mt-1 max-w-prose text-[13px] text-soft">{note}</p>
+                {own.length ? (
+                  <Table
+                    head={[
+                      ...['Model', 'Job', 'Asked', 'Failed', 'Usual time', '9 in 10 within'],
+                      ...[...head, 'Error'],
+                    ]}
+                    rows={byModel(own).map(modelRow)}
+                  />
+                ) : (
+                  <p className="text-soft">None was asked yet.</p>
+                )}
+              </div>
+            )
+          })
         ) : (
           <p className="text-soft">Appears after the next question to a model.</p>
         )}

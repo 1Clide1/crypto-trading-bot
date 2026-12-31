@@ -25,6 +25,7 @@ import {
   judgeLocal,
   modelName,
 } from '../shared/localModels.ts'
+import { familyOf, modelTitle } from '../shared/modelNames.ts'
 import { DEFAULT_SETTINGS } from '../shared/types.ts'
 import type { Settings, TrialScore } from '../shared/types.ts'
 import { candidate } from './engine/helpers.ts'
@@ -300,6 +301,16 @@ describe('what the agent is called', () => {
     [null, 'Local AI'],
   ])('%s is %s', (id, name) => {
     expect(modelName(id)).toBe(name)
+  })
+  it.each([
+    ['claude-sonnet-5-6', 'Claude Sonnet 5.6', 'claude'],
+    ['claude-haiku-5-5-20261001', 'Claude Haiku 5.5', 'claude'],
+    ['grok-4.6', 'Grok 4.6', 'grok'],
+    ['Qwen3.5-4B-Q4_K_M', 'Qwen3.5 4B', 'qwen'],
+    ['Something-7B-Q4_K_M', 'Something 7B', 'other'],
+  ])('%s reads as %s', (model, title, family) => {
+    expect(modelTitle(model)).toBe(title)
+    expect(familyOf(model)).toBe(family)
   })
   it('changes with the model that is chosen', () => {
     const usage = new UsageTracker(new Store(':memory:'))

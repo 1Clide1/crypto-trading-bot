@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { FoundModel, LocalModel, ModelDownload } from '../../shared/localModels.ts'
 import type { DeskSnapshot, Settings } from '../../shared/types.ts'
+import { ModelIcon } from './ModelIcon.tsx'
 import { Button, Problem, get, post, useAction } from './lib.tsx'
 
 const gb = (bytes: number) => `${(bytes / 1024 ** 3).toFixed(1)} GB`
@@ -119,6 +120,7 @@ function Row({
           disabled={!canChoose}
           onChange={onChoose}
         />
+        <ModelIcon model={id} />
         <span className={canChoose ? '' : 'text-soft'}>
           <b>{id}</b> {isLoaded && <span className="text-up">loaded</span>}{' '}
           {isBest && (
