@@ -194,7 +194,7 @@ function lookRow(result: LookResult) {
   const { label, isSafety } = LOOK_REASONS[reason]
   const known = resultsOf(result)
   const upPct = upShareOf(result)
-  const soFar = `${known} of ${ENOUGH_LOOKS}`
+  const soFar = `needs ${ENOUGH_LOOKS - known} more`
   return {
     key: reason,
     cells: [
