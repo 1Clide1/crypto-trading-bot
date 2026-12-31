@@ -43,7 +43,7 @@
 
 - Everything the app saves goes through `server/store.ts`. Nothing else may open the database; ESLint refuses it.
 - Saving checks the record (`server/db/records.ts`), writes it to a small local file and returns at once. PostgreSQL gets it moments later and checks it again. Stops never wait for the database; new buys do.
-- A record that fails a check goes to `data_issues` with the reason. It is never used, guessed or quietly repaired.
+- A record that fails a check goes to `data_issues` with the reason. It is never used, guessed or quietly repaired. After 30 days it is removed (`purgeWrong`), only when that day's backup was tested.
 - Migrations in `server/db/migrations` are numbered and run once. Never edit one that is on `main`: add the next.
 - Starting again never deletes trades or lessons.
 - Passwords are in `database.local.json`, which git ignores. Never print or copy it.

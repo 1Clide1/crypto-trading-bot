@@ -65,6 +65,36 @@ export async function findMadeUp(database: Database): Promise<string[]> {
   ].flatMap(([count, what]) => (Number(count) ? [`${count} ${what}`] : []))
 }
 
+const ISSUES_KEPT_DAYS = 30
+/**
+ * Removes what is proven to be wrong: prices and candles from a source that is not real, and records
+ * that failed a check a month ago. Coins, trades and everything that may be right stay.
+ */
+export async function purgeWrong(database: Database, now = Date.now()): Promise<string[]> {
+  return database.transaction().execute(async (trx) => {
+    const prices = await trx
+      .deleteFrom('prices')
+      .where('source', 'not in', PRICE_SOURCES)
+      .executeTakeFirst()
+    const wrong = trx.selectFrom('candle_series').where('source', 'not in', CANDLE_SOURCES)
+    for (const table of ['candles', 'blind.candles'] as const)
+      await trx.deleteFrom(table).where('series_id', 'in', wrong.select('id')).execute()
+    const histories = await trx
+      .deleteFrom('candle_series')
+      .where('source', 'not in', CANDLE_SOURCES)
+      .executeTakeFirst()
+    const issues = await trx
+      .deleteFrom('data_issues')
+      .where('at', '<', new Date(now - ISSUES_KEPT_DAYS * 24 * 60 * 60_000))
+      .executeTakeFirst()
+    return [
+      [prices.numDeletedRows, 'prices from an unknown source'],
+      [histories.numDeletedRows, 'price histories from an unknown source'],
+      [issues.numDeletedRows, 'refused records older than 30 days'],
+    ].flatMap(([count, what]) => (Number(count) ? [`${count} ${what}`] : []))
+  })
+}
+
 /** The share of a day's records that failed a check. null: nothing was recorded that day. */
 export async function failedShare(database: Database, day: Date): Promise<number | null> {
   const next = new Date(day.getTime() + 24 * 60 * 60_000)
@@ -182,6 +212,8 @@ export interface DailyReport {
   madeUp: string[]
   failedYesterday: number | null
   backup: string | null
+  /** What was removed because it is proven wrong. */
+  purged: string[]
   /** null when everything went well. */
   problem: string | null
 }
@@ -205,11 +237,20 @@ export async function lookAfterDatabase(
     return {
       mismatches,
       madeUp,
+      // Only with a backup that is known to work, so nothing is ever lost by mistake.
+      purged: isEmpty ? [] : await purgeWrong(database),
       failedYesterday,
       backup,
       problem: isEmpty ? 'The backup came back empty.' : null,
     }
   } catch (error) {
-    return { mismatches, madeUp, failedYesterday, backup: null, problem: (error as Error).message }
+    return {
+      mismatches,
+      madeUp,
+      purged: [],
+      failedYesterday,
+      backup: null,
+      problem: (error as Error).message,
+    }
   }
 }

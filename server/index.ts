@@ -274,7 +274,7 @@ async function lookAfterRecords() {
   if (care.isBusy || care.day === today) return
   care.isBusy = true
   try {
-    const { mismatches, madeUp, problem } = await lookAfterDatabase(
+    const { mismatches, madeUp, purged, problem } = await lookAfterDatabase(
       database,
       databaseSettings,
       APP_DATABASE,
@@ -284,6 +284,11 @@ async function lookAfterRecords() {
       const reason = `The ${name} balance holds $${cashUsd.toFixed(2)}, but its trades add up to $${expectedUsd.toFixed(2)}.`
       store.reportIssue('balances', reason)
       desk.say('desk', 'bad', reason)
+    }
+    if (purged.length) {
+      const reason = `Removed because it is wrong: ${purged.join(', ')}. Today's backup still has it.`
+      store.reportIssue('database', reason)
+      desk.say('desk', 'info', reason)
     }
     if (madeUp.length) {
       const reason = `The database holds records that cannot be real: ${madeUp.join(', ')}.`

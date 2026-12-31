@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { Judges } from '../server/agents/judges.ts'
 import type { Reply } from '../server/agents/judges.ts'
 import { UsageTracker } from '../server/agents/usage.ts'
-import { findMadeUp } from '../server/db/care.ts'
+import { findMadeUp, purgeWrong } from '../server/db/care.ts'
 import { Store } from '../server/store.ts'
 import { DEFAULT_SETTINGS } from '../shared/types.ts'
 import type { Decision, JudgeAnswer } from '../shared/types.ts'
@@ -112,6 +112,23 @@ describe('made-up records', () => {
       '1 coins without a real address',
       '1 prices from an unknown source',
     ])
+    await postgres.run(`
+      insert into candle_series (mint, minutes, source) values ('${COIN}', 5, 'test');
+      insert into candles (series_id, at, open, high, low, close)
+        select id, now(), 1, 1, 1, 1 from candle_series where source = 'test';
+      insert into data_issues (id, at, source, reason) values
+        ('old', now() - interval '31 days', 'prices', 'wrong'),
+        ('new', now() - interval '29 days', 'prices', 'wrong')`)
+    expect(await purgeWrong(database)).toEqual([
+      '1 prices from an unknown source',
+      '1 price histories from an unknown source',
+      '1 refused records older than 30 days',
+    ])
+    // What is real stays.
+    expect(await postgres.count('prices')).toBe(1)
+    expect(await postgres.count('candle_series')).toBe(2)
+    expect(await postgres.count(`data_issues where id = 'new'`)).toBe(1)
+    expect(await purgeWrong(database)).toEqual([])
     await database.destroy()
   })
 })
