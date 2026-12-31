@@ -174,6 +174,7 @@ describe.skipIf(!config)('the database', () => {
       '0019_by_hand_and_gaps',
       '0020_own_question',
       '0021_picks',
+      '0022_agent_exams',
     ])
   }, 170_000)
   beforeEach(async () => {

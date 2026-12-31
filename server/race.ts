@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { USUAL_QUESTION } from '../shared/tradeQuestion.ts'
 import type { Candidate, ProviderId, Settings, Window } from '../shared/types.ts'
@@ -238,6 +239,7 @@ if (import.meta.main) {
       const at = Date.now()
       const save = (reply: Partial<Reply>, ok: boolean) =>
         calls.push({
+          id: randomUUID(),
           ...{ at, provider, ok, tokens: reply.tokens ?? 0, latencyMs: Date.now() - at },
           ...{ model: reply.model ?? request.model, job: 'test' },
           ...{ tokensIn: reply.tokensIn ?? null, tokensOut: reply.tokensOut ?? null },
