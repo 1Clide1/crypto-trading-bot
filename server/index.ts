@@ -49,6 +49,7 @@ const database = databaseSettings && openDatabase(databaseSettings, 'app', APP_D
 const store = new Store(process.env['DESK_LOCAL'], {
   database,
   strategies: engine.strategies,
+  needsDatabase: true,
 })
 await store.open()
 const usage = new UsageTracker(store)
@@ -123,7 +124,13 @@ function onStoreChange() {
   changed()
   if (isUp === lastHealth.isUp) return
   lastHealth.isUp = isUp
-  if (isUp) desk.readHistory()
+  if (isUp) {
+    desk.readHistory()
+    tryouts.readHistory()
+    picks.readHistory()
+    live.readHistory()
+    if (!live.state.address) void connectSavedWallet()
+  }
   desk.say(
     'desk',
     isUp ? 'good' : 'bad',

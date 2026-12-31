@@ -65,6 +65,14 @@ export class Tryouts {
     for (const tryout of this.#open())
       if (this.#now() - (tryout.checkedAt ?? 0) >= LONGEST_GAP_MS) this.#finish(tryout, 'missed')
   }
+  /** Takes in results the database had, once it can be read. What is being followed stays. */
+  readHistory() {
+    const own = new Map(this.#all.map((tryout) => [tryout.id, tryout]))
+    this.#all = this.#deps.store.tryouts().map((tryout) => own.get(tryout.id) ?? tryout)
+    for (const tryout of this.#open())
+      if (this.#now() - (tryout.checkedAt ?? tryout.at) >= LONGEST_GAP_MS)
+        this.#finish(tryout, 'missed')
+  }
   #now = () => (this.#deps.now ?? Date.now)()
   #open() {
     return this.#all.filter((tryout) => tryout.status === 'open')

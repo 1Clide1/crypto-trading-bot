@@ -56,6 +56,12 @@ export class PickRecord {
     this.#deps = deps
     this.#picks = deps.store.picks()
   }
+  /** Takes in results the database had, once it can be read. */
+  readHistory() {
+    const keyOf = ({ group, mint, at }: FeedPick) => [group, mint, at].join(':')
+    const own = new Map(this.#picks.map((pick) => [keyOf(pick), pick]))
+    this.#picks = this.#deps.store.picks().map((pick) => own.get(keyOf(pick)) ?? pick)
+  }
   #now = () => (this.#deps.now ?? Date.now)()
 
   /** Writes down where each coin stands. A coin counts once per group in six hours. */

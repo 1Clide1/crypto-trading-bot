@@ -125,7 +125,14 @@ export class LiveBroker {
     }
   }
 
+  /** Takes in what the database knows, when it was away at the start. */
+  readHistory() {
+    if (!this.#wallet && !this.#isOpen) this.#ledger = this.#deps.store.liveLedger()
+  }
+
   async connect(wallet: TradingWallet) {
+    if (!this.#deps.store.knowsBalances)
+      throw new Error('The database is away, so open real coins are not known yet. Try again soon.')
     if (this.#limits) throw new Error('Turn real money off before changing the wallet.')
     const { address } = this.#ledger
     if (this.#isOpen && address && address !== wallet.address)
