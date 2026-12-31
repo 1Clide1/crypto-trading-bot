@@ -57,6 +57,7 @@ import type { FeedReview, SearchReview } from './agents/tuning.ts'
 import { priorityOf, rankCoins } from './engine/priority.ts'
 import { STALE_MS, withoutPrice } from './engine/paper.ts'
 import { priceGuard } from './engine/priceGuard.ts'
+import type { PriceGuard } from './engine/priceGuard.ts'
 import {
   USUAL_QUESTION,
   describeQuestion,
@@ -114,6 +115,8 @@ export interface DeskDeps {
   engine: Engine
   store: Store
   usage: UsageTracker
+  /** What new prices are compared with. Missing: the one of the app. */
+  guard?: Pick<PriceGuard, 'remember'>
   /** What the desk has measured itself, for a question about this coin. */
   briefing?: (coin: Candidate, failure: DeskSnapshot['failure']) => Background['briefing']
   /** False once enough answers show that it does not help. */
@@ -262,7 +265,8 @@ export class Desk {
 
   /** The first price after a restart is compared with the last one from before it. */
   #rememberPrices() {
-    for (const { mint, lastPrice } of this.positions) priceGuard.remember(mint, lastPrice)
+    const guard = this.#deps.guard ?? priceGuard
+    for (const { mint, lastPrice } of this.positions) guard.remember(mint, lastPrice)
   }
   /** False while the pool could still be in the database, unread. */
   #knowsPool(): boolean {
@@ -1794,6 +1798,11 @@ export class Desk {
     })
     const projections = [projectBalance(this.pool, trades, now)]
     return { ...report, projections }
+  }
+  /** Ends its clocks and nothing else, as a crash would. Open trades stay open. */
+  abandon() {
+    clearInterval(this.#priceTimer)
+    if (this.running) this.stop()
   }
   shutdown() {
     clearInterval(this.#priceTimer)

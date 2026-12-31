@@ -204,8 +204,8 @@ describe('following coins', () => {
         coinsSeenSince: async () => new Map(),
       },
       settings: () => DEFAULT_SETTINGS,
-      coins: async () => lists.coins,
-      lookUp: async (mints) => mints.map((mint) => candidate({ mint })),
+      coins: async () => lists.coins.map((coin) => ({ ...coin, fetchedAt: clock.now })),
+      lookUp: async (mints) => mints.map((mint) => candidate({ mint, fetchedAt: clock.now })),
       alsoFollow: () => new Set(['Small']),
       now: () => clock.now,
     })

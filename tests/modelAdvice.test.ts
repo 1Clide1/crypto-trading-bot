@@ -84,9 +84,10 @@ describe('a size of Claude the user chose', () => {
 })
 
 describe('which Claude judges', () => {
+  const FAST = { cheaperMs: 1_000, dearerMs: 2_000 }
   const [HAIKU, SONNET, OPUS] = ['claude-haiku-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6']
   const small = (over: Partial<ModelPair> = {}) =>
-    pair({ cheaper: HAIKU, dearer: SONNET, cheaperError: 0.2, spread: 0.02, ...over })
+    pair({ cheaper: HAIKU, dearer: SONNET, cheaperError: 0.2, spread: 0.02, ...FAST, ...over })
   const large = (over: Partial<ModelPair> = {}) => small({ cheaper: SONNET, dearer: OPUS, ...over })
 
   it('moves down only once the cheaper one is proven to be as good', () => {
@@ -95,6 +96,14 @@ describe('which Claude judges', () => {
     // The same average, but the answers differ so much that nobody can know yet.
     expect(nextJudge('sonnet', [small({ spread: 0.3 })])).toBe('sonnet')
     expect(nextJudge('sonnet', [])).toBe('sonnet')
+  })
+  it('never moves down to one that is slower, fails more often or was not timed', () => {
+    expect(nextJudge('sonnet', [small({ cheaperMs: 5_000 })])).toBe('sonnet')
+    expect(nextJudge('sonnet', [small({ cheaperFailedPct: 20, dearerFailedPct: 1 })])).toBe(
+      'sonnet',
+    )
+    const untimed = pair({ cheaper: HAIKU, dearer: SONNET, cheaperError: 0.2, spread: 0.02 })
+    expect(nextJudge('sonnet', [untimed])).toBe('sonnet')
   })
   it('moves up only when the dearer one is clearly better', () => {
     expect(nextJudge('sonnet', [large({ dearerError: 0.15 }), small()])).toBe('opus')
@@ -130,7 +139,7 @@ describe('which Claude judges', () => {
     expect(Math.min(moves.up, moves.down)).toBeGreaterThan(5)
   })
   it('says why it moved', () => {
-    expect(describeMove('sonnet', 'haiku')).toContain('as good as Sonnet, for less')
+    expect(describeMove('sonnet', 'haiku')).toContain('as good and as fast as Sonnet, for less')
     expect(describeMove('sonnet', 'opus')).toContain('clearly right more often than Sonnet')
   })
 })

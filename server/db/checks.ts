@@ -7,6 +7,8 @@ export interface Filled {
   candleCoins: number
   /** Minutes since a coin's history was last read, without Bitcoin and SOL. null: never. */
   candleMinutes: number | null
+  /** Histories of coins that should have been read again by now. */
+  candlesDue: number
   /** Minutes since a test last ended. null: never. */
   testMinutes: number | null
   /** Minutes since the newest one. null: there is none. */
@@ -21,6 +23,8 @@ export async function filled(database: Database): Promise<Filled> {
     (select count(distinct series_id) from candles)::int as "candleCoins",
     (select extract(epoch from now() - max(read_at)) / 60 from candle_series where mint is not null)::float8
       as "candleMinutes",
+    (select count(*) from candle_series where mint is not null
+      and read_at < now() - interval '8 days')::int as "candlesDue",
     (select extract(epoch from now() - max(at)) / 60 from backtests)::float8 as "testMinutes",
     (select extract(epoch from now() - max(at)) / 60 from prices)::float8 as "priceMinutes",
     (select count(*) from wallet_trades)::float8 as "walletTrades",
@@ -32,13 +36,19 @@ export async function filled(database: Database): Promise<Filled> {
 /** The newest finished trade the app should show: of the pool, since the last start from zero. */
 export async function newestTrade(
   database: Database,
-): Promise<{ id: string; pnlUsd: number; costs: number; hasDecision: boolean } | null> {
-  const { rows } = await sql<{ id: string; pnlUsd: number; costs: number; hasDecision: boolean }>`
+): Promise<{ id: string; pnlUsd: number; hasCosts: boolean; hasDecision: boolean } | null> {
+  const { rows } = await sql<{
+    id: string
+    pnlUsd: number
+    hasCosts: boolean
+    hasDecision: boolean
+  }>`
     select trades.id, pnl_usd::float8 as "pnlUsd",
-      (select count(*) from trade_costs where trade_costs.trade_id = trades.id)::int as costs,
+      (select count(distinct side) from trade_costs where trade_id = trades.id) = 2 as "hasCosts",
       decision_id is not null as "hasDecision"
     from trades join pools on pools.id = pool_id
-    where trades.status = 'closed' and pools.kind = 'pool' and pools.end_reason is distinct from 'cleared'
+    where trades.status = 'closed' and pools.kind = 'pool'
+      and (pools.end_reason is null or pools.end_reason = 'empty')
     order by closed_at desc limit 1`.execute(database)
   return rows[0] ?? null
 }

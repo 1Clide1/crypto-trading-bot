@@ -8,6 +8,7 @@ import { engine } from './engine/index.ts'
 import type { CandleBar } from './engine/candles.ts'
 import { judge, looksAhead, randomFrom } from './engine/lab.ts'
 import type { LabStrategy, Series } from './engine/lab.ts'
+import { PriceGuard } from './engine/priceGuard.ts'
 import { Store } from './store.ts'
 import { Terminal } from './terminal.ts'
 
@@ -44,6 +45,7 @@ class Rehearsal {
   priceUsd: number | null = 1
   coin = FIRST_COIN
   store = new Store(':memory:')
+  #guard = new PriceGuard()
   desk: Desk
   constructor() {
     this.desk = this.#open()
@@ -53,7 +55,13 @@ class Rehearsal {
     usage.setConfigured('claude', true)
     const coin = () => coinNamed(this.coin, this.priceUsd ?? 1, this.now)
     return new Desk({
-      ...{ store: this.store, usage, now: () => this.now, costPct: () => soon(1) },
+      ...{
+        guard: this.#guard,
+        store: this.store,
+        usage,
+        now: () => this.now,
+        costPct: () => soon(1),
+      },
       engine: {
         ...engine,
         fetchUniverse: () => soon([coin()]),
@@ -104,7 +112,7 @@ class Rehearsal {
     await this.desk.priceTick()
   }
   restart() {
-    this.desk.stop()
+    this.desk.abandon()
     this.desk = this.#open()
   }
   /** Ends its clocks. Without this they would go on after the check. */

@@ -2,7 +2,7 @@ import type { DeskReport, DeskSnapshot, PriceTick, ProviderId, Trade } from '../
 import { RULES } from '../shared/playbook.ts'
 import type { Filled } from './db/checks.ts'
 import type { Store } from './store.ts'
-import { broken, tooEarly, working } from './systemCheck.ts'
+import { CATCH_UP_MS, broken, tooEarly, working } from './systemCheck.ts'
 import type { Finding, Part } from './systemCheck.ts'
 
 const MINUTE = 60_000
@@ -12,8 +12,8 @@ const OLDEST_PRICE_MINUTES = 15
 const DAY_MINUTES = 24 * 60
 /** What is collected once a day is late after this. */
 const OLDEST_DAILY_MINUTES = 26 * 60
-/** After a start, daily work has this long to catch up on what was missed. */
-const CATCH_UP_MINUTES = 60
+/** A price from the first source is seconds old. The second one lags behind. */
+const OLDEST_LIVE_MS = 15_000
 const CENT = 0.01
 const SOL = 'So11111111111111111111111111111111111111112'
 
@@ -42,14 +42,17 @@ const count = (value: number) => Math.round(value).toLocaleString('en-US')
 function lookAtFeed({ snapshot, isFeedNeeded, now }: LiveDeps): Finding {
   const { at, coins, error } = snapshot().marketFeed
   if (!isFeedNeeded()) return tooEarly('Nobody looks and no agent works, so the feed rests.')
-  if (at === null || !coins.length) return broken(error ?? 'It has shown no coin yet.')
+  if (at === null) return broken(error ?? 'It has shown no coin yet.')
   const ageMs = now() - at
+  if (!coins.length && !error && ageMs <= OLDEST_FEED_MS)
+    return tooEarly('It works, but no coin passes your limits now.')
+  if (!coins.length) return broken(error ?? 'It shows no coin.')
   return ageMs > OLDEST_FEED_MS
     ? broken(`Its prices are ${Math.round(ageMs / MINUTE)} minutes old. ${error ?? ''}`)
     : working(`${coins.length} coins, ${Math.round(ageMs / 1_000)} seconds old.`)
 }
 
-function lookAtModel(provider: ProviderId, { snapshot }: LiveDeps): Finding {
+function lookAtModel(provider: ProviderId, { now, snapshot }: LiveDeps): Finding {
   const { usage, signIns, local } = snapshot()
   const own = usage.find((entry) => entry.provider === provider)
   if (!own?.enabled) return tooEarly('You switched it off.')
@@ -59,6 +62,10 @@ function lookAtModel(provider: ProviderId, { snapshot }: LiveDeps): Finding {
     return broken(
       provider === 'local' ? (local.problem ?? 'It is not ready.') : 'You are not signed in.',
     )
+  // What it really did last says more than the test question of the sign-in, which may be old.
+  const { lastCall } = own
+  if (lastCall?.error) return broken(`Its last answer failed: ${lastCall.error}`)
+  if (lastCall) return working(`Its last answer came ${agoOf((now() - lastCall.at) / MINUTE)}.`)
   const { check } = signIns[provider]
   if (check === null || check === 'testing')
     return tooEarly('Its test question is not answered yet.')
@@ -73,9 +80,10 @@ async function followOneTrade({ store, analytics, snapshot }: LiveDeps): Promise
   if (!shown) return broken('The newest trade of the database is missing in the app.')
   if (Math.abs(shown.pnlUsd - saved.pnlUsd) > CENT)
     return broken(`The app shows ${shown.pnlUsd} and the database holds ${saved.pnlUsd}.`)
-  if (saved.costs < 2) return broken('The cost of its buy or its sale was not saved.')
+  if (!saved.hasCosts) return broken('The cost of its buy or its sale was not saved.')
   const report = analytics()
   const counted = report.strategies.reduce((total, { trades }) => total + trades, 0)
+  if (!counted) return broken('Analytics does not count it.')
   return working(
     `${shown.symbol}: the same result in the app and the database, with its costs. Analytics counts ${counted} trades.`,
   )
@@ -104,10 +112,15 @@ function isStillFilled(
   { now, awakeSince }: LiveDeps,
   { minutes, limit, text }: { minutes: number | null; limit: number; text: string },
 ): Finding {
-  const hasHadTime = now() - awakeSince() >= CATCH_UP_MINUTES * MINUTE
+  const hasHadTime = now() - awakeSince() >= CATCH_UP_MS
   if (minutes !== null && minutes <= limit) return working(`${text} Last time ${agoOf(minutes)}.`)
   const last = minutes === null ? 'It never happened yet.' : `Last time ${agoOf(minutes)}.`
-  return hasHadTime ? broken(last) : tooEarly(`${last} It catches up after a start.`)
+  return hasHadTime
+    ? broken(last)
+    : {
+        ...{ status: 'not-enough-data', isCatchingUp: true },
+        reason: `${last} It catches up after a start.`,
+      }
 }
 
 /** The parts that only the running app has. They look, and change nothing. */
@@ -125,7 +138,11 @@ export function liveParts(deps: LiveDeps, rulesTrades: () => Trade[]): Part[] {
       part: 'Live prices',
       look: async () => {
         const [tick] = await deps.prices([SOL])
-        return tick ? working(`SOL is $${tick.priceUsd.toFixed(2)}.`) : broken('No price for SOL.')
+        if (!tick) return broken('No price for SOL.')
+        const lateMs = deps.now() - tick.at
+        return lateMs > OLDEST_LIVE_MS
+          ? broken(`The price of SOL is ${Math.round(lateMs / 1_000)} seconds old.`)
+          : working(`SOL is $${tick.priceUsd.toFixed(2)}.`)
       },
     },
     {
@@ -150,8 +167,10 @@ export function liveParts(deps: LiveDeps, rulesTrades: () => Trade[]): Part[] {
     {
       part: 'Candles for the tests',
       look: async () => {
-        const { candles, candleCoins, candleMinutes } = await filled()
+        const { candles, candleCoins, candleMinutes, candlesDue } = await filled()
         const text = `${count(candles)} candles of ${candleCoins} histories.`
+        // Each is read once a week, so a quiet day is fine while none is late.
+        if (candleMinutes !== null && !candlesDue) return working(text)
         return isStillFilled(deps, { minutes: candleMinutes, limit: OLDEST_DAILY_MINUTES, text })
       },
     },
@@ -168,10 +187,12 @@ export function liveParts(deps: LiveDeps, rulesTrades: () => Trade[]): Part[] {
       look: async () => {
         const { coins } = deps.snapshot().marketFeed
         const { bundlerChecks } = await filled()
-        const scanned = coins.filter(({ bundledPct }) => bundledPct !== null).length
-        if (!coins.length) return tooEarly(`${count(bundlerChecks)} scans, but no coin to look at.`)
+        // Coins that are only there to look at are never scanned.
+        const large = coins.filter(({ status }) => status !== 'small')
+        const scanned = large.filter(({ bundledPct }) => bundledPct !== null).length
+        if (!large.length) return tooEarly(`${count(bundlerChecks)} scans, but no coin to look at.`)
         return scanned
-          ? working(`${scanned} of the ${coins.length} coins in the feed are scanned.`)
+          ? working(`${scanned} of the ${large.length} coins in the feed are scanned.`)
           : broken('No coin in the feed is scanned.')
       },
     },
@@ -185,7 +206,7 @@ export function liveParts(deps: LiveDeps, rulesTrades: () => Trade[]): Part[] {
         // A wallet may trade nothing for weeks, so what counts is whether anyone answers about it.
         return isStillFilled(deps, {
           minutes: answeredAt === null ? null : (deps.now() - answeredAt) / MINUTE,
-          limit: CATCH_UP_MINUTES,
+          limit: CATCH_UP_MS / MINUTE,
           text: `${count(walletTrades)} trades of ${wallets} wallets.`,
         })
       },
@@ -198,7 +219,7 @@ export function liveParts(deps: LiveDeps, rulesTrades: () => Trade[]): Part[] {
       look: () => {
         const text = deps.briefing()
         if (text === null) return tooEarly('There is no coin in the feed to write it for.')
-        return text.includes(deps.snapshot().pool.strategy)
+        return text.includes(`The pool trades ${deps.snapshot().pool.strategy}:`)
           ? working(`${text.split('\n').length} lines, ${text.length} characters.`)
           : broken('It does not name the strategy in charge.')
       },

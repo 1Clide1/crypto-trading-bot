@@ -717,7 +717,7 @@ describe('usage', () => {
       usedPct: null,
       projectedStopAt: null,
       sustainableSeats: null,
-      trouble: null,
+      ...{ trouble: null, lastCall: null },
     })
   })
   it('reads from Cursor’s own words when a used-up plan is back', () => {

@@ -1419,6 +1419,34 @@ export const BROKEN: Broken[] = [
     'minutes !== null',
     'seventeenthReview',
   ),
+  broken(
+    'A cheaper Claude has to be as fast as well',
+    'shared/modelAdvice.ts',
+    'cheaperMs <= dearerMs * SLOWER',
+    'cheaperMs > 0',
+    'tests/modelAdvice',
+  ),
+  broken(
+    'An old price is never saved as one of this minute',
+    'server/priceLog.ts',
+    'if (at - coin.fetchedAt > OLDEST_MS) return',
+    'if (at < 0) return',
+    'secondReview',
+  ),
+  broken(
+    'A simulated restart leaves no clock running',
+    'server/rehearsal.ts',
+    'this.desk.abandon()',
+    'this.desk.stop()',
+    'secondReview',
+  ),
+  broken(
+    'What was too early is looked at again',
+    'server/systemCheck.ts',
+    'if (isDaily || hasCaughtUp)',
+    'if (isDaily)',
+    'secondReview',
+  ),
 ]
 
 /** Breaks the rule numbered BREAK while the file is loaded. Nothing on disk changes. */

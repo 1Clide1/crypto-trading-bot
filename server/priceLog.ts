@@ -5,6 +5,8 @@ import type { Store } from './store.ts'
 const EVERY_MS = 60_000
 /** Coins that fell out of the feed are followed this much longer, so failures stay in the data. */
 const FOLLOW_MS = 14 * 24 * 60 * 60_000
+/** Lists that cannot be loaded are shown again as they were. Their prices are not of this minute. */
+const OLDEST_MS = 2 * 60_000
 /** As many as one request can ask for. */
 const MOST_FOLLOWED = 90
 
@@ -83,6 +85,7 @@ export class PriceLog {
   }
 
   #save(coin: Candidate, at: number, inFeed: boolean) {
+    if (at - coin.fetchedAt > OLDEST_MS) return
     this.#deps.store.savePrice({
       mint: coin.mint,
       symbol: coin.symbol,

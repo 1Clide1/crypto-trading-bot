@@ -5,6 +5,11 @@ export interface ModelPair {
   shared: number
   cheaperError: number
   dearerError: number
+  /** How long each usually takes, and how often it failed, in percent. Missing: not measured. */
+  cheaperMs?: number
+  dearerMs?: number
+  cheaperFailedPct?: number
+  dearerFailedPct?: number
   /** How much the difference between the two varies from one question to the next. */
   spread: number
 }
@@ -83,6 +88,16 @@ const isWorthMoving = (pair: ModelPair) => {
 /** That nothing was found is no proof of being equal: even with bad luck, little may be lost. */
 const isAsGood = (pair: ModelPair) => pair.cheaperError - pair.dearerError + luckOf(pair) <= AS_GOOD
 
+/** Judging must not get slower or fail more often. Small differences are noise. */
+const SLOWER = 1.2
+const FAILS_MORE_PCT = 5
+/** What was not measured is not proven either. */
+const isAsFast = ({ cheaperMs, dearerMs, cheaperFailedPct, dearerFailedPct }: ModelPair) =>
+  cheaperMs !== undefined &&
+  dearerMs !== undefined &&
+  cheaperMs <= dearerMs * SLOWER &&
+  (cheaperFailedPct ?? 0) <= (dearerFailedPct ?? 0) + FAILS_MORE_PCT
+
 /** The two sizes on the same questions. Results of a version that was replaced no longer count. */
 const newestPair = (pairs: ModelPair[], cheaper: ClaudeSize, dearer: ClaudeSize) =>
   pairs
@@ -99,7 +114,7 @@ const newestPair = (pairs: ModelPair[], cheaper: ClaudeSize, dearer: ClaudeSize)
 
 /**
  * Which Claude judges from now on: one step up when the dearer one is clearly better, one step down
- * when the cheaper one is proven to be as good. In between it stays, so luck rarely moves it.
+ * when the cheaper one is proven to be as good and as fast. In between it stays, so luck rarely moves it.
  */
 export function nextJudge(now: string, pairs: ModelPair[]): string {
   if (!isSize(now)) return now
@@ -108,7 +123,7 @@ export function nextJudge(now: string, pairs: ModelPair[]): string {
   const up = dearer && newestPair(pairs, now, dearer)
   if (up && up.shared >= ENOUGH_SHARED && isWorthMoving(up)) return dearer
   const down = cheaper && newestPair(pairs, cheaper, now)
-  return down && down.shared >= ENOUGH_SHARED && isAsGood(down) ? cheaper : now
+  return down && down.shared >= ENOUGH_SHARED && isAsGood(down) && isAsFast(down) ? cheaper : now
 }
 
 export const sizeName = (size: string) => size.charAt(0).toUpperCase() + size.slice(1)
@@ -117,6 +132,6 @@ export function describeMove(from: string, to: string): string {
   const why =
     placeOf(to) > placeOf(from)
       ? `it was clearly right more often than ${sizeName(from)} on the same coins`
-      : `on the same coins it was as good as ${sizeName(from)}, for less`
+      : `on the same coins it was as good and as fast as ${sizeName(from)}, for less`
   return `${sizeName(to)} judges coins from now on: ${why}.`
 }

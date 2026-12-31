@@ -29,6 +29,7 @@ interface State {
   lastLatencyMs: number | null
   toldAt: number | null
   lastError: string | null
+  lastCall: ProviderUsage['lastCall']
 }
 
 const PROVIDERS: ProviderId[] = ['claude', 'grok', 'local']
@@ -73,6 +74,7 @@ export class UsageTracker {
       lastLatencyMs: null,
       toldAt: null,
       lastError: null,
+      lastCall: null,
     })
     this.#states = {
       claude: blank('Claude Code sign-in'),
@@ -130,6 +132,7 @@ export class UsageTracker {
     // Nothing is traded on a comparison or a pick, so they must not stop the model that trades either.
     if (call.job === 'trial' || call.job === 'pick') return
     state.lastLatencyMs = call.latencyMs
+    state.lastCall = { at: now, error: call.error ?? null }
     state.lastError = call.error ?? null
     state.failuresInRow = call.error ? state.failuresInRow + 1 : 0
     if (state.failuresInRow >= 3 && !(state.blockedUntil && state.blockedUntil > now)) {
@@ -212,6 +215,7 @@ export class UsageTracker {
       lastLatencyMs: state.lastLatencyMs,
       toldAt: state.toldAt,
       lastError: state.lastError,
+      lastCall: state.lastCall,
       sustainableSeats:
         pace && room !== null && top
           ? Math.min(

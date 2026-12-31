@@ -1003,6 +1003,8 @@ export interface ProviderUsage {
   /** When the provider last told its limits. It only does so with an answer. null: it never did. */
   toldAt: number | null
   lastError: string | null
+  /** The newest question that counted, and why it failed. null: none since the start. */
+  lastCall: { at: number; error: string | null } | null
   /** Seats this provider can sustain until its window resets, at the measured pace. */
   sustainableSeats: number | null
 }

@@ -11,7 +11,14 @@ import {
 } from './rehearsal.ts'
 
 /** What a look at one part found. A plain text means that it works. */
-export type Finding = string | { status: CheckStatus; reason: string }
+export type Finding =
+  | string
+  | {
+      status: CheckStatus
+      reason: string
+      /** It needs an hour awake to catch up, and is looked at again after that. */
+      isCatchingUp?: boolean
+    }
 export interface Part {
   part: string
   look: () => Finding | Promise<Finding>
@@ -33,6 +40,8 @@ export const REHEARSED: Part[] = [
 ]
 
 const LONGEST_MS = 60_000
+/** After a start, daily work has this long to catch up on what was missed. */
+export const CATCH_UP_MS = 60 * 60_000
 const AGAIN_MS = 24 * 60 * 60_000
 const SLEPT_MS = 2 * 60_000
 /** After a start, the feed and the models need a moment before it is fair to judge them. */
@@ -59,6 +68,11 @@ export class SystemCheck {
   /** Since the app started, or the computer woke up. */
   awakeSince: number
   #workedAt: number | null = null
+  #isCatchingUp = false
+  /** The last daily check. A second look in between does not move the next one. */
+  #dailyAt: number | null = null
+  /** What was said to be broken. Only a part that works again leaves it. */
+  #broken = new Set<string>()
   constructor(deps: CheckDeps) {
     this.#deps = deps
     this.awakeSince = this.#now()
@@ -72,13 +86,16 @@ export class SystemCheck {
     // This is asked every second. After a long silence the computer slept, and every price is old.
     if (this.#workedAt !== null && now - this.#workedAt > SLEPT_MS) this.awakeSince = now
     this.#workedAt = now
-    const isDue = at === null || now - at >= AGAIN_MS
-    if (isDue && now - this.awakeSince >= AFTER_START_MS && !isRunning) await this.run()
+    const hasCaughtUp = this.#isCatchingUp && now - this.awakeSince >= CATCH_UP_MS
+    const isDaily = at === null || now - (this.#dailyAt ?? at) >= AGAIN_MS
+    if (isRunning || now - this.awakeSince < AFTER_START_MS) return
+    if (isDaily) this.#dailyAt = now
+    if (isDaily || hasCaughtUp) await this.run()
   }
   async run(): Promise<void> {
     if (this.state.isRunning) return
-    const before = new Set(this.#failing())
     this.state = { ...this.state, isRunning: true }
+    this.#isCatchingUp = false
     this.#deps.onChange()
     const at = this.#now()
     const parts = [...(this.#deps.rehearsed ?? REHEARSED), ...this.#deps.live()]
@@ -93,15 +110,20 @@ export class SystemCheck {
       this.state = { ...this.state, isRunning: false }
       this.#deps.onChange()
     }
-    const failing = this.#failing()
-    const news = failing.filter((part) => !before.has(part))
+    this.#tell()
+  }
+  #tell() {
+    const partsWith = (wanted: CheckStatus) =>
+      this.state.parts.filter(({ status }) => status === wanted).map(({ part }) => part)
+    const news = partsWith('not-working').filter((part) => !this.#broken.has(part))
+    const hadTrouble = this.#broken.size > 0
+    for (const part of partsWith('working')) this.#broken.delete(part)
+    for (const part of news) this.#broken.add(part)
     if (news.length)
       this.#deps.announce(false, `System check: not working: ${news.join(', ')}. See Settings.`)
-    else if (before.size && !failing.length)
+    else if (hadTrouble && !this.#broken.size)
       this.#deps.announce(true, 'System check: everything works again.')
   }
-  #failing = () =>
-    this.state.parts.filter(({ status }) => status === 'not-working').map(({ part }) => part)
 
   /** A part that hangs or throws is not working. It never stops the look at the others. */
   async #look({ part, look }: Part): Promise<CheckedPart> {
@@ -116,8 +138,11 @@ export class SystemCheck {
     })
     try {
       const found = await Promise.race([Promise.resolve().then(look), tooLong])
-      const { status, reason } =
-        typeof found === 'string' ? { status: 'working' as const, reason: found } : found
+      const { status, reason, isCatchingUp } =
+        typeof found === 'string'
+          ? { status: 'working' as const, reason: found, isCatchingUp: false }
+          : found
+      if (isCatchingUp) this.#isCatchingUp = true
       return { part, status, reason, tookMs: Math.round(performance.now() - startedAt) }
     } catch (error) {
       const reason = (error as Error).message.slice(0, 300)

@@ -90,7 +90,7 @@ describe('the live parts', () => {
   const NOW = 10_000_000
   const full = {
     ...{ candles: 9_000, candleCoins: 12, priceMinutes: 1, walletTrades: 40 },
-    ...{ bundlerChecks: 80, tests: 6, candleMinutes: 60, testMinutes: 60 },
+    ...{ bundlerChecks: 80, tests: 6, candleMinutes: 60, testMinutes: 60, candlesDue: 0 },
   }
   const trade = { id: 't', symbol: 'COIN', pnlUsd: -1.5 } as Trade
   const world = (over: Partial<LiveDeps> = {}, snapshot: Partial<DeskSnapshot> = {}): LiveDeps => ({
@@ -110,9 +110,9 @@ describe('the live parts', () => {
     prices: async ([mint]) => [{ mint: mint!, priceUsd: 60, liquidityUsd: null, at: NOW }],
     store: {
       filled: async () => full,
-      newestTrade: async () => ({ id: 't', pnlUsd: -1.5, costs: 2, hasDecision: true }),
+      newestTrade: async () => ({ id: 't', pnlUsd: -1.5, hasCosts: true, hasDecision: true }),
     },
-    briefing: () => 'The pool trades scalp.',
+    briefing: () => 'The pool trades scalp: none finished.',
     analytics: () => ({ strategies: [{ trades: 1, netPnlUsd: -1.5 }] }) as DeskReport,
     trackedWallets: () => 4,
     ...{ walletsAnsweredAt: () => NOW - 60_000, awakeSince: () => NOW - 300_000 },
@@ -148,7 +148,7 @@ describe('the live parts', () => {
       { marketFeed: { at: NOW, coins: [{ bundledPct: null }] as never, error: null } },
     ],
     ['Claude', {}, { signIns: { claude: { check: { ok: false, detail: 'late' } } } as never }],
-    ['What models read first', { briefing: () => 'The pool trades runner.' }, {}],
+    ['What models read first', { briefing: () => 'The pool trades runner: none finished.' }, {}],
     ['One real trade, from the database to Analytics', {}, { trades: [] }],
     ['One real trade, from the database to Analytics', {}, { trades: [{ ...trade, pnlUsd: 1.5 }] }],
     [
@@ -165,7 +165,7 @@ describe('the live parts', () => {
       store: {
         filled: async () => ({
           ...{ candles: 0, candleCoins: 0, priceMinutes: null, walletTrades: 0 },
-          ...{ bundlerChecks: 0, tests: 0, candleMinutes: null, testMinutes: null },
+          ...{ bundlerChecks: 0, tests: 0, candleMinutes: null, testMinutes: null, candlesDue: 0 },
         }),
         newestTrade: async () => null,
       },

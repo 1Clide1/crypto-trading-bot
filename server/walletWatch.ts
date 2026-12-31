@@ -97,9 +97,12 @@ export class WalletWatch {
       .toSorted(([, left], [, right]) => right.bought - left.bought)
       .map(([mint]) => mint)
   }
-  /** When Solana last answered about any wallet. null: not since the start. */
+  /** When Solana last answered about a wallet that is followed. null: not since the start. */
   get answeredAt(): number | null {
-    return this.#answeredAt.size ? Math.max(...this.#answeredAt.values()) : null
+    const answers = [...this.#deps.store.wallets().values()].flatMap(({ address, status }) =>
+      status === 'on' ? (this.#answeredAt.get(address) ?? []) : [],
+    )
+    return answers.length ? Math.max(...answers) : null
   }
   /** How many transactions still have to be read, about six a second. */
   get waiting(): number {

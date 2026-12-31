@@ -160,6 +160,19 @@ export async function modelPairs(
     from graded as one join graded as two using (mint, at)
     where one.full_model < two.full_model
     group by one.full_model, two.full_model`.execute(database)
+  const { rows: work } = await sql<{ model: string; ms: number | null; failed: number }>`
+    with ${named('model_trials')}
+    select full_model as model,
+      percentile_cont(0.5) within group (order by latency_ms) filter (where error is null) as ms,
+      (100.0 * avg((error is not null)::int))::float8 as failed
+    from named where full_model not like ${`%${BRIEFED}`} group by full_model`.execute(database)
+  const workOf = (cheaper: string, dearer: string): Partial<ModelPair> => {
+    const [small, large] = [cheaper, dearer].map((name) => work.find(({ model }) => model === name))
+    return {
+      ...(small?.ms == null ? {} : { cheaperMs: small.ms, cheaperFailedPct: small.failed }),
+      ...(large?.ms == null ? {} : { dearerMs: large.ms, dearerFailedPct: large.failed }),
+    }
+  }
   const priceOf = (model: string) => prices.find((own) => own.model === model)?.costUsd
   return {
     prices,
@@ -168,9 +181,15 @@ export async function modelPairs(
       // Without a price nobody knows which one is dearer, and two free ones need no advice.
       if (first === undefined || second === undefined || first === second) return []
       return first < second
-        ? [{ cheaper: left, dearer: right, shared, cheaperError, dearerError, spread }]
+        ? [
+            {
+              ...{ cheaper: left, dearer: right, shared, cheaperError, dearerError, spread },
+              ...workOf(left, right),
+            },
+          ]
         : [
             {
+              ...workOf(right, left),
               ...{ cheaper: right, dearer: left, shared, spread },
               ...{ cheaperError: dearerError, dearerError: cheaperError },
             },

@@ -32,6 +32,7 @@ describe('which Claude judges', () => {
       const variance = state.sums[2]! / shared - (cheaperError - dearerError) ** 2
       const pair = {
         ...{ cheaper: 'claude-haiku-5-5', dearer: 'claude-sonnet-5-6', shared },
+        ...{ cheaperMs: 1_000, dearerMs: 1_000 },
         ...{ cheaperError, dearerError, spread: Math.sqrt((variance * shared) / (shared - 1)) },
       }
       const next = nextJudge(state.judge, [pair])
@@ -52,7 +53,7 @@ describe('which Claude judges', () => {
 
 const nothing = {
   ...{ candles: 0, candleCoins: 0, priceMinutes: null, walletTrades: 0 },
-  ...{ bundlerChecks: 0, tests: 0, candleMinutes: null, testMinutes: null },
+  ...{ bundlerChecks: 0, tests: 0, candleMinutes: null, testMinutes: null, candlesDue: 0 },
 }
 type Shown = ReturnType<LiveDeps['snapshot']>
 const live = (over: Partial<LiveDeps> = {}, shown: Partial<Shown> = {}): LiveDeps => ({
@@ -60,7 +61,7 @@ const live = (over: Partial<LiveDeps> = {}, shown: Partial<Shown> = {}): LiveDep
   ...{ briefing: () => null, trackedWallets: () => 1 },
   ...{ walletsAnsweredAt: () => null, awakeSince: () => NOON - 5 * HOUR },
   snapshot: () => shown as Shown,
-  analytics: () => ({ strategies: [] }) as unknown as DeskReport,
+  analytics: () => ({ strategies: [{ trades: 1, netPnlUsd: 0.6 }] }) as unknown as DeskReport,
   store: { filled: () => Promise.resolve(nothing), newestTrade: () => Promise.resolve(null) },
   ...over,
 })
@@ -115,7 +116,7 @@ describe('what is collected', () => {
         filled: () =>
           Promise.resolve({
             ...{ ...nothing, candles: 9_000, tests: 60, walletTrades: 40 },
-            ...{ candleMinutes: minutes, testMinutes: minutes },
+            ...{ candleMinutes: minutes, testMinutes: minutes, candlesDue: 3 },
           }),
         newestTrade: () => Promise.resolve(null),
       },

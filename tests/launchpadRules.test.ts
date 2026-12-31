@@ -466,7 +466,7 @@ describe('PriceLog', () => {
     const lists = { coins: [candidate({ mint: 'Stays' }), candidate({ mint: 'Falls' })] }
     const saved: string[] = []
     const lookUp = vi.fn(async (mints: string[]) =>
-      mints.map((mint) => candidate({ mint, mcapUsd: 20_000 })),
+      mints.map((mint) => candidate({ mint, mcapUsd: 20_000, fetchedAt: clock.now })),
     )
     const log = new PriceLog({
       store: {
@@ -475,7 +475,7 @@ describe('PriceLog', () => {
         coinsSeenSince: async () => new Map(),
       },
       settings: () => DEFAULT_SETTINGS,
-      coins: async () => lists.coins,
+      coins: async () => lists.coins.map((coin) => ({ ...coin, fetchedAt: clock.now })),
       lookUp,
       now: () => clock.now,
     })
@@ -492,7 +492,7 @@ describe('PriceLog', () => {
     const clock = { now: NOON }
     const saved: string[] = []
     const lookUp = vi
-      .fn(async (mints: string[]) => mints.map((mint) => candidate({ mint })))
+      .fn(async (mints: string[]) => mints.map((mint) => candidate({ mint, fetchedAt: clock.now })))
       .mockRejectedValueOnce(new Error('HTTP 429'))
     const log = new PriceLog({
       store: {
@@ -501,7 +501,7 @@ describe('PriceLog', () => {
         coinsSeenSince: async () => new Map([['Gone', NOON]]),
       },
       settings: () => DEFAULT_SETTINGS,
-      coins: async () => [candidate({ mint: 'Here' })],
+      coins: async () => [candidate({ mint: 'Here', fetchedAt: clock.now })],
       lookUp,
       now: () => clock.now,
     })
