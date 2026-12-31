@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import type { AgentActivity, DeskSnapshot, ProviderId, ProviderUsage } from '../../shared/types.ts'
 import { isNews } from './activity.ts'
@@ -264,13 +264,21 @@ function Bubble({ words, isLeaving }: { words: Words; isLeaving: boolean }) {
 
 const keyOf = ({ text, symbol, odds }: Words) => `${symbol}|${odds}|${text}`
 
-/** The last thing said falls away into the character while the next one drops in. */
+/** Long enough to read a few words, and for one bubble to be gone before the next one goes. */
+const SHOWN_MS = 1_800
+
+/** The last thing said is swallowed by the character while the next one drops in. */
 function Speech({ words }: { words: Words }) {
-  const [said, setSaid] = useState<{ now: Words; before: Words | null }>({
-    now: words,
-    before: null,
-  })
-  if (keyOf(said.now) !== keyOf(words)) setSaid({ now: words, before: said.now })
+  const [said, setSaid] = useState<{ now: Words; before: Words | null; at: number }>(() => ({
+    ...{ now: words, before: null, at: 0 },
+  }))
+  const isNew = keyOf(said.now) !== keyOf(words)
+  useEffect(() => {
+    if (!isNew) return
+    const next = () => setSaid({ now: words, before: said.now, at: Date.now() })
+    const timer = setTimeout(next, Math.max(0, said.at + SHOWN_MS - Date.now()))
+    return () => clearTimeout(timer)
+  }, [isNew, words, said])
   const { now, before } = said
   return (
     <div className="relative z-1 flex min-h-26 w-full items-end">
