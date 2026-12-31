@@ -31,6 +31,7 @@ import { LookBars, ModelBars, ResultBars, TargetLines } from './Charts.tsx'
 import { TEST_STAGES } from '../../shared/types.ts'
 import { Periods } from './Periods.tsx'
 import { ChangeHistory } from './Changes.tsx'
+import { ExamTable } from './Exams.tsx'
 import { Button, EXIT, MODEL, STRATEGY, get, pct, share, signed, tone, usd, when } from './lib.tsx'
 
 interface Backtest {
@@ -959,6 +960,12 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
         )}
         <Worth pairs={pairs} />
         <p className="mt-3 max-w-prose text-[13px] text-soft">{describeBriefing(desk.briefing)}</p>
+      </Section>
+      <Section
+        title="Which model can do the work of an agent"
+        note="Every model gets the same made-up situations in all seven jobs, and code knows the right answer. A job is passed with at least 70% right and nearly every answer usable. A local model does not get a job it failed. Point at a mark to see its first mistake."
+      >
+        <ExamTable isLocal={isLocal} />
       </Section>
       <Section
         title="What each model costs, and how well it works"
