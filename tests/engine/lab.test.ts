@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  byChance,
   judge,
   looksAhead,
   measure,
@@ -106,6 +107,41 @@ describe('one trade', () => {
     const period = { from: START, to: START + 2 * STEP }
     const [trade] = replay(buyAtOnce, [{ mint: 'A', bars }], { costPct: 1, isOnce: true, period })
     expect(trade!.resultPct).toBeCloseTo(-1)
+  })
+  it('leaves at the next opening price when its reason is gone, unless the stop came first', () => {
+    const leaves: LabStrategy = { ...buyAtOnce, leaves: (bars, index) => bars[index]!.c === 97 }
+    const run = (...bars: CandleBar[]) =>
+      replay(leaves, [{ mint: 'A', bars }], { costPct: 1, isOnce: true })[0]!
+    const gone = run(signal, bar(1, 100, 101, 96, 97), bar(2, 95, 200, 95, 200))
+    expect(gone.resultPct).toBeCloseTo(-6)
+    expect(gone.closedAt).toBe(START + 2 * STEP)
+    expect(run(signal, bar(1, 100, 101, 90, 97), bar(2, 95, 95, 95, 95)).resultPct).toBeCloseTo(-9)
+    const cheat: LabStrategy = { ...afterFalls, leaves: (bars, index) => index + 1 < bars.length }
+    expect(looksAhead(cheat, madeUp(1))).toBe(true)
+  })
+  it('is only compared with random buying at moments when it could have bought too', () => {
+    const late: LabStrategy = { ...afterFalls, may: (_bars, index) => index >= 200 }
+    const series = madeUp(1)
+    const chance = byChance(late, series, COSTS)
+    expect(chance.length).toBeGreaterThan(50)
+    for (const { openedAt } of [...chance, ...replay(late, series, COSTS)])
+      expect(openedAt).toBeGreaterThan(START + 200 * STEP)
+  })
+  it('has to beat holding something else at the same times', () => {
+    const series = madeUp(1, 1)
+    const priced = (growth: number, mint: string): Series => ({
+      mint,
+      bars: Array.from({ length: 400 }, (_, index) => {
+        const price = growth ** index
+        return bar(index, price, price, price, price)
+      }),
+    })
+    const passed = (other: Series) => judge(afterFalls, series, COSTS, 100, [other])
+    expect(passed(priced(1, 'Flat')).hasPassed).toBe(true)
+    expect(passed(priced(1.05, 'Rocket')).why).toBe('It did not beat holding Rocket.')
+    // Without its prices for all of the time nobody knows, so it does not pass.
+    const short = { mint: 'Short', bars: priced(1, 'Short').bars.slice(200) }
+    expect(passed(short)).toMatchObject({ hasPassed: false, insteadPct: { Short: null } })
   })
   it('is only bought once when that is the rule', () => {
     const always: LabStrategy = { ...buyAtOnce, wants: () => true }

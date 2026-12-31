@@ -13,6 +13,10 @@ export interface LabStrategy {
   name: string
   wants: Entry
   exit: ExitPlan
+  /** When a coin may be bought at all. Random buying keeps to it too. */
+  may?: Entry
+  /** Sells at the start of the next candle, when neither the stop nor a target came first. */
+  leaves?: Entry
 }
 export interface LabTrade {
   mint: string
@@ -39,12 +43,15 @@ const MINUTE = 60_000
 function tradeFrom(
   { mint, bars }: Series,
   index: number,
-  exit: ExitPlan,
+  { exit, leaves }: LabStrategy,
   { costPct, period = EVER }: Options,
 ): LabTrade | null {
   const entry = bars[index]
   // Nothing after the period may have a say, or a later test would no longer be new.
-  const path = bars.slice(index).filter(({ t: at }) => at < period.to)
+  const allowed = bars.slice(index).filter(({ t: at }) => at < period.to)
+  const left = leaves ? allowed.findIndex((_bar, held) => leaves(bars, index + held)) : -1
+  const leaving = left === -1 ? undefined : allowed[left + 1]
+  const path = leaving ? allowed.slice(0, left + 1) : allowed
   const last = path.at(-1)
   if (!entry || !last) return null
   const { hits, remainingFraction } = replayGap(
@@ -63,14 +70,17 @@ function tradeFrom(
   )
   const sold = hits.reduce((total, { price, fraction }) => total + price * fraction, 0)
   // What is still open when the candles end is worth its last price.
-  const value = sold + remainingFraction * last.c
+  const value = sold + remainingFraction * (leaving?.o ?? last.c)
   return {
     mint,
     openedAt: entry.t,
-    closedAt: remainingFraction > 0 ? last.t : hits.at(-1)!.at,
+    closedAt: remainingFraction > 0 ? (leaving ?? last).t : hits.at(-1)!.at,
     resultPct: Math.max(-100, (value / entry.o - 1) * 100 - costPct),
   }
 }
+
+const isWanted = ({ wants, may }: LabStrategy, bars: readonly CandleBar[], index: number) =>
+  (may?.(bars, index) ?? true) && wants(bars, index)
 
 /** Buys at the start of the candle after the one that gave the signal, never at a price it saw. */
 export function replay(strategy: LabStrategy, series: Series[], options: Options): LabTrade[] {
@@ -81,8 +91,8 @@ export function replay(strategy: LabStrategy, series: Series[], options: Options
       const next = own.bars[index + 1]
       const isFree = bar.t > (trades.at(-1)?.closedAt ?? -Infinity)
       if (!next || !isFree || bar.t < from || next.t >= to) continue
-      if (!strategy.wants(own.bars, index)) continue
-      const trade = tradeFrom(own, index + 1, strategy.exit, options)
+      if (!isWanted(strategy, own.bars, index)) continue
+      const trade = tradeFrom(own, index + 1, strategy, options)
       if (trade) trades.push(trade)
       if (options.isOnce) break
     }
@@ -95,12 +105,15 @@ const PLACES_CHECKED = 200
  * Finds a strategy that uses what comes later: its answer changes once the later candles are gone.
  * Checked at 200 places in every coin, spread evenly.
  */
-export function looksAhead({ wants }: LabStrategy, series: Series[]): boolean {
+export function looksAhead({ wants, may, leaves }: LabStrategy, series: Series[]): boolean {
   return series.some(({ bars }) => {
     const step = Math.ceil(bars.length / PLACES_CHECKED)
     return bars.some(
       (_bar, index) =>
-        index % step === 0 && wants(bars, index) !== wants(bars.slice(0, index + 1), index),
+        index % step === 0 &&
+        [wants, may, leaves].some(
+          (rule) => rule?.(bars, index) !== rule?.(bars.slice(0, index + 1), index),
+        ),
     )
   })
 }
@@ -160,17 +173,32 @@ export function byChance(
   seed = 1,
 ): LabTrade[] {
   const random = randomFrom(seed)
-  const signals = series.reduce(
-    (total, { bars }) => total + bars.filter((_bar, index) => strategy.wants(bars, index)).length,
-    0,
-  )
-  const candles = series.reduce((total, { bars }) => total + bars.length, 0)
-  const chance = candles ? signals / candles : 0
+  const count = (rule: Entry) =>
+    series.reduce(
+      (total, { bars }) => total + bars.filter((_bar, index) => rule(bars, index)).length,
+      0,
+    )
+  const moments = count(strategy.may ?? (() => true))
+  const signals = count((bars, index) => isWanted(strategy, bars, index))
+  const chance = moments ? signals / moments : 0
   return replay({ ...strategy, wants: () => random() < chance }, series, options)
+}
+
+/** What holding something else made at exactly the same times, on average. */
+export function insteadPct(trades: LabTrade[], { bars }: Series, costPct: number): number | null {
+  const priceAt = (at: number) => bars.findLast(({ t: startedAt }) => startedAt <= at)?.o
+  const results = trades.flatMap(({ openedAt, closedAt }) => {
+    const [bought, sold] = [priceAt(openedAt), priceAt(closedAt)]
+    return bought && sold ? [(sold / bought - 1) * 100 - costPct] : []
+  })
+  // A comparison over only some of the trades would be a different question.
+  return trades.length && results.length === trades.length ? mean(results) : null
 }
 
 export interface Judgement extends LabResult {
   chancePct: number | null
+  /** What each thing it is compared with made. */
+  insteadPct: Record<string, number | null>
   hasPassed: boolean
   why: string
 }
@@ -180,8 +208,14 @@ export function judge(
   series: Series[],
   options: Options,
   tradesNeeded: number,
+  others: Series[] = [],
 ): Judgement {
-  const result = measure(replay(strategy, series, options))
+  const trades = replay(strategy, series, options)
+  const result = measure(trades)
+  const instead = Object.fromEntries(
+    others.map((other) => [other.mint, insteadPct(trades, other, options.costPct)]),
+  )
+  const better = others.find(({ mint }) => (result.averagePct ?? 0) <= (instead[mint] ?? Infinity))
   const chance = measure(byChance(strategy, series, options))
   const problem = looksAhead(strategy, series)
     ? 'It uses prices from after the moment it buys.'
@@ -193,10 +227,13 @@ export function judge(
           ? 'Its profit may be luck.'
           : (result.averagePct ?? 0) <= (chance.averagePct ?? -Infinity)
             ? 'Buying at random did as well.'
-            : null
+            : better
+              ? `It did not beat holding ${better.mint}.`
+              : null
   return {
     ...result,
     chancePct: chance.averagePct,
+    insteadPct: instead,
     hasPassed: problem === null,
     why: problem ?? 'It made money after costs, more than random buying, and hardly by luck.',
   }
