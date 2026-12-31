@@ -1,15 +1,10 @@
 import { LocalModels } from './LocalModels.tsx'
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import type {
-  DeskSnapshot,
-  ProviderUsage,
-  SearchSettings,
-  Settings as Values,
-  SignIn,
-} from '../../shared/types.ts'
+import type { DeskSnapshot, SearchSettings, Settings as Values } from '../../shared/types.ts'
 import { describePlan, playbook } from '../../shared/playbook.ts'
 import { Analytics } from './Analytics.tsx'
+import { CloudModels } from './CloudModels.tsx'
 import { Launchpads } from './Launchpads.tsx'
 import { RealMoney } from './RealMoney.tsx'
 import { Wallets } from './Wallets.tsx'
@@ -64,12 +59,6 @@ const TRADING: Field[] = [
 const USAGE: Field[] = [
   { key: 'usageWarnPct', label: 'Warn me at', unit: '% used' },
   { key: 'usageStopPct', label: 'Stop using a model at', unit: '% used' },
-  {
-    key: 'grokDailyTokenBudget',
-    label: 'Grok daily budget',
-    unit: 'tokens',
-    help: 'Cursor does not report how much of your plan is left, so the Grok bar measures this budget.',
-  },
 ]
 
 function Numbers({ fields, desk }: { fields: Field[]; desk: DeskSnapshot }) {
@@ -217,93 +206,12 @@ function Choice<Value extends string | number>(props: {
   )
 }
 
-function SignInCard({ usage, signIn }: { usage: ProviderUsage; signIn: SignIn }) {
-  const { error, busy, run } = useAction()
-  const { provider, configured } = usage
-  const name = MODEL[provider]
-  const { waiting, url, check } = signIn
-  const status = !configured
-    ? waiting
-      ? 'Waiting for you to approve it in your browser.'
-      : `Not connected. ${usage.lastError ?? ''}`
-    : check === 'testing'
-      ? 'Signed in. Asking a test question.'
-      : check === null
-        ? 'Signed in.'
-        : check.ok
-          ? `Working. ${check.detail}`
-          : `Signed in, but the test question failed. ${check.detail}`
-  const working = configured && check !== null && check !== 'testing' && check.ok
-  return (
-    <section>
-      <h3 className="text-lg font-semibold">{name}</h3>
-      <p className={working ? 'text-up' : 'text-soft'}>{status}</p>
-      <p className="text-soft">
-        Today: {usage.calls} questions, {usage.tokens.toLocaleString()} tokens
-      </p>
-      <div className="mt-2 flex flex-wrap gap-2">
-        {configured ? (
-          <Button
-            disabled={busy || check === 'testing'}
-            onClick={() => void run(() => post('models/test', { provider }))}
-          >
-            Test {name}
-          </Button>
-        ) : (
-          <Button
-            look="main"
-            disabled={busy || waiting}
-            onClick={() => void run(() => post('models/sign-in', { provider }))}
-          >
-            {waiting ? 'Waiting for approval' : `Sign in to ${name}`}
-          </Button>
-        )}
-      </div>
-      {waiting && url && (
-        <p className="mt-2 text-[13px]">
-          Nothing opened?{' '}
-          <a href={url} target="_blank" rel="noreferrer" className="underline">
-            Open the sign-in page
-          </a>{' '}
-          or{' '}
-          <button
-            type="button"
-            className="underline"
-            onClick={() => void navigator.clipboard.writeText(url)}
-          >
-            copy the link
-          </button>{' '}
-          and paste it into a browser where you are already signed in.
-        </p>
-      )}
-      <Problem>{error ?? signIn.error}</Problem>
-    </section>
-  )
-}
-
 function Models({ desk }: { desk: DeskSnapshot }) {
   const { error, busy, run } = useAction()
   const save = (changes: Partial<Values>) => void run(() => post('settings', changes))
-  const tight = desk.usage.filter((usage) => usage.sustainableSeats !== null)
   return (
     <div className="space-y-8">
-      <section>
-        <h2 className="text-xl font-semibold">Cloud models</h2>
-        <p className="mb-3 max-w-prose text-soft">
-          The strongest ones. They run at Anthropic and Cursor and use the limits of your plan.
-        </p>
-        <div className="grid gap-6 sm:grid-cols-2">
-          {desk.usage
-            .filter(({ provider }) => provider !== 'local')
-            .map((usage) => (
-              <SignInCard
-                key={usage.provider}
-                usage={usage}
-                signIn={desk.signIns[usage.provider]}
-              />
-            ))}
-        </div>
-      </section>
+      <CloudModels desk={desk} />
       <LocalModels desk={desk} />
       <label className="flex min-h-10 cursor-pointer items-center gap-3">
         <input
@@ -333,35 +241,7 @@ function Models({ desk }: { desk: DeskSnapshot }) {
           more Claude agents join a coin only when the call is close, so at most 12 run at the same
           time. Always using more tends to repeat one opinion and multiply usage.
         </p>
-        {tight.map((usage) => (
-          <p key={usage.provider} className="mt-1">
-            At the current pace, {MODEL[usage.provider]} can keep {usage.sustainableSeats} running
-            until it resets.
-          </p>
-        ))}
       </div>
-      <Choice
-        name="claude-judge-model"
-        legend="Claude model for judging coins and strategies"
-        value={desk.settings.claudeJudgeModel}
-        options={[
-          { value: 'haiku', label: 'Haiku (least usage)' },
-          { value: 'sonnet', label: 'Sonnet (stronger)' },
-          { value: 'opus', label: 'Opus (most usage)' },
-        ]}
-        onPick={(claudeJudgeModel) => save({ claudeJudgeModel })}
-      />
-      <Choice
-        name="claude-model"
-        legend="Claude model for simple work: the screen and the feed"
-        value={desk.settings.claudeModel}
-        options={[
-          { value: 'haiku', label: 'Haiku (fastest)' },
-          { value: 'sonnet', label: 'Sonnet' },
-          { value: 'opus', label: 'Opus (most usage)' },
-        ]}
-        onPick={(claudeModel) => save({ claudeModel })}
-      />
       <Numbers fields={USAGE} desk={desk} />
     </div>
   )

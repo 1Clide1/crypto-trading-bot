@@ -1,0 +1,256 @@
+import { useState } from 'react'
+import type { ReactNode } from 'react'
+import type { DeskSnapshot, ProviderUsage, Settings, SignIn } from '../../shared/types.ts'
+import { ModelIcon } from './ModelIcon.tsx'
+import { Limits, Switch, status } from './Usage.tsx'
+import { Button, MODEL, Problem, post, useAction, useNow } from './lib.tsx'
+
+const RUNS_AT = { claude: 'Anthropic', grok: 'Cursor', local: 'this computer' }
+
+function Row({ title, help, children }: { title: string; help: ReactNode; children?: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-line px-5 py-3.5">
+      <div className="min-w-0 flex-1 basis-56">
+        <h4 className="font-semibold">{title}</h4>
+        <div className="text-[13px] text-soft">{help}</div>
+      </div>
+      {children}
+    </div>
+  )
+}
+
+function Account({ usage, signIn }: { usage: ProviderUsage; signIn: SignIn }) {
+  const { error, busy, run } = useAction()
+  const { provider, configured, lastError } = usage
+  const { waiting, url, check } = signIn
+  const help = !configured
+    ? waiting
+      ? 'Waiting for you to approve it in your browser.'
+      : `Not signed in. ${lastError ?? ''}`
+    : check === null
+      ? 'Signed in.'
+      : check === 'testing'
+        ? 'Signed in. Asking a test question.'
+        : check.ok
+          ? `Signed in and working. ${check.detail}`
+          : `Signed in, but the test question failed. ${check.detail}`
+  return (
+    <Row
+      title="Account"
+      help={
+        <>
+          <p>{help}</p>
+          {waiting && url && (
+            <p>
+              Nothing opened?{' '}
+              <a href={url} target="_blank" rel="noreferrer" className="underline">
+                Open the sign-in page
+              </a>{' '}
+              or{' '}
+              <button
+                type="button"
+                className="underline"
+                onClick={() => void navigator.clipboard.writeText(url)}
+              >
+                copy the link
+              </button>{' '}
+              and paste it into a browser where you are already signed in.
+            </p>
+          )}
+          <Problem>{error ?? signIn.error}</Problem>
+        </>
+      }
+    >
+      {configured ? (
+        <Button
+          disabled={busy || check === 'testing'}
+          onClick={() => void run(() => post('models/test', { provider }))}
+        >
+          Ask a test question
+        </Button>
+      ) : (
+        <Button
+          look="main"
+          disabled={busy || waiting}
+          onClick={() => void run(() => post('models/sign-in', { provider }))}
+        >
+          {waiting ? 'Waiting for approval' : 'Sign in'}
+        </Button>
+      )}
+    </Row>
+  )
+}
+
+const CLAUDE_CHOICES = [
+  {
+    key: 'claudeJudgeModel',
+    title: 'Model for coins and strategies',
+    help: 'Judges every buy and early sale.',
+    options: { haiku: 'Haiku, least usage', sonnet: 'Sonnet, stronger', opus: 'Opus, most usage' },
+  },
+  {
+    key: 'claudeModel',
+    title: 'Model for simple work',
+    help: 'Works the screen and orders the feed.',
+    options: { haiku: 'Haiku, fastest', sonnet: 'Sonnet', opus: 'Opus, most usage' },
+  },
+] as const
+
+function ClaudeModels({ settings }: { settings: Settings }) {
+  const { error, busy, run } = useAction()
+  return (
+    <>
+      {CLAUDE_CHOICES.map(({ key, title, help, options }) => (
+        <Row key={key} title={title} help={help}>
+          <select
+            id={key}
+            aria-label={title}
+            className="min-h-10 w-56 rounded-md border border-line bg-well px-2"
+            value={settings[key]}
+            disabled={busy}
+            onChange={(event) => void run(() => post('settings', { [key]: event.target.value }))}
+          >
+            {Object.entries(options).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </Row>
+      ))}
+      <Problem>{error}</Problem>
+    </>
+  )
+}
+
+function GrokBudget({ tokens }: { tokens: number }) {
+  const { error, busy, run } = useAction()
+  const [typed, setTyped] = useState<string | null>(null)
+  return (
+    <Row
+      title="Daily budget"
+      help={
+        <>
+          <p>Cursor does not tell how much of your plan is left, so this is your own limit.</p>
+          <Problem>{error}</Problem>
+        </>
+      }
+    >
+      <form
+        className="flex items-center gap-2"
+        onSubmit={(event) => {
+          event.preventDefault()
+          void run(() => post('settings', { grokDailyTokenBudget: Number(typed) })).then((ok) => {
+            if (ok) setTyped(null)
+          })
+        }}
+      >
+        <input
+          id="grokDailyTokenBudget"
+          aria-label="Daily budget in tokens"
+          type="number"
+          step="any"
+          required
+          className="min-h-10 w-32 rounded-md border border-line bg-well px-2"
+          value={typed ?? tokens}
+          onChange={(event) => setTyped(event.target.value)}
+        />
+        <span className="text-soft">tokens</span>
+        {typed !== null && (
+          <Button type="submit" look="main" disabled={busy}>
+            Save
+          </Button>
+        )}
+      </form>
+    </Row>
+  )
+}
+
+/** The providers on the left, and everything about the chosen one on the right. */
+export function CloudModels({ desk }: { desk: DeskSnapshot }) {
+  const now = useNow()
+  const [picked, setPicked] = useState<ProviderUsage['provider']>('claude')
+  const clouds = desk.usage.filter(({ provider }) => provider !== 'local')
+  const usage = clouds.find(({ provider }) => provider === picked) ?? clouds[0]
+  if (!usage) return null
+  const { provider, enabled, configured } = usage
+  const { warnPct, stopPct } = {
+    warnPct: desk.settings.usageWarnPct,
+    stopPct: desk.settings.usageStopPct,
+  }
+  return (
+    <section>
+      <h2 className="text-xl font-semibold">Cloud models</h2>
+      <p className="mb-3 max-w-prose text-soft">
+        The strongest ones. They use the limits of your own plans.
+      </p>
+      <div className="grid overflow-hidden rounded-2xl border border-line sm:grid-cols-[15rem_1fr]">
+        <div
+          role="tablist"
+          aria-label="Cloud models"
+          className="flex flex-wrap gap-1 border-line p-2 max-sm:border-b sm:flex-col sm:border-r"
+        >
+          {clouds.map((cloud) => {
+            const condition = status(cloud, now, warnPct)
+            return (
+              <button
+                key={cloud.provider}
+                type="button"
+                role="tab"
+                aria-selected={cloud.provider === provider}
+                onClick={() => setPicked(cloud.provider)}
+                className={`flex min-w-0 items-center gap-3 rounded-xl px-3 py-2 text-left max-sm:flex-1 ${cloud.provider === provider ? 'bg-well' : 'hover:bg-well/60'}`}
+              >
+                <ModelIcon model={cloud.provider} />
+                <span className="min-w-0">
+                  <span className="block font-semibold">{MODEL[cloud.provider]}</span>
+                  <span className="flex items-center gap-1.5 text-[13px] text-soft">
+                    <span className={condition.tone} aria-hidden="true">
+                      ●
+                    </span>
+                    {cloud.configured ? condition.short : 'Not signed in'}
+                  </span>
+                </span>
+              </button>
+            )
+          })}
+        </div>
+        <div role="tabpanel" aria-label={MODEL[provider]} className="min-w-0">
+          <div className="flex items-center gap-3 px-5 py-4">
+            <ModelIcon model={provider} />
+            <div className="min-w-0 flex-1">
+              <h3 className="text-lg leading-tight font-semibold">{MODEL[provider]}</h3>
+              <p className="text-[13px] text-soft">
+                Runs at {RUNS_AT[provider]}. {status(usage, now, warnPct).text}
+              </p>
+            </div>
+            <Switch usage={usage} desk={desk} isNameHidden />
+          </div>
+          <Account usage={usage} signIn={desk.signIns[provider]} />
+          <Row
+            title="Usage"
+            help={`Today ${usage.calls.toLocaleString()} questions and ${usage.tokens.toLocaleString()} tokens.`}
+          >
+            {enabled && configured && (
+              <div className="w-full sm:w-96">
+                <Limits usage={usage} desk={desk} stopPct={stopPct} now={now} />
+              </div>
+            )}
+          </Row>
+          {provider === 'claude' && <ClaudeModels settings={desk.settings} />}
+          {provider === 'grok' && <GrokBudget tokens={desk.settings.grokDailyTokenBudget} />}
+          {usage.sustainableSeats !== null && (
+            <Row
+              title="Pace"
+              help={
+                usage.sustainableSeats === 0
+                  ? 'As it goes now, it runs out before its limit resets.'
+                  : `As it goes now, it can keep ${usage.sustainableSeats} agents running until it resets.`
+              }
+            />
+          )}
+        </div>
+      </div>
+    </section>
+  )
+}

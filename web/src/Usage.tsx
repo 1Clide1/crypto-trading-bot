@@ -15,34 +15,49 @@ import {
 
 const BAR = { claude: 'bg-violet', grok: 'bg-sky', local: 'bg-mint' }
 
-function status(
+export function status(
   usage: ProviderUsage,
   now: number,
   warnPct: number,
-): { text: string; tone: string } {
-  if (!usage.enabled) return { text: 'Switched off', tone: 'text-soft' }
+): { text: string; short: string; tone: string } {
+  if (!usage.enabled) return { text: 'Switched off', short: 'Switched off', tone: 'text-soft' }
   if (!usage.configured)
-    return { text: usage.provider === 'local' ? 'Not ready' : 'Not connected', tone: 'text-soft' }
-  if (usage.provider === 'local' && usage.level === 'ok') return { text: 'Ready', tone: 'text-up' }
+    return {
+      text: usage.provider === 'local' ? 'Not ready' : 'Not connected',
+      short: 'Not ready',
+      tone: 'text-soft',
+    }
+  if (usage.provider === 'local' && usage.level === 'ok')
+    return { text: 'Ready', short: 'Ready', tone: 'text-up' }
   const reset = usage.resetsAt === null ? '' : `, back in ${span(usage.resetsAt - now)}`
   if (usage.level === 'stop' && (usage.usedPct ?? 0) < warnPct)
-    return { text: `Not answering${reset}`, tone: 'text-down' }
-  if (usage.level === 'stop') return { text: `Used up, asleep${reset}`, tone: 'text-down' }
+    return { text: `Not answering${reset}`, short: 'Not answering', tone: 'text-down' }
+  if (usage.level === 'stop')
+    return { text: `Used up, asleep${reset}`, short: 'Used up', tone: 'text-down' }
   if (usage.projectedStopAt !== null)
-    return { text: `Runs out in about ${span(usage.projectedStopAt - now)}`, tone: 'text-down' }
-  if (usage.level === 'warn') return { text: 'Nearly used up, better stop', tone: 'text-down' }
-  if (usage.level === 'unknown') return { text: 'Known after the first answer', tone: 'text-soft' }
-  if ((usage.usedPct ?? 0) >= 75) return { text: 'Getting used up', tone: 'text-soft' }
-  return { text: 'Plenty left', tone: 'text-up' }
+    return {
+      text: `Runs out in about ${span(usage.projectedStopAt - now)}`,
+      short: `Runs out in ${span(usage.projectedStopAt - now)}`,
+      tone: 'text-down',
+    }
+  if (usage.level === 'warn')
+    return { text: 'Nearly used up, better stop', short: 'Nearly used up', tone: 'text-down' }
+  if (usage.level === 'unknown')
+    return { text: 'Known after the first answer', short: 'Signed in', tone: 'text-soft' }
+  if ((usage.usedPct ?? 0) >= 75)
+    return { text: 'Getting used up', short: 'Getting used up', tone: 'text-soft' }
+  return { text: 'Plenty left', short: 'Plenty left', tone: 'text-up' }
 }
 
 /** Off: the model is never asked, and its agents leave the screen. */
-function Switch({
+export function Switch({
   usage: { provider, enabled },
   desk,
+  isNameHidden = false,
 }: {
   usage: ProviderUsage
   desk: DeskSnapshot
+  isNameHidden?: boolean
 }) {
   const { error, busy, run } = useAction()
   const { providers } = desk.settings
@@ -50,7 +65,8 @@ function Switch({
     <div>
       <label className="flex cursor-pointer items-center gap-2.5 font-semibold">
         <input
-          id={`use-${provider}`}
+          id={`${isNameHidden ? 'set' : 'use'}-${provider}`}
+          aria-label={nameOf(provider, desk)}
           type="checkbox"
           role="switch"
           className="switch"
@@ -62,7 +78,7 @@ function Switch({
             )
           }
         />
-        {nameOf(provider, desk)}
+        {!isNameHidden && nameOf(provider, desk)}
       </label>
       <Problem>{error}</Problem>
     </div>
@@ -86,17 +102,43 @@ function SignIn({ provider, desk }: { provider: ProviderId; desk: DeskSnapshot }
   )
 }
 
-function Meter({
-  usage,
-  desk,
-  stopPct,
-  now,
-}: {
+interface MeterProps {
   usage: ProviderUsage
   desk: DeskSnapshot
   stopPct: number
   now: number
-}) {
+}
+/** Every limit the provider reports, with its reset. */
+export function Limits({ usage, desk, stopPct, now }: MeterProps) {
+  return usage.windows.map((window) => (
+    <div key={window.label} className="mt-1.5">
+      <div
+        role="meter"
+        aria-label={`${nameOf(usage.provider, desk)}, ${window.label}`}
+        aria-valuenow={window.usedPct}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        className="relative h-2.5 overflow-hidden rounded-sm bg-well"
+      >
+        <div
+          className={`h-full ${BAR[usage.provider]}`}
+          style={{ width: `${Math.min(100, window.usedPct)}%` }}
+        />
+        <div className="absolute inset-y-0 w-0.5 bg-ink" style={{ left: `${stopPct}%` }} />
+      </div>
+      <div className="mt-0.5 flex flex-wrap justify-between gap-x-3 text-[13px] text-soft">
+        <span>
+          {window.usedPct.toFixed(window.usedPct < 10 ? 1 : 0)}% of {window.label}
+        </span>
+        <span>
+          resets {when(window.resetsAt)} ({span(window.resetsAt - now)})
+        </span>
+      </div>
+    </div>
+  ))
+}
+
+function Meter({ usage, desk, stopPct, now }: MeterProps) {
   const condition = status(usage, now, desk.settings.usageWarnPct)
   return (
     <div className="min-w-0 flex-1 basis-64">
@@ -108,33 +150,7 @@ function Meter({
       {usage.enabled && !usage.configured && usage.provider !== 'local' && (
         <SignIn provider={usage.provider} desk={desk} />
       )}
-      {usage.enabled &&
-        usage.windows.map((window) => (
-          <div key={window.label} className="mt-1.5">
-            <div
-              role="meter"
-              aria-label={`${nameOf(usage.provider, desk)}, ${window.label}`}
-              aria-valuenow={window.usedPct}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              className="relative h-2.5 overflow-hidden rounded-sm bg-well"
-            >
-              <div
-                className={`h-full ${BAR[usage.provider]}`}
-                style={{ width: `${Math.min(100, window.usedPct)}%` }}
-              />
-              <div className="absolute inset-y-0 w-0.5 bg-ink" style={{ left: `${stopPct}%` }} />
-            </div>
-            <div className="mt-0.5 flex flex-wrap justify-between gap-x-3 text-[13px] text-soft">
-              <span>
-                {window.usedPct.toFixed(window.usedPct < 10 ? 1 : 0)}% of {window.label}
-              </span>
-              <span>
-                resets {when(window.resetsAt)} ({span(window.resetsAt - now)})
-              </span>
-            </div>
-          </div>
-        ))}
+      {usage.enabled && <Limits usage={usage} desk={desk} stopPct={stopPct} now={now} />}
       {usage.enabled &&
         usage.configured &&
         usage.provider !== 'local' &&
