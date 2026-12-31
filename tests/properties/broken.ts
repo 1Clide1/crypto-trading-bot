@@ -1370,6 +1370,20 @@ export const BROKEN: Broken[] = [
     `0`,
     'tenthReview',
   ),
+  broken(
+    'a part of the app that fails is never called working',
+    'server/systemCheck.ts',
+    "...{ part, status: 'not-working', reason },",
+    "...{ part, status: 'working', reason },",
+    'tests/systemCheck',
+  ),
+  broken(
+    'the system check notices when the app shows another result than the database holds',
+    'server/liveParts.ts',
+    'if (Math.abs(shown.pnlUsd - saved.pnlUsd) > CENT)',
+    'if (Math.abs(shown.pnlUsd - saved.pnlUsd) > 1e9)',
+    'tests/systemCheck',
+  ),
 ]
 
 /** Breaks the rule numbered BREAK while the file is loaded. Nothing on disk changes. */

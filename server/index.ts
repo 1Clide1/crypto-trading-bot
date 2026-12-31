@@ -12,8 +12,8 @@ import { CAPACITY } from '../shared/capacity.ts'
 import { nameOfLaunchpad } from '../shared/launchpads.ts'
 import { LOOK_REASONS, describeLooks } from '../shared/looks.ts'
 import type { LookReason } from '../shared/looks.ts'
-import { DEFAULT_SETTINGS } from '../shared/types.ts'
-import type { Candidate, Settings } from '../shared/types.ts'
+import { DEFAULT_SETTINGS, isByTheRules } from '../shared/types.ts'
+import type { Candidate, DeskSnapshot, ProviderId, Settings } from '../shared/types.ts'
 import { notProven } from './engine/analytics.ts'
 import { engine } from './engine/index.ts'
 import { Store } from './store.ts'
@@ -39,6 +39,8 @@ import {
   screenPrices,
 } from './coinFeed.ts'
 import { launchpadRows } from './launchpadRows.ts'
+import { liveParts } from './liveParts.ts'
+import { SystemCheck } from './systemCheck.ts'
 import { BundlerScans } from './bundlerScans.ts'
 import { Charts } from './charts.ts'
 import { CandleLog } from './candleLog.ts'
@@ -245,39 +247,41 @@ const tryouts: Tryouts = new Tryouts({
   settings: () => store.settings(),
   bundledPct: async (coin) => (await enrich(coin)).bundledPct,
 })
+/** What the desk has measured itself, for the model that is asked about this coin. */
+function briefingFor(coin: Candidate, { pct, trades, limitPct }: DeskSnapshot['failure']) {
+  return (_provider: ProviderId, model: string): string => {
+    const { launchpads, bundles } = tryouts.origins
+    const pad = coin.launchpadId === null ? 'unknown' : nameOfLaunchpad(coin.launchpadId)
+    const band = bandOf(coin.bundledPct)
+    const reason = whatWeThinkOf(coin, desk.settings, Date.now())
+    const lookFor = (wanted: LookReason) => looks.results.find((look) => look.reason === wanted)
+    return briefingOf({
+      pool: { ...{ strategy: desk.pool.strategy, failedPct: pct, trades, limitPct } },
+      strategies: tryouts.record,
+      groups: [
+        { name: `Coins from ${pad}`, record: launchpads.find(({ label }) => label === pad) },
+        {
+          name: `Coins with ${band} held by linked wallets`,
+          record: bundles.find(({ label }) => label === band),
+        },
+      ],
+      looks: [
+        ...(reason
+          ? [{ name: `Like this one: ${LOOK_REASONS[reason].label}`, result: lookFor(reason) }]
+          : []),
+        { name: 'Bought by tracked traders', result: lookFor('wallets') },
+      ],
+      own: ownScore(trials.scores, model),
+    })
+  }
+}
 const desk: Desk = new Desk({
   live,
   tryouts,
   costPct: roundTripCostPct,
   compare: (...question) => judges.compare(...question),
   isBriefingUsed: () => !isBriefingWorse(trials.briefing),
-  briefing:
-    (coin, { pct, trades, limitPct }) =>
-    (_provider, model) => {
-      const { launchpads, bundles } = tryouts.origins
-      const pad = coin.launchpadId === null ? 'unknown' : nameOfLaunchpad(coin.launchpadId)
-      const band = bandOf(coin.bundledPct)
-      const reason = whatWeThinkOf(coin, desk.settings, Date.now())
-      const lookFor = (wanted: LookReason) => looks.results.find((look) => look.reason === wanted)
-      return briefingOf({
-        pool: { ...{ strategy: desk.pool.strategy, failedPct: pct, trades, limitPct } },
-        strategies: tryouts.record,
-        groups: [
-          { name: `Coins from ${pad}`, record: launchpads.find(({ label }) => label === pad) },
-          {
-            name: `Coins with ${band} held by linked wallets`,
-            record: bundles.find(({ label }) => label === band),
-          },
-        ],
-        looks: [
-          ...(reason
-            ? [{ name: `Like this one: ${LOOK_REASONS[reason].label}`, result: lookFor(reason) }]
-            : []),
-          { name: 'Bought by tracked traders', result: lookFor('wallets') },
-        ],
-        own: ownScore(trials.scores, model),
-      })
-    },
+  briefing: briefingFor,
   terminal,
   engine: { ...engine, fetchUniverse: market.universe, enrich },
   store,
@@ -383,6 +387,30 @@ function lookForPictures() {
   lastLook.at = Date.now()
   void findPictures(namedOn(desk.snapshot())).catch(() => {})
 }
+const systemCheck: SystemCheck = new SystemCheck({
+  live: () =>
+    liveParts(
+      {
+        now: Date.now,
+        snapshot,
+        isFeedNeeded: () => clients.size > 0 || desk.running,
+        prices: (mints) => engine.fetchPrices(mints),
+        store,
+        briefing: () => {
+          const [first] = marketFeed.current.coins
+          const coin = first && marketFeed.candidateOf(first.mint)
+          return coin ? briefingFor(coin, desk.snapshot().failure)('claude', 'sonnet') : null
+        },
+        analytics: () => desk.analytics(),
+        trackedWallets: () =>
+          [...store.wallets().values()].filter(({ status }) => status === 'on').length,
+      },
+      () => store.trades().filter(isByTheRules),
+    ),
+  save: (checked) => store.saveCheck(checked),
+  announce: (isGood, text) => desk.say('desk', isGood ? 'good' : 'bad', text),
+  onChange: changed,
+})
 const lastHealth = { isUp: store.health.isUp }
 /** Says once when the database goes away or comes back, and takes in what was missed. */
 function onStoreChange() {
@@ -518,6 +546,7 @@ setInterval(() => {
   void walletChannels.work().catch(() => {})
   if (clients.size) lookForPictures()
   void saved.work().catch(() => {})
+  void systemCheck.work().catch(() => {})
   void marketWatch.work().catch(() => {})
   void candleLog.work().catch(() => {})
   void priceLog.work().catch(() => {})
@@ -621,6 +650,7 @@ const others = () => ({
   launchpads: pads.rows,
   terminal: terminal.state,
   live: live.state,
+  systemCheck: systemCheck.state,
   signIns: signIns.state,
   local: locals.state,
 })
@@ -681,6 +711,8 @@ const actions: Record<string, (body: Body) => unknown> = {
   },
   'coin/range': (body) => terminal.showRange(z.enum(RANGE_NAMES).parse(body['range'])),
   'desk/reset': () => desk.resetPaper(),
+  // It only looks, and its made-up trades have a memory of their own.
+  'system/check': () => systemCheck.run(),
   // The switches have their own action, so no other setting can carry them along.
   settings: async (body) => {
     const next = settingsSchema.parse({

@@ -39,6 +39,8 @@ import type { PeriodResult } from '../shared/periods.ts'
 import { briefingScore, modelPairs, modelScores, openQuestions, trialScores } from './db/models.ts'
 import type { TrialQuestion } from './agents/judges.ts'
 import { lookResults, settleLooks } from './db/looks.ts'
+import { filled, newestTrade } from './db/checks.ts'
+import type { Filled } from './db/checks.ts'
 import { LocalQueue } from './db/localQueue.ts'
 import type { Waiting } from './db/localQueue.ts'
 import { RefusedRecord, SCHEMAS, WRITERS, idOf, versionOf } from './db/records.ts'
@@ -106,6 +108,7 @@ const emptyMemory = (): Kept => ({
   trial: new Map(),
   question: new Map(),
   earnings: new Map(),
+  check: new Map(),
   wallet: new Map(),
   walletTrade: new Map(),
   candles: new Map(),
@@ -533,6 +536,16 @@ export class Store {
   }
   earnings(): ReadonlyMap<string, CoinEarnings> {
     return this.#memory.earnings
+  }
+  /** null: the database is away. */
+  async filled(): Promise<Filled | null> {
+    return this.#database ? filled(this.#database) : null
+  }
+  async newestTrade(): Promise<Awaited<ReturnType<typeof newestTrade>>> {
+    return this.#database ? newestTrade(this.#database) : null
+  }
+  saveCheck(check: Records['check']) {
+    this.#save('check', check)
   }
   saveEarnings(earnings: CoinEarnings) {
     this.#save('earnings', earnings)

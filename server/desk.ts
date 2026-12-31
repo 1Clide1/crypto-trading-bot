@@ -1730,6 +1730,7 @@ export class Desk {
     | 'trialScores'
     | 'briefing'
     | 'pictures'
+    | 'systemCheck'
     | 'saved'
     | 'local'
     | 'database'

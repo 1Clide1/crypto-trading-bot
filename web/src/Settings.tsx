@@ -7,6 +7,7 @@ import { Analytics } from './Analytics.tsx'
 import { CloudModels } from './CloudModels.tsx'
 import { Launchpads } from './Launchpads.tsx'
 import { RealMoney } from './RealMoney.tsx'
+import { SystemCheck } from './SystemCheck.tsx'
 import { Wallets } from './Wallets.tsx'
 import { Button, Problem, STRATEGY, nameOf, post, useAction } from './lib.tsx'
 
@@ -447,6 +448,7 @@ const TABS = [
   'Trading',
   'Agents and usage',
   'Real money',
+  'System check',
 ] as const
 export type Tab = (typeof TABS)[number]
 
@@ -467,6 +469,7 @@ export function Settings(props: {
     Trading: <Trading desk={props.desk} />,
     'Agents and usage': <Models desk={props.desk} />,
     'Real money': <RealMoney desk={props.desk} />,
+    'System check': <SystemCheck desk={props.desk} />,
   }
   return (
     <dialog

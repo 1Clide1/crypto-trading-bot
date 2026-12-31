@@ -1026,6 +1026,20 @@ export interface LaunchpadRow {
 }
 
 /** Whether records reach the database, and how many are still on their way. */
+export type CheckStatus = 'working' | 'not-working' | 'not-enough-data'
+/** What the system check found about one part of the app. */
+export interface CheckedPart {
+  part: string
+  status: CheckStatus
+  reason: string
+  tookMs: number
+}
+export interface SystemCheckState {
+  /** null: not since the app started. */
+  at: number | null
+  isRunning: boolean
+  parts: CheckedPart[]
+}
 export interface DatabaseHealth {
   isUp: boolean
   waiting: number
@@ -1067,6 +1081,7 @@ export interface DeskSnapshot {
   lookResults: LookResult[]
   trialScores: TrialScore[]
   briefing: { score: BriefingScore | null; isUsed: boolean }
+  systemCheck: SystemCheckState
   /** Pictures of the coins this page names, by address. Missing: none is known. */
   pictures: Record<string, string>
   saved: SavedCoinRow[]

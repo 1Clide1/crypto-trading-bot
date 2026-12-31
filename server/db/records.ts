@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import type {
   BundlerCheck,
+  CheckedPart,
   CoinListings,
   CoinOrigin,
   Decision,
@@ -66,6 +67,7 @@ export interface Records {
   trial: TrialAnswer & { mint: string; at: number; isLater: boolean }
   question: TrialQuestion
   earnings: CoinEarnings
+  check: CheckedPart & { id: string; at: number }
   wallet: TrackedWallet
   walletTrade: WalletTrade
   candles: CandleRecord
@@ -429,6 +431,11 @@ export const SCHEMAS: { [Name in Kind]: z.ZodType<Records[Name]> } = {
       }),
     ),
   }),
+  check: z.strictObject({
+    ...{ id: text.min(1), at: time, part: text.min(1), reason: text.min(1) },
+    status: z.enum(['working', 'not-working', 'not-enough-data']),
+    tookMs: amount.int(),
+  }),
   earnings: z.strictObject({
     mint: text.min(1),
     name: text,
@@ -542,6 +549,7 @@ export const idOf: { [Name in Kind]: (record: Records[Name]) => string } = {
   trial: ({ mint, at, model }) => [mint, at, model].join(':'),
   question: ({ mint, at }) => [mint, at].join(':'),
   earnings: (record) => record.mint,
+  check: (record) => record.id,
   wallet: ({ address }) => address,
   walletTrade: ({ signature, wallet, mint, side }) => [signature, wallet, mint, side].join(':'),
   look: (record) => [record.reason, record.mint, record.at].join(':'),
@@ -1037,6 +1045,13 @@ export const WRITERS: { [Name in Kind]: (trx: Write, record: Records[Name]) => P
         watched: json(record.watched),
       })
       .onConflict((conflict) => conflict.doNothing())
+      .execute()
+  },
+  check: async (trx, { id, at, part, status, reason, tookMs }) => {
+    await trx
+      .insertInto('system_checks')
+      .values({ id, at: on(at), part, status, reason, took_ms: tookMs })
+      .onConflict((conflict) => conflict.column('id').doNothing())
       .execute()
   },
   earnings: async (trx, { mint, name, revenueUsd, toHoldersUsd, checkedAt }) => {

@@ -253,6 +253,14 @@ export interface Tables {
     stop_pct: MaybeExact
     within_minutes: number | null
   }
+  system_checks: {
+    id: string
+    at: Date
+    part: string
+    status: string
+    reason: string
+    took_ms: number | null
+  }
   briefings: {
     id: string
     at: Date
