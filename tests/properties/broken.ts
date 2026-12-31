@@ -67,8 +67,8 @@ export const BROKEN: Broken[] = [
   broken(
     'An older price is ignored',
     'server/engine/paper.ts',
-    'if (tick.mint !== position.mint || tick.at < position.lastPriceAt) return position',
-    'if (tick.mint !== position.mint) return position',
+    'if (tick.mint !== old.mint || tick.at < old.lastPriceAt) return old',
+    'if (tick.mint !== old.mint) return old',
     'exits',
   ),
   broken(
@@ -95,8 +95,8 @@ export const BROKEN: Broken[] = [
   broken(
     'An open trade is saved',
     'server/desk.ts',
-    '    this.#deps.store.savePosition(position)\n    this.#account(strategy',
-    '    this.#account(strategy',
+    "    this.#deps.store.savePosition(position)\n    this.#saveCost(position, 'buy', fill)",
+    '',
     'desk',
   ),
   broken(
@@ -242,7 +242,7 @@ export const BROKEN: Broken[] = [
   broken(
     'Nothing is sold at an old price',
     'server/engine/paper.ts',
-    'if (silentMs >= STALE_MS) return null',
+    'if (now - position.lastPriceAt >= STALE_MS) return null',
     '',
     'exits',
   ),
@@ -350,6 +350,8 @@ export const BROKEN: Broken[] = [
     'if (isSame && now - before.lastAt < APART_MS) return false',
     '',
     'tests/engine/priceGuard',
+  ),
+  broken(
     'A secret in the code is found',
     'tools/checkSecrets.ts',
     'isReal?.(found) ?? true',
