@@ -1,6 +1,7 @@
 import type {
   Account,
   CoinOrigin,
+  EarlyRiseRecord,
   Decision,
   EquityPoint,
   FeedPick,
@@ -32,6 +33,7 @@ export interface History {
   tryouts: Tryout[]
   calls: UsageCall[]
   origins: CoinOrigin[]
+  earlyRises: EarlyRiseRecord[]
   /** null when nothing was ever saved. */
   settings: unknown
   live: unknown
@@ -51,6 +53,7 @@ export async function readHistory(db: Database, callsSince: number): Promise<His
     settings,
     live,
     origins,
+    earlyRises,
   ] = await Promise.all([
     banks.selectAll().orderBy('id').execute(),
     db
@@ -89,6 +92,7 @@ export async function readHistory(db: Database, callsSince: number): Promise<His
     db.selectFrom('settings').select('value').where('id', '=', 'main').executeTakeFirst(),
     db.selectFrom('live_ledgers').select('value').where('id', '=', 'ledger').executeTakeFirst(),
     db.selectFrom('coins').selectAll().where('origin_checked_at', 'is not', null).execute(),
+    db.selectFrom('coins').selectAll().where('early_checked_at', 'is not', null).execute(),
   ])
   const answersOf = Map.groupBy(answers, (answer) => answer.decision_id)
   return {
@@ -100,6 +104,14 @@ export async function readHistory(db: Database, callsSince: number): Promise<His
       launchpadId: row.origin === 'confirmed' ? row.launchpad_id : null,
       checkedAt: row.origin_checked_at!.getTime(),
       transferFeePct: maybe(row.transfer_fee_pct),
+    })),
+    earlyRises: earlyRises.map((row) => ({
+      mint: row.mint,
+      symbol: row.symbol ?? '',
+      bornAt: row.created_at!.getTime(),
+      verdict: row.early_rise === 'jumped' ? 'jumped' : 'fine',
+      peakUsd: number(row.early_peak_usd!),
+      checkedAt: row.early_checked_at!.getTime(),
     })),
     accounts: accounts.map((row) => ({
       strategy: row.strategy_id as StrategyId,

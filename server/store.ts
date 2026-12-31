@@ -6,6 +6,7 @@ import type {
   DatabaseHealth,
   Decision,
   EquityPoint,
+  EarlyRiseRecord,
   FeedPick,
   Position,
   Settings,
@@ -31,6 +32,7 @@ const RETRY_MS = 5_000
 const ORDER: Kind[] = [
   'restart',
   'switch',
+  'earlyRise',
   'settings',
   'account',
   'decision',
@@ -73,6 +75,7 @@ const emptyMemory = (): Kept => ({
   switch: new Map(),
   cost: new Map(),
   origin: new Map(),
+  earlyRise: new Map(),
   price: new Map(),
   restart: new Map(),
 })
@@ -143,6 +146,7 @@ export class Store {
       this.#merge('tryout', history.tryouts)
       this.#merge('call', history.calls)
       this.#merge('origin', history.origins)
+      this.#merge('earlyRise', history.earlyRises)
       this.#setHealth(true, null)
       return true
     } catch (error) {
@@ -393,6 +397,11 @@ export class Store {
     return this.#list('position')
   }
   savePosition(position: Position) {
+    // The database will never take it, but its stop still has to work.
+    if (this.#refusedBuys.has(position.id)) {
+      this.#remember('position', position)
+      return this.#local.keep('position', position.id, position)
+    }
     this.#save('position', position)
   }
   /** The trade is closed. What it became is saved with `addTrade`. */
@@ -405,6 +414,12 @@ export class Store {
   }
   addTrade(trade: Trade) {
     this.#save('trade', trade)
+  }
+  earlyRises(): ReadonlyMap<string, EarlyRiseRecord> {
+    return this.#memory.earlyRise
+  }
+  saveEarlyRise(record: EarlyRiseRecord) {
+    this.#save('earlyRise', record)
   }
   origins(): ReadonlyMap<string, CoinOrigin> {
     return this.#memory.origin
@@ -427,7 +442,17 @@ export class Store {
       .where('in_feed', '=', true)
       .groupBy('mint')
       .execute()
-    return new Map(rows.map(({ mint, last_at }) => [mint, last_at.getTime()]))
+    // Coins kept out for rising too fast are followed too, to see whether that rule helps.
+    const keptOut = await this.#database
+      .selectFrom('coins')
+      .select(['mint', 'early_checked_at'])
+      .where('early_rise', '=', 'jumped')
+      .where('early_checked_at', '>=', new Date(since))
+      .execute()
+    return new Map([
+      ...rows.map(({ mint, last_at }) => [mint, last_at.getTime()] as const),
+      ...keptOut.map((row) => [row.mint, row.early_checked_at!.getTime()] as const),
+    ])
   }
   /** Only kept in the database, which checks every buy against the switch at that moment. */
   saveSwitch(change: Records['switch']) {

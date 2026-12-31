@@ -5,6 +5,7 @@ import type {
   CoinOrigin,
   Decision,
   EquityPoint,
+  EarlyRiseRecord,
   FeedPick,
   LaunchpadAccess,
   Position,
@@ -38,6 +39,7 @@ export interface Records {
   tryout: Tryout
   live: LiveLedger
   origin: CoinOrigin
+  earlyRise: EarlyRiseRecord
   price: {
     mint: string
     symbol: string
@@ -272,6 +274,14 @@ export const SCHEMAS: { [Name in Kind]: z.ZodType<Records[Name]> } = {
     holdings: z.array(z.unknown()),
     trades: z.array(z.unknown()),
   }) as never,
+  earlyRise: z.strictObject({
+    mint: text.min(1),
+    symbol: text,
+    bornAt: z.number().int().positive().max(LATEST),
+    verdict: z.enum(['fine', 'jumped']),
+    peakUsd: amount,
+    checkedAt: time,
+  }),
   origin: z.strictObject({
     mint: text.min(1),
     symbol: text,
@@ -327,6 +337,7 @@ export const idOf: { [Name in Kind]: (record: Records[Name]) => string } = {
   tryout: (record) => record.id,
   live: () => 'ledger',
   origin: (record) => record.mint,
+  earlyRise: (record) => record.mint,
   price: (record) => `${record.mint}:${record.at}`,
   uptime: (record) => String(record.startedAt),
   switch: (record) => `${record.launchpadId}:${record.at}`,
@@ -680,6 +691,19 @@ export const WRITERS: { [Name in Kind]: (trx: Write, record: Records[Name]) => P
       .insertInto('live_ledgers')
       .values({ id: 'ledger', ...row })
       .onConflict((conflict) => conflict.column('id').doUpdateSet(row))
+      .execute()
+  },
+  earlyRise: async (trx, record) => {
+    await knowCoin(trx, record.mint, record.symbol)
+    await trx
+      .updateTable('coins')
+      .set({
+        created_at: on(record.bornAt),
+        early_rise: record.verdict,
+        early_peak_usd: record.peakUsd,
+        early_checked_at: on(record.checkedAt),
+      })
+      .where('mint', '=', record.mint)
       .execute()
   },
   origin: async (trx, record) => {

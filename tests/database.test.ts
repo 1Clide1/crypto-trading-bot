@@ -155,6 +155,7 @@ describe.skipIf(!config)('the database', () => {
       '0001_records',
       '0002_launchpad_rules',
       '0003_prices_in_feed',
+      '0004_early_rise',
     ])
   }, 170_000)
   beforeEach(async () => {

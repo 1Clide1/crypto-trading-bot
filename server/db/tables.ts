@@ -30,6 +30,9 @@ export interface Tables {
     transfer_fee_pct: MaybeExact
     created_at: Date | null
     first_seen_at: Generated<Date>
+    early_rise: string | null
+    early_peak_usd: MaybeExact
+    early_checked_at: Date | null
   }
   prices: {
     mint: string

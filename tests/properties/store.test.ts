@@ -332,6 +332,31 @@ describe('the records', () => {
     await store.settle()
     expect([await postgres.count('prices'), await postgres.count('trades')]).toEqual([1, 0])
   })
+  it('of a refused buy are noted once, and its stop goes on', async () => {
+    const { store } = await openStore()
+    store.saveAccount(account(100))
+    const bad = { ...held('bad'), launchpadId: 'heaven' }
+    for (const lastPrice of [1, 1.1, 1.2]) {
+      store.savePosition({ ...bad, lastPrice })
+      await store.settle()
+    }
+    expect(await postgres.count('data_issues')).toBe(1)
+    expect(store.positions()[0]!.lastPrice).toBe(1.2)
+  })
+  it('refuse a coin that was worth $1M at once, but only from when that was known', async () => {
+    const { store } = await openStore()
+    store.saveAccount(account(100))
+    const rise = { bornAt: NOON - 9e6, verdict: 'jumped' as const, peakUsd: 2e6, checkedAt: NOON }
+    for (const mint of ['late', 'early']) store.saveEarlyRise({ mint, symbol: mint, ...rise })
+    store.savePosition({ ...held('late'), openedAt: NOON + 1 })
+    store.savePosition({ ...held('early'), openedAt: NOON - 1 })
+    await store.settle()
+    expect(await postgres.count("trades where id = 'early'")).toBe(1)
+    expect(await postgres.count('trades')).toBe(1)
+    const elsewhere = await openStore()
+    expect(elsewhere.store.earlyRises().get('late')).toMatchObject({ symbol: 'late', ...rise })
+    expect((await store.coinsSeenSince(NOON)).get('late')).toBe(NOON)
+  })
   it('of prices tell which coins were in the feed, and when last', async () => {
     const { store } = await openStore()
     savePrice(store, 'Left', NOON, true)

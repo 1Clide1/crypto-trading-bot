@@ -16,7 +16,10 @@ const IMPOSSIBLE_GAIN_PCT = 10_000
 
 type OldRecords = {
   [
-    Name in Exclude<Kind, 'restart' | 'switch' | 'uptime' | 'cost' | 'origin' | 'price'>
+    Name in Exclude<
+      Kind,
+      'restart' | 'switch' | 'uptime' | 'cost' | 'origin' | 'earlyRise' | 'price'
+    >
   ]: Records[Name][]
 }
 
