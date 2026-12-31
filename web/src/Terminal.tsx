@@ -1,6 +1,9 @@
 import { CandlestickSeries, createChart } from 'lightweight-charts'
 import type { IChartApi, ISeriesApi, UTCTimestamp } from 'lightweight-charts'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { CAP_GROUPS, capGroupOf } from '../../shared/coinRules.ts'
+import type { CapGroup } from '../../shared/coinRules.ts'
+import { nameOfLaunchpad } from '../../shared/launchpads.ts'
 import { describePlan } from '../../shared/playbook.ts'
 import type { Bar, DeskSnapshot, FeedCoin, TerminalCoin } from '../../shared/types.ts'
 import {
@@ -71,7 +74,7 @@ function Row({ coin, act }: { coin: FeedCoin; act: Act }) {
         type="button"
         data-target={`coin:${coin.mint}`}
         onClick={() => act('open', coin.mint)}
-        className="grid h-13 w-full grid-cols-[3rem_minmax(0,1.9fr)_repeat(3,minmax(0,1fr))] items-center gap-x-4 border-t border-line px-5 text-left hover:bg-well md:grid-cols-[3rem_minmax(0,2.6fr)_repeat(4,minmax(0,0.8fr))_minmax(0,1.1fr)]"
+        className="grid min-h-18 w-full grid-cols-[3rem_minmax(0,1.9fr)_repeat(3,minmax(0,1fr))] items-center gap-x-4 border-t border-line px-5 py-1.5 text-left hover:bg-well md:grid-cols-[3rem_minmax(0,2.6fr)_repeat(4,minmax(0,0.8fr))_minmax(0,1.1fr)]"
       >
         <b className={`text-lg leading-none ${coin.status === 'done' ? 'text-soft' : ''}`}>
           {Math.round(coin.priority)}
@@ -86,15 +89,35 @@ function Row({ coin, act }: { coin: FeedCoin; act: Act }) {
                 Ready
               </b>
             )}
-            {coin.launchpad && (
-              <span className="shrink-0 text-[13px] leading-tight text-soft">{coin.launchpad}</span>
+            {coin.isTest && (
+              <b className="rounded-full bg-sky px-2 text-[13px] leading-tight text-on-fill">
+                Test
+              </b>
+            )}
+            {coin.launchpadId && (
+              <span className="shrink-0 text-[13px] leading-tight text-soft">
+                {nameOfLaunchpad(coin.launchpadId)}
+              </span>
             )}
           </span>
           <span className="block truncate text-[13px] leading-tight text-soft" title={coin.why}>
             {coin.why}
           </span>
+          <span className="block truncate text-[13px] leading-tight text-soft max-md:hidden">
+            Costs about {share(coin.aboutCostPct)},{' '}
+            {coin.holderCount?.toLocaleString() ?? 'unknown'} holders, top 10 own{' '}
+            {share(coin.topHoldersPct)}, linked wallets {share(coin.bundledPct)}
+          </span>
         </span>
-        <span className="text-right">{big(coin.mcapUsd)}</span>
+        <span className="text-right">
+          {big(coin.mcapUsd)}
+          <span
+            className={`block text-[13px] leading-tight ${tone(coin.change1hPct ?? 0)}`}
+            title={`${pct(coin.change24hPct)} in 24 hours`}
+          >
+            {pct(coin.change1hPct)} 1h
+          </span>
+        </span>
         <span className="text-right max-md:hidden">{big(coin.liquidityUsd)}</span>
         {/* A new key restarts the flash each time the price changes. */}
         <span key={coin.priceUsd} className={`rounded-md px-1 text-right ${moved}`}>
@@ -151,14 +174,55 @@ function Profit({ desk }: { desk: DeskSnapshot }) {
 
 function Feed({ desk, act }: { desk: DeskSnapshot; act: Act }) {
   const list = useRef<HTMLUListElement>(null)
+  const [group, setGroup] = useState<CapGroup | null>(null)
+  const [launchpad, setLaunchpad] = useState('')
   const { scroll } = desk.terminal
+  const { coins } = desk.marketFeed
+  const shown = coins.filter(
+    (coin) =>
+      (!group || capGroupOf(coin.mcapUsd) === group) &&
+      (!launchpad || coin.launchpadId === launchpad),
+  )
+  const launchpads = [...new Set(coins.flatMap(({ launchpadId }) => launchpadId ?? []))]
+  if (launchpad && !launchpads.includes(launchpad)) launchpads.push(launchpad)
+  const isFiltered = group !== null || launchpad !== ''
   useEffect(() => {
+    // A filter is only for the user's own view, so the agents' place in the list does not fit it.
+    if (isFiltered) return
     const row = list.current?.children[scroll] as HTMLElement | undefined
     if (row) list.current?.scrollTo({ top: row.offsetTop - list.current.offsetTop })
-  }, [scroll])
+  }, [scroll, isFiltered])
   return (
     <>
       <Profit desk={desk} />
+      <div className="flex flex-wrap items-center gap-2 px-5 pt-3">
+        <div role="group" aria-label="Show coins worth" className="flex flex-wrap gap-1">
+          {[{ id: null, label: 'All sizes' }, ...CAP_GROUPS].map(({ id, label }) => (
+            <button
+              key={label}
+              type="button"
+              aria-pressed={group === id}
+              onClick={() => setGroup(id)}
+              className={`min-h-9 rounded-full px-3 text-[14px] font-medium ${group === id ? 'bg-ink text-ground' : 'text-soft hover:bg-well'}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <select
+          aria-label="Launchpad"
+          value={launchpad}
+          onChange={(event) => setLaunchpad(event.target.value)}
+          className="ml-auto min-h-9 rounded-full bg-well px-3 text-[14px]"
+        >
+          <option value="">All launchpads</option>
+          {launchpads.map((id) => (
+            <option key={id} value={id}>
+              {nameOfLaunchpad(id)}
+            </option>
+          ))}
+        </select>
+      </div>
       <div className="grid grid-cols-[3rem_minmax(0,1.9fr)_repeat(3,minmax(0,1fr))] gap-x-4 px-5 pt-3 pb-1 text-[13px] text-soft md:grid-cols-[3rem_minmax(0,2.6fr)_repeat(4,minmax(0,0.8fr))_minmax(0,1.1fr)]">
         <span>Priority</span>
         <span>Coin, and why it is here</span>
@@ -169,10 +233,13 @@ function Feed({ desk, act }: { desk: DeskSnapshot; act: Act }) {
         <span className="max-md:hidden">Trades in 5 minutes</span>
       </div>
       <ul ref={list} className="h-[60vh] overflow-y-auto">
-        {desk.marketFeed.coins.map((coin) => (
+        {shown.map((coin) => (
           <Row key={coin.mint} coin={coin} act={act} />
         ))}
-        {!desk.marketFeed.coins.length && (
+        {coins.length > 0 && !shown.length && (
+          <li className="p-10 text-center text-soft">No coin fits this filter right now.</li>
+        )}
+        {!coins.length && (
           <li className="p-10 text-center text-soft">
             {desk.marketFeed.error ?? 'Loading real coins.'}
           </li>
@@ -246,7 +313,7 @@ function CoinPage({
     ['Top holders own', share(details.topHoldersPct)],
     ['Developer owns', share(details.devPct)],
     ['Held by linked wallets', share(details.bundledPct)],
-    ['Launchpad', details.launchpad ?? 'unknown'],
+    ['Launchpad', details.launchpadId ? nameOfLaunchpad(details.launchpadId) : 'unknown'],
     ['1 hour', pct(details.h1.priceChangePct)],
     ['24 hours', pct(details.h24.priceChangePct)],
   ]

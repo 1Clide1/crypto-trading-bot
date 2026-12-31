@@ -9,6 +9,7 @@ import type {
 } from '../../shared/types.ts'
 import { describePlan, playbook } from '../../shared/playbook.ts'
 import { Analytics } from './Analytics.tsx'
+import { Launchpads } from './Launchpads.tsx'
 import { RealMoney } from './RealMoney.tsx'
 import { Button, MODEL, Problem, STRATEGY, post, useAction } from './lib.tsx'
 
@@ -468,7 +469,14 @@ function Trading({ desk }: { desk: DeskSnapshot }) {
   )
 }
 
-const TABS = ['Analytics', 'Playbook', 'Trading', 'Agents and usage', 'Real money'] as const
+const TABS = [
+  'Analytics',
+  'Playbook',
+  'Launchpads',
+  'Trading',
+  'Agents and usage',
+  'Real money',
+] as const
 export type Tab = (typeof TABS)[number]
 
 export function Settings(props: {
@@ -483,6 +491,7 @@ export function Settings(props: {
   const body: Record<Tab, ReactNode> = {
     Analytics: <Analytics desk={props.desk} theme={props.theme} />,
     Playbook: <Playbook desk={props.desk} />,
+    Launchpads: <Launchpads desk={props.desk} />,
     Trading: <Trading desk={props.desk} />,
     'Agents and usage': <Models desk={props.desk} />,
     'Real money': <RealMoney desk={props.desk} />,
