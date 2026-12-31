@@ -13,6 +13,7 @@ The user's message of 30 December 2026, as sent. What they changed afterwards co
 - The old timed test rounds are dropped. The PDF report is emailed on day 14 of the trial.
 - The PC's sleep settings are left alone, so time asleep counts as downtime.
 - **More strategies.** Any strategy with provable or historic evidence that it works is added and tried under the same tests. The source of the evidence is saved with it.
+- **More models, not a focus.** The app works with one provider or several. All testing uses Claude and Grok, which the user has subscriptions for. Gemini and OpenAI (ChatGPT) only get an optional sign-in, with the same usage tracking and limits, and can be tested with fake answers only.
 - **The worst stay out.** Strategies with the worst profitability rating are not in the active rotation. They keep running in the background and can return with better results.
 - A separate code reviewer thread writes property tests and reports problems.
 
