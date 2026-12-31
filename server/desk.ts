@@ -1599,6 +1599,7 @@ export class Desk {
     | 'mood'
     | 'trialScores'
     | 'briefing'
+    | 'pictures'
     | 'saved'
     | 'local'
     | 'database'

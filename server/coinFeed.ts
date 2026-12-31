@@ -16,6 +16,26 @@ const chunks = <Item>(xs: Item[], size: number) =>
     xs.slice(index * size, index * size + size),
   )
 
+/** Pictures of coins the app has seen, also after they left the lists. */
+const pictures = new Map<string, string>()
+const MOST_PICTURES = 5_000
+function keepPictures(coins: Candidate[]): Candidate[] {
+  for (const { mint, icon } of coins) if (icon) pictures.set(mint, icon)
+  for (const mint of pictures.keys()) {
+    if (pictures.size <= MOST_PICTURES) break
+    pictures.delete(mint)
+  }
+  return coins
+}
+/** Only for the coins that are named on the page. */
+export const picturesOf = (mints: string[]): Record<string, string> =>
+  Object.fromEntries(
+    mints.flatMap((mint) => {
+      const picture = pictures.get(mint)
+      return picture ? [[mint, picture] as const] : []
+    }),
+  )
+
 /** Current metrics for specific tokens. */
 export async function fetchCoins(mints: string[], signal?: AbortSignal): Promise<Candidate[]> {
   const lists = await Promise.all(
@@ -27,7 +47,9 @@ export async function fetchCoins(mints: string[], signal?: AbortSignal): Promise
     ),
   )
   const wanted = new Set(mints)
-  return mapJupiterList(lists.flat(), Date.now()).filter((coin) => wanted.has(coin.mint))
+  return keepPictures(
+    mapJupiterList(lists.flat(), Date.now()).filter((coin) => wanted.has(coin.mint)),
+  )
 }
 
 /** An older price that rode along with those of open trades is not shown as new. */
@@ -51,11 +73,22 @@ async function withMet(listed: Candidate[]): Promise<Candidate[]> {
   return [...listed, ...(await fetchCoins(others.slice(0, MOST_MET)).catch(() => []))]
 }
 
+const lookedUp = new Set<string>()
+/** Coins that left the lists long ago are asked about once, all in one question. */
+export async function findPictures(mints: string[]): Promise<void> {
+  const missing = mints.filter((mint) => !pictures.has(mint) && !lookedUp.has(mint))
+  const asked = missing.slice(0, MOST_MET)
+  if (!asked.length) return
+  await fetchCoins(asked)
+  for (const mint of asked) lookedUp.add(mint)
+}
+
 /** Every list merged. Scans and the screen share one copy, so each list is loaded only once. */
 export function latestCoins(maxAgeMs: number): Promise<Candidate[]> {
   if (market.coins.length && Date.now() - market.at < maxAgeMs) return Promise.resolve(market.coins)
   market.loading ??= fetchUniverse()
     .then(withMet)
+    .then(keepPictures)
     .then((coins) => {
       if (coins.length) Object.assign(market, { coins, at: Date.now() })
       return coins

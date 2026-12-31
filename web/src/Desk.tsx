@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { Decision, DeskSnapshot, FeedEvent } from '../../shared/types.ts'
 import { modelName } from '../../shared/localModels.ts'
+import { CoinIcon } from './CoinIcon.tsx'
 import { OpenTrades } from './OpenTrades.tsx'
 import {
   Button,
@@ -74,7 +75,12 @@ export function Coins({ desk }: { desk: DeskSnapshot }) {
           {desk.candidates.map(({ candidate: coin, score, signals }) => (
             <li key={coin.mint} className="border-t border-line">
               <details className="group">
-                <summary className="grid cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto_auto] items-baseline gap-x-3 px-4 py-2 hover:bg-well">
+                <summary className="grid cursor-pointer list-none grid-cols-[auto_minmax(0,1fr)_auto_auto] items-baseline gap-x-3 px-4 py-2 hover:bg-well">
+                  <CoinIcon
+                    icon={coin.icon}
+                    symbol={coin.symbol}
+                    className="row-span-2 size-8 self-center"
+                  />
                   <b className="truncate">{coin.symbol}</b>
                   <span className={tone(coin.m5.priceChangePct ?? 0)}>
                     {pct(coin.m5.priceChangePct)}
@@ -128,6 +134,11 @@ export function Coins({ desk }: { desk: DeskSnapshot }) {
                   key={`${rejection.mint}${rejection.at}${rejection.check}`}
                   className="flex gap-2 py-0.5"
                 >
+                  <CoinIcon
+                    icon={desk.pictures[rejection.mint]}
+                    symbol={rejection.symbol}
+                    className="size-5"
+                  />
                   <b className="w-20 shrink-0 truncate">{rejection.symbol}</b>
                   <span className="min-w-0 text-soft">{rejection.detail}</span>
                 </li>
@@ -146,14 +157,19 @@ export function Judges({ desk }: { desk: DeskSnapshot }) {
   return (
     <Panel title="What the agents think" side={latest ? time(latest.at) : undefined}>
       {latest ? (
-        <Verdict decision={latest} />
+        <Verdict decision={latest} picture={desk.pictures[latest.mint]} />
       ) : (
         <Empty>Their full reasoning on each coin is kept here.</Empty>
       )}
       {desk.decisions.length > 1 && (
         <ul className="min-h-0 flex-1 overflow-y-auto border-t border-line text-[13px]">
           {desk.decisions.slice(1).map((decision) => (
-            <li key={decision.id} className="flex items-baseline gap-2 px-4 py-1.5">
+            <li key={decision.id} className="flex items-center gap-2 px-4 py-1.5">
+              <CoinIcon
+                icon={desk.pictures[decision.mint]}
+                symbol={decision.symbol}
+                className="size-5"
+              />
               <b className="w-20 shrink-0 truncate">{decision.symbol}</b>
               <span className="min-w-0 flex-1 text-soft">
                 {decision.action === 'buy' ? 'Bought' : decision.reason}
@@ -183,10 +199,15 @@ export function Judges({ desk }: { desk: DeskSnapshot }) {
   )
 }
 
-function Verdict({ decision }: { decision: Decision }) {
+function Verdict({ decision, picture }: { decision: Decision; picture: string | undefined }) {
   return (
     <div className="px-4 pb-3">
       <p className="text-lg leading-snug font-semibold">
+        <CoinIcon
+          icon={picture}
+          symbol={decision.symbol}
+          className="mr-2 inline-grid size-7 align-middle"
+        />
         {decision.symbol}:{' '}
         {decision.action === 'buy'
           ? `bought (${decision.strategies.map((strategy) => STRATEGY[strategy]).join(', ')})`
@@ -237,10 +258,10 @@ function Verdict({ decision }: { decision: Decision }) {
 export function Trades({ desk }: { desk: DeskSnapshot }) {
   return (
     <Panel
-      title="Paper trades"
+      title="Holding now, and paper trades"
       side={desk.live.enabled ? 'Real money copies one strategy' : 'No real money'}
     >
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div id="holding" className="min-h-0 flex-1 overflow-y-auto">
         <OpenTrades desk={desk} />
         <p className="border-t border-line px-4 pt-3 text-[13px] text-soft">Finished trades</p>
         {!desk.trades.length && <Empty>None yet.</Empty>}
@@ -251,6 +272,11 @@ export function Trades({ desk }: { desk: DeskSnapshot }) {
               className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 border-t border-line px-4 py-1.5"
             >
               <span className="truncate">
+                <CoinIcon
+                  icon={desk.pictures[trade.mint]}
+                  symbol={trade.symbol}
+                  className="mr-2 inline-grid size-5 align-middle"
+                />
                 <b>{trade.symbol}</b>{' '}
                 <span className="text-soft">
                   {STRATEGY[trade.strategy]}

@@ -4,6 +4,7 @@ import { headsUps } from '../../shared/headsUp.ts'
 import type { DeskMode, DeskSnapshot } from '../../shared/types.ts'
 import { AgentRing } from './Agents.tsx'
 import { Coins, Feed, Judges, Trades } from './Desk.tsx'
+import { CoinIcon } from './CoinIcon.tsx'
 import { PoolBar, PoolHistory, StrategyNews } from './Pool.tsx'
 import { Settings } from './Settings.tsx'
 import type { Tab } from './Settings.tsx'
@@ -97,6 +98,25 @@ function Bar({
         }
       >
         <span className="min-w-0">{desk.modeDetail}</span>
+      </Stat>
+      <Stat label="Holding now">
+        {desk.positions.length === 0 ? (
+          'nothing'
+        ) : (
+          <button
+            type="button"
+            title="Show what is held, and what will sell it"
+            className="flex flex-wrap items-center gap-x-3 underline decoration-line underline-offset-4 hover:decoration-ink"
+            onClick={() => document.getElementById('holding')?.scrollIntoView({ block: 'center' })}
+          >
+            {desk.positions.map(({ id, icon, symbol }) => (
+              <span key={id} className="flex items-center gap-1.5">
+                <CoinIcon icon={icon} symbol={symbol} className="size-5" />
+                {symbol}
+              </span>
+            ))}
+          </button>
+        )}
       </Stat>
       {desk.live.enabled && (
         <b className="rounded-full bg-pink px-4 py-2 text-on-fill">

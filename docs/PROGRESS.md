@@ -23,64 +23,65 @@ What was asked for, and where it stands. The plan itself is in [LEARNING_LOOP.md
 
 ## Asked for along the way
 
-| Request                                                                    | Status                                                                                                                |
-| -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| One $100 pool, refilled when empty, refills counted                        | Done, v0.5.0                                                                                                          |
-| The strategy's name changes smoothly                                       | Done, v0.5.0                                                                                                          |
-| Agents wrap around the feed, a switch per model, dimmed when out           | Done, v0.5.0                                                                                                          |
-| The fastest possible chart                                                 | Done, v0.5.0: 0.03 s for the top coins                                                                                |
-| $1M about an hour after it was made is a scam                              | Done, v0.4.0                                                                                                          |
-| Smaller coins below the others, only to look at                            | Done, v0.4.0                                                                                                          |
-| Database, price guard, void the false trade                                | Done, v0.2.0                                                                                                          |
-| Public repository, protected branches, no GitHub Actions                   | Done                                                                                                                  |
-| README with pictures after every approved batch                            | Done each time                                                                                                        |
-| Every variable has a real type, no `any`                                   | Done, v0.3.0                                                                                                          |
-| Which exchanges list a coin, by its address                                | Done, v0.6.0                                                                                                          |
-| Follow coins that are not bought, and learn from every no                  | Built, v0.7.0                                                                                                         |
-| Searching and sorting on a cheap model, analysis on a strong one           | Models are compared on the same questions now, v0.7.0. Choosing follows from the results, step 8                      |
-| Cost, speed and accuracy of each model in the database                     | Built, v0.7.0                                                                                                         |
-| No made-up data, wrong data removed, the rest kept forever                 | Built, v0.7.0                                                                                                         |
-| Market mood, coins to watch, projects that pay holders back                | Built, v0.7.0                                                                                                         |
-| The most important data in charts                                          | First charts built, v0.7.0. The rest in step 11                                                                       |
-| Agents take part in the tests, and the loop learns from it                 | Not started, steps 6 and 12. Following coins and comparing models already grade the agents on live prices             |
-| AI models on this computer: use, compare, refuse, search, download         | Built. Answers proven on the processor; on the graphics card once it is free                                          |
-| Cloud and local shown apart                                                | Built                                                                                                                 |
-| Local models as quick as the cloud                                         | Measured: 0.8 s (4B) and 1.2 s (9B) against 1.7 s for Sonnet. Accuracy is being measured                              |
-| Every model compared, cloud and local, for the analytics                   | Built                                                                                                                 |
-| What a local model costs: context, compression, RAM, GPU, processor        | Built                                                                                                                 |
-| A file with what matters when the context is compressed too often          | Built. Not needed so far: every question fitted                                                                       |
-| Models in "local models", move to another drive, delete to the recycle bin | Built                                                                                                                 |
-| Used-up limits at 100%, warning at 95%, asleep at 98%                      | Built                                                                                                                 |
-| Take over and trade on paper by hand, saved coins, chart ranges            | Built                                                                                                                 |
-| Icons for launchpads, sections in the feed, "Watch only" instead of "Test" | Built                                                                                                                 |
-| Coins that nearly meet the rules are contenders                            | Built                                                                                                                 |
-| Agents read the whole feed as one list                                     | Built                                                                                                                 |
-| Profitable from 50% wins, real money recommended from 60%                  | Built as checks. Needs results                                                                                        |
-| The loop also tries sizes, targets and how many days to hold               | Not started, steps 5, 6 and 12                                                                                        |
-| A published baseline of what was learned, for new users                    | Not started. Needs enough results                                                                                     |
-| Heads-up at 80% and 90% of a limit, and work goes on after the reset       | Built                                                                                                                 |
-| Paper trades say what is held, by which strategy and what sells it         | Built                                                                                                                 |
-| The best local model works by default, named after the model               | Built                                                                                                                 |
-| Confirm which traders really make money, and find more of them             | Built: worked out from their own trades. A public Telegram channel adds more                                          |
-| Low slippage, on paper and for real buys                                   | Built, 1% unless changed. The rise since the decision counts too                                                      |
-| The cloud decides on buying and selling while it has usage left            | Built                                                                                                                 |
-| Trading ideas from two videos                                              | Built as three candidates in the lab. They need five-minute prices, which are still being collected                   |
-| Stops and targets that were passed while the app was off                   | Built: found in the candles of that time, sold at the price of then                                                   |
-| Cloud models in a tidy list: providers left, details right                 | Built                                                                                                                 |
-| Models read what the desk measured before each question                    | Built, with a test of whether it helps. Choosing a strategy and the feed get results already                          |
-| Squarer buttons and switches, each corner a little different               | Built                                                                                                                 |
-| Top row of the screen lined up                                             | Built                                                                                                                 |
-| Feed prices stay fresh while a trade is open                               | Built: every 8 seconds, was up to 70                                                                                  |
-| Coin pictures in the feed, on the coin's page and in open trades           | Built. Only pictures kept by Jupiter are loaded                                                                       |
-| The activity names the local model that was in use                         | Built                                                                                                                 |
-| Splash screen and guided first start with a character                      | Not started. Comes last                                                                                               |
-| Hourly, daily, monthly, yearly and all-time tests: back, blind and future  | Results per period, backtests and blind test at three lengths built, v0.8.0. The future test for longer trades is not |
-| More strategies with evidence that they work                               | Not started, step 6                                                                                                   |
-| Optional sign-in for Gemini and ChatGPT                                    | Not started, step 8                                                                                                   |
-| Loop may use Claude up to 95% of the week                                  | Not started, step 12                                                                                                  |
-| Tested 8 hours a day                                                       | Not started, step 13                                                                                                  |
-| Trial: a week on paper, then a week with the user's small wallet           | Not started, step 13                                                                                                  |
-| PDF report by e-mail on day 14, once                                       | Not started, step 13                                                                                                  |
+| Request                                                                     | Status                                                                                                                |
+| --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| One $100 pool, refilled when empty, refills counted                         | Done, v0.5.0                                                                                                          |
+| The strategy's name changes smoothly                                        | Done, v0.5.0                                                                                                          |
+| Agents wrap around the feed, a switch per model, dimmed when out            | Done, v0.5.0                                                                                                          |
+| The fastest possible chart                                                  | Done, v0.5.0: 0.03 s for the top coins                                                                                |
+| $1M about an hour after it was made is a scam                               | Done, v0.4.0                                                                                                          |
+| Smaller coins below the others, only to look at                             | Done, v0.4.0                                                                                                          |
+| Database, price guard, void the false trade                                 | Done, v0.2.0                                                                                                          |
+| Public repository, protected branches, no GitHub Actions                    | Done                                                                                                                  |
+| README with pictures after every approved batch                             | Done each time                                                                                                        |
+| Every variable has a real type, no `any`                                    | Done, v0.3.0                                                                                                          |
+| Which exchanges list a coin, by its address                                 | Done, v0.6.0                                                                                                          |
+| Follow coins that are not bought, and learn from every no                   | Built, v0.7.0                                                                                                         |
+| Searching and sorting on a cheap model, analysis on a strong one            | Models are compared on the same questions now, v0.7.0. Choosing follows from the results, step 8                      |
+| Cost, speed and accuracy of each model in the database                      | Built, v0.7.0                                                                                                         |
+| No made-up data, wrong data removed, the rest kept forever                  | Built, v0.7.0                                                                                                         |
+| Market mood, coins to watch, projects that pay holders back                 | Built, v0.7.0                                                                                                         |
+| The most important data in charts                                           | First charts built, v0.7.0. The rest in step 11                                                                       |
+| Agents take part in the tests, and the loop learns from it                  | Not started, steps 6 and 12. Following coins and comparing models already grade the agents on live prices             |
+| AI models on this computer: use, compare, refuse, search, download          | Built. Answers proven on the processor; on the graphics card once it is free                                          |
+| Cloud and local shown apart                                                 | Built                                                                                                                 |
+| Local models as quick as the cloud                                          | Measured: 0.8 s (4B) and 1.2 s (9B) against 1.7 s for Sonnet. Accuracy is being measured                              |
+| Every model compared, cloud and local, for the analytics                    | Built                                                                                                                 |
+| What a local model costs: context, compression, RAM, GPU, processor         | Built                                                                                                                 |
+| A file with what matters when the context is compressed too often           | Built. Not needed so far: every question fitted                                                                       |
+| Models in "local models", move to another drive, delete to the recycle bin  | Built                                                                                                                 |
+| Used-up limits at 100%, warning at 95%, asleep at 98%                       | Built                                                                                                                 |
+| Take over and trade on paper by hand, saved coins, chart ranges             | Built                                                                                                                 |
+| Icons for launchpads, sections in the feed, "Watch only" instead of "Test"  | Built                                                                                                                 |
+| Coins that nearly meet the rules are contenders                             | Built                                                                                                                 |
+| Agents read the whole feed as one list                                      | Built                                                                                                                 |
+| Profitable from 50% wins, real money recommended from 60%                   | Built as checks. Needs results                                                                                        |
+| The loop also tries sizes, targets and how many days to hold                | Not started, steps 5, 6 and 12                                                                                        |
+| A published baseline of what was learned, for new users                     | Not started. Needs enough results                                                                                     |
+| Heads-up at 80% and 90% of a limit, and work goes on after the reset        | Built                                                                                                                 |
+| Paper trades say what is held, by which strategy and what sells it          | Built                                                                                                                 |
+| The best local model works by default, named after the model                | Built                                                                                                                 |
+| Confirm which traders really make money, and find more of them              | Built: worked out from their own trades. A public Telegram channel adds more                                          |
+| Low slippage, on paper and for real buys                                    | Built, 1% unless changed. The rise since the decision counts too                                                      |
+| The cloud decides on buying and selling while it has usage left             | Built                                                                                                                 |
+| Trading ideas from two videos                                               | Built as three candidates in the lab. They need five-minute prices, which are still being collected                   |
+| Stops and targets that were passed while the app was off                    | Built: found in the candles of that time, sold at the price of then                                                   |
+| Cloud models in a tidy list: providers left, details right                  | Built                                                                                                                 |
+| Models read what the desk measured before each question                     | Built, with a test of whether it helps. Choosing a strategy and the feed get results already                          |
+| Squarer buttons and switches, each corner a little different                | Built                                                                                                                 |
+| Top row of the screen lined up                                              | Built                                                                                                                 |
+| Feed prices stay fresh while a trade is open                                | Built: every 8 seconds, was up to 70                                                                                  |
+| Coin pictures in the feed, on the coin's page and in every list of the desk | Built. Only pictures kept by Jupiter are loaded                                                                       |
+| The activity names the local model that was in use                          | Built                                                                                                                 |
+| What is held now, in the top row with a way to the details                  | Built                                                                                                                 |
+| Splash screen and guided first start with a character                       | Not started. Comes last                                                                                               |
+| Hourly, daily, monthly, yearly and all-time tests: back, blind and future   | Results per period, backtests and blind test at three lengths built, v0.8.0. The future test for longer trades is not |
+| More strategies with evidence that they work                                | Not started, step 6                                                                                                   |
+| Optional sign-in for Gemini and ChatGPT                                     | Not started, step 8                                                                                                   |
+| Loop may use Claude up to 95% of the week                                   | Not started, step 12                                                                                                  |
+| Tested 8 hours a day                                                        | Not started, step 13                                                                                                  |
+| Trial: a week on paper, then a week with the user's small wallet            | Not started, step 13                                                                                                  |
+| PDF report by e-mail on day 14, once                                        | Not started, step 13                                                                                                  |
 
 ## Decisions that wait for the user
 

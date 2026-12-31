@@ -1034,6 +1034,8 @@ export interface DeskSnapshot {
   lookResults: LookResult[]
   trialScores: TrialScore[]
   briefing: { score: BriefingScore | null; isUsed: boolean }
+  /** Pictures of the coins this page names, by address. Missing: none is known. */
+  pictures: Record<string, string>
   saved: SavedCoinRow[]
   /** null: not read yet. */
   mood: MarketMood | null

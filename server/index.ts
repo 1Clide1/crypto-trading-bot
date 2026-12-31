@@ -30,7 +30,9 @@ import { SignIns } from './agents/signIn.ts'
 import {
   alsoFollow,
   fetchCoins,
+  findPictures,
   latestCoins,
+  picturesOf,
   chartBars,
   screenCoins,
   screenPrices,
@@ -369,6 +371,12 @@ async function refreshLaunchpads() {
     )
   }
 }
+const lastLook = { at: 0 }
+function lookForPictures() {
+  if (Date.now() - lastLook.at < 60_000) return
+  lastLook.at = Date.now()
+  void findPictures(namedOn(desk.snapshot())).catch(() => {})
+}
 const lastHealth = { isUp: store.health.isUp }
 /** Says once when the database goes away or comes back, and takes in what was missed. */
 function onStoreChange() {
@@ -501,6 +509,7 @@ setInterval(() => {
   void trials.work().catch(() => {})
   void walletWatch.work().catch(() => {})
   void walletChannels.work().catch(() => {})
+  if (clients.size) lookForPictures()
   void saved.work().catch(() => {})
   void marketWatch.work().catch(() => {})
   void candleLog.work().catch(() => {})
@@ -585,8 +594,15 @@ const settingsSchema: z.ZodType<Settings> = z
     'Minimum market cap must be below the maximum.',
   )
 
-const snapshot = () => ({
-  ...desk.snapshot(),
+type Named = Pick<ReturnType<Desk['snapshot']>, 'positions' | 'trades' | 'decisions' | 'rejections'>
+const namedOn = ({ positions, trades, decisions, rejections }: Named) => [
+  ...new Set([positions, trades, decisions, rejections].flat().map(({ mint }) => mint)),
+]
+const snapshot = () => {
+  const own = desk.snapshot()
+  return { ...own, pictures: picturesOf(namedOn(own)), ...others() }
+}
+const others = () => ({
   marketFeed: marketFeed.current,
   pickResults: picks.results,
   lookResults: looks.results,

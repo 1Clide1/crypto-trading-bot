@@ -48,6 +48,30 @@ describe('coins the app has met', () => {
     expect(question).toContain(address('B'))
     expect(question).not.toContain(address('A'))
   })
+  it('keep their pictures, only for the coins that are asked about', async () => {
+    const icon = 'https://static.datapi.jup.ag/b'
+    const { feed, load } = await setup(
+      () => new Response(JSON.stringify([{ ...row(address('B')), icon }])),
+    )
+    feed.alsoFollow(() => [address('B')])
+    await load()
+    // A has none, and C was never seen.
+    const asked = [address('A'), address('B'), address('C')]
+    expect(feed.picturesOf(asked)).toEqual({ [address('B')]: icon })
+    expect(feed.picturesOf([address('A')])).toEqual({})
+  })
+  it('that left the lists are looked up once for their picture', async () => {
+    const icon = 'https://static.datapi.jup.ag/b'
+    const { asked, feed } = await setup(
+      () => new Response(JSON.stringify([{ ...row(address('B')), icon }])),
+    )
+    const named = [address('B'), address('C')]
+    await feed.findPictures(named)
+    // C has none, which is no reason to ask every minute.
+    await feed.findPictures(named)
+    expect(asked).toHaveLength(1)
+    expect(feed.picturesOf(named)).toEqual({ [address('B')]: icon })
+  })
   it('do not take the lists along when they cannot be read', async () => {
     const { feed, load } = await setup(() => new Response('busy', { status: 500 }))
     feed.alsoFollow(() => [address('B')])
