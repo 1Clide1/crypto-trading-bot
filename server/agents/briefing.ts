@@ -65,6 +65,14 @@ export function briefingOf({ pool, strategies, groups, looks, own }: BriefingFac
   )
 }
 
+/** "sonnet" is any Sonnet, so of several versions the newest counts: it is the one that is asked. */
+export function ownScore(scores: TrialScore[], model: string): TrialScore | undefined {
+  return scores
+    .filter((score) => score.model === model || score.model.includes(`-${model}-`))
+    .toSorted((left, right) => left.model.localeCompare(right.model, 'en', { numeric: true }))
+    .at(-1)
+}
+
 /** It stays in use until enough answers show that a model does worse with it. */
 export const isBriefingWorse = (score: BriefingScore | null): boolean =>
   score !== null &&

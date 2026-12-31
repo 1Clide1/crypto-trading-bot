@@ -5,6 +5,7 @@ import {
   LONGEST_BRIEFING,
   briefingOf,
   isBriefingWorse,
+  ownScore,
 } from '../server/agents/briefing.ts'
 import type { BriefingFacts } from '../server/agents/briefing.ts'
 import { Judges } from '../server/agents/judges.ts'
@@ -12,7 +13,7 @@ import type { AskFn } from '../server/agents/judges.ts'
 import { UsageTracker } from '../server/agents/usage.ts'
 import { Store } from '../server/store.ts'
 import { DEFAULT_SETTINGS } from '../shared/types.ts'
-import type { GroupRecord, StrategyRecord } from '../shared/types.ts'
+import type { GroupRecord, StrategyRecord, TrialScore } from '../shared/types.ts'
 import { candidate } from './engine/helpers.ts'
 import { between, holds } from './properties/check.ts'
 
@@ -59,6 +60,15 @@ describe('what a model reads before a question', () => {
       },
     )
     expect(Math.min(seen.few, seen.enough, seen.long)).toBeGreaterThan(10)
+  })
+  it('tells a model how its newest version did, not an older one', () => {
+    const names = [
+      ...['claude-sonnet-5-10', 'claude-sonnet-4-9', 'claude-sonnet-5-6', 'claude-haiku-9-9'],
+    ]
+    const scores = names.map((model) => ({ model })) as TrialScore[]
+    expect(ownScore(scores, 'sonnet')!.model).toBe('claude-sonnet-5-10')
+    expect(ownScore(scores, 'claude-sonnet-4-9')!.model).toBe('claude-sonnet-4-9')
+    expect(ownScore(scores, 'opus')).toBeUndefined()
   })
   it('stops only when enough answers show that it makes a model worse', () => {
     const score = (graded: number, withError: number | null, withoutError: number | null) =>

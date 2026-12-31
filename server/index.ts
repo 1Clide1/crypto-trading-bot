@@ -22,7 +22,7 @@ import { APP_DATABASE } from './db/setup.ts'
 import { whatWeThinkOf } from './engine/funnel.ts'
 import { priceGuard } from './engine/priceGuard.ts'
 import { UsageTracker } from './agents/usage.ts'
-import { briefingOf, isBriefingWorse } from './agents/briefing.ts'
+import { briefingOf, isBriefingWorse, ownScore } from './agents/briefing.ts'
 import { Judges } from './agents/judges.ts'
 import { closeClaude } from './agents/claude.ts'
 import { closeGrok } from './agents/grok.ts'
@@ -271,9 +271,7 @@ const desk: Desk = new Desk({
             : []),
           { name: 'Bought by tracked traders', result: lookFor('wallets') },
         ],
-        own: trials.scores.find(
-          (score) => score.model === model || score.model.includes(`-${model}-`),
-        ),
+        own: ownScore(trials.scores, model),
       })
     },
   terminal,
