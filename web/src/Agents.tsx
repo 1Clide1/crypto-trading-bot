@@ -1,7 +1,7 @@
-import { useState } from 'react'
-import type { CSSProperties } from 'react'
-import type { AgentActivity, DeskSnapshot, ProviderId } from '../../shared/types.ts'
-import { Button, MODEL, Problem, post, useAction } from './lib.tsx'
+import { useLayoutEffect, useRef, useState } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
+import type { AgentActivity, DeskSnapshot, ProviderId, ProviderUsage } from '../../shared/types.ts'
+import { MODEL, when } from './lib.tsx'
 
 /** Each kind of work has its own colour, whichever model does it. */
 const CATCH = { name: 'Looks for the catch', color: 'var(--pink)' }
@@ -27,10 +27,11 @@ const IDLE: Record<string, string> = {
 }
 const FRESH_MS = 10 * 60_000
 
-type Mood = 'asleep' | 'resting' | 'thinking' | 'keen' | 'doubtful' | 'worried'
+type Mood = 'asleep' | 'spent' | 'resting' | 'thinking' | 'keen' | 'doubtful' | 'worried'
 
-function moodOf(agent: AgentActivity, connected: boolean): Mood {
-  if (!connected) return 'asleep'
+function moodOf(agent: AgentActivity, usage: ProviderUsage | undefined): Mood {
+  if (!usage?.configured) return 'asleep'
+  if (usage.level === 'stop') return 'spent'
   if (agent.thinkingAbout.length) return 'thinking'
   if (agent.problem) return 'worried'
   if (!agent.said || Date.now() - agent.said.at > FRESH_MS) return 'resting'
@@ -39,6 +40,7 @@ function moodOf(agent: AgentActivity, connected: boolean): Mood {
 
 const MOUTH: Record<Mood, string> = {
   asleep: 'M42 66 Q50 69 58 66',
+  spent: 'M42 67 Q50 65 58 67',
   resting: 'M41 64 Q50 70 59 64',
   thinking: 'M45 67 Q50 64 55 67',
   keen: 'M37 62 Q50 77 63 62',
@@ -88,11 +90,11 @@ const FIZZ = [
 function Character({ agent, mood }: { agent: AgentActivity; mood: Mood }) {
   const { color } = jobOf(agent)
   const id = `${agent.provider}-${agent.seat}`
-  const isAsleep = mood === 'asleep'
+  const isAsleep = mood === 'asleep' || mood === 'spent'
   const glance = mood === 'thinking' ? -3 : 0
   return (
     <div
-      className={`relative mt-3 size-30 shrink-0 ${isAsleep ? 'opacity-60 saturate-50' : ''}`}
+      className={`relative mt-3 size-30 shrink-0 ${mood === 'asleep' ? 'opacity-60 saturate-50' : ''}`}
       style={{ '--job': color } as CSSProperties}
     >
       <span className={`aura ${mood === 'thinking' || mood === 'keen' ? 'aura-bright' : ''}`} />
@@ -187,6 +189,10 @@ function speech(agent: AgentActivity, mood: Mood, desk: DeskSnapshot): string {
     return desk.signIns[agent.provider].waiting
       ? 'Approve me in your browser and I will wake up.'
       : 'Zzz. Sign me in and I will wake up.'
+  if (mood === 'spent') {
+    const until = desk.usage.find(({ provider }) => provider === agent.provider)?.resetsAt
+    return `Out of usage.${until ? ` Back ${when(until)}.` : ''}`
+  }
   if (mood === 'thinking') return `Looking at ${agent.thinkingAbout.join(' and ')}`
   if (mood === 'worried') return `Something went wrong: ${agent.problem}`
   if (agent.said && mood !== 'resting') return agent.said.text
@@ -251,11 +257,13 @@ function Speech({ words }: { words: Words }) {
 
 function Agent({ agent, desk }: { agent: AgentActivity; desk: DeskSnapshot }) {
   const usage = desk.usage.find((entry) => entry.provider === agent.provider)
-  const mood = moodOf(agent, usage?.configured === true)
+  const mood = moodOf(agent, usage)
   const said = mood === 'keen' || mood === 'doubtful' ? agent.said : null
   const { name, color } = jobOf(agent)
   return (
-    <li className="flex min-w-0 flex-col items-center">
+    <div
+      className={`mx-auto flex max-w-60 min-w-0 flex-col items-center transition duration-500 ${mood === 'spent' ? 'opacity-45 grayscale' : ''}`}
+    >
       <Speech
         words={{
           text: speech(agent, mood, desk),
@@ -274,37 +282,106 @@ function Agent({ agent, desk }: { agent: AgentActivity; desk: DeskSnapshot }) {
           {name}
         </span>
       </p>
-    </li>
+    </div>
   )
 }
 
-/** One model's agents, hovering beside the trading screen. */
-export function AgentTeam({ provider, desk }: { provider: ProviderId; desk: DeskSnapshot }) {
-  const { error, busy, run } = useAction()
-  const connected = desk.usage.some((usage) => usage.provider === provider && usage.configured)
-  const { waiting } = desk.signIns[provider]
+/** The feed is this many columns wide, so one, two or three agents under it all fit evenly. */
+const FEED_COLUMNS = 6
+
+/** Left, right and under the feed, as evenly as it goes. */
+export function placesAround(count: number): { column: string; row: string }[] {
+  const perSide = Math.ceil(count / 3)
+  const under = Math.max(0, count - 2 * perSide)
+  return Array.from({ length: count }, (_, index) => {
+    if (index < 2 * perSide)
+      return { column: index % 2 ? '-2' : '1', row: String(Math.floor(index / 2) + 1) }
+    const width = Math.floor(FEED_COLUMNS / under)
+    const from = 2 + (index - 2 * perSide) * width
+    return { column: `${from} / span ${width}`, row: String(perSide + 1) }
+  })
+}
+
+interface Spot {
+  left: number
+  top: number
+}
+/** Where it stands inside the ring, so scrolling the page does not count as moving. */
+const spotOf = ({ offsetLeft, offsetTop }: HTMLElement): Spot => ({
+  left: offsetLeft,
+  top: offsetTop,
+})
+
+/** Moves whatever changed its place smoothly from where it was. */
+function useGlide() {
+  const ring = useRef<HTMLDivElement>(null)
+  const before = useRef<Map<string, Spot> | null>(null)
+  useLayoutEffect(() => {
+    const items = [...(ring.current?.querySelectorAll<HTMLElement>('[data-glide]') ?? [])]
+    const now = new Map(items.map((item) => [item.dataset['glide'] ?? '', spotOf(item)]))
+    const isStill = matchMedia('(prefers-reduced-motion: reduce)').matches
+    // Nothing moves on the first drawing, or when the window changes size without a new agent.
+    const isSameTeam = before.current?.size === now.size
+    if (before.current && !isSameTeam && !isStill)
+      for (const item of items) {
+        const [from, to] = [before.current.get(item.dataset['glide'] ?? ''), spotOf(item)]
+        if (from)
+          item.animate(
+            [
+              { translate: `${from.left - to.left}px ${from.top - to.top}px` },
+              { translate: '0 0' },
+            ],
+            { duration: 700, easing: 'cubic-bezier(0.3, 1, 0.4, 1)' },
+          )
+        else
+          item.animate(
+            [
+              { opacity: 0, scale: '0.7' },
+              { opacity: 1, scale: '1' },
+            ],
+            {
+              duration: 450,
+              easing: 'cubic-bezier(0.3, 1.3, 0.5, 1)',
+            },
+          )
+      }
+    before.current = now
+  })
+  return ring
+}
+
+/** The trading screen, with the agents of every model that is switched on around it. */
+export function AgentRing({ desk, children }: { desk: DeskSnapshot; children: ReactNode }) {
+  const isOn = (provider: ProviderId) => desk.settings.providers[provider]
+  const agents = desk.agents.filter(({ provider }) => isOn(provider))
+  // One of each model in turn, so every side of the feed has a mix.
+  const teams = [...Map.groupBy(agents, ({ provider }) => provider).values()]
+  const mixed = Array.from(
+    { length: Math.max(0, ...teams.map((team) => team.length)) },
+    (_, turn) => teams.flatMap((team) => team[turn] ?? []),
+  ).flat()
+  const places = placesAround(mixed.length)
+  const rows = Math.ceil(mixed.length / 3)
+  const ring = useGlide()
   return (
-    <div className="flex min-w-0 flex-col gap-2">
-      {!connected && (
-        <Button
-          look="main"
-          disabled={busy || waiting}
-          onClick={() => void run(() => post('models/sign-in', { provider }))}
+    <div
+      ref={ring}
+      className="ring-grid"
+      style={{ '--feed-rows': `1 / span ${Math.max(1, rows)}` } as CSSProperties}
+    >
+      <div className="ring-feed flex min-w-0">{children}</div>
+      {mixed.map((agent, index) => (
+        <div
+          key={`${agent.provider} ${agent.seat}`}
+          data-glide={`${agent.provider} ${agent.seat}`}
+          className="ring-agent self-center"
+          style={
+            { '--column': places[index]!.column, '--row': places[index]!.row } as CSSProperties
+          }
         >
-          {waiting ? 'Waiting for approval' : `Sign in to ${MODEL[provider]}`}
-        </Button>
-      )}
-      <Problem>{error ?? desk.signIns[provider].error}</Problem>
-      <ul
-        aria-label={`${MODEL[provider]} agents`}
-        className="grid flex-1 grid-cols-3 content-around gap-3 xl:grid-cols-1"
-      >
-        {desk.agents
-          .filter((agent) => agent.provider === provider)
-          .map((agent) => (
-            <Agent key={agent.seat} agent={agent} desk={desk} />
-          ))}
-      </ul>
+          <Agent agent={agent} desk={desk} />
+        </div>
+      ))}
     </div>
   )
 }

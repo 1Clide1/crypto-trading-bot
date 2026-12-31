@@ -16,7 +16,6 @@ import {
   post,
   price,
   share,
-  signed,
   tone,
   usd,
   useAction,
@@ -81,7 +80,7 @@ function Row({ coin, act }: { coin: FeedCoin; act: Act }) {
         type="button"
         data-target={`coin:${coin.mint}`}
         onClick={() => act('open', coin.mint)}
-        className="grid min-h-18 w-full grid-cols-[3rem_minmax(0,1.9fr)_repeat(3,minmax(0,1fr))] items-center gap-x-4 border-t border-line px-5 py-1.5 text-left hover:bg-well md:grid-cols-[3rem_minmax(0,2.6fr)_repeat(4,minmax(0,0.8fr))_minmax(0,1.1fr)]"
+        className="grid min-h-18 w-full grid-cols-[2rem_minmax(0,1fr)_5.2rem_4.2rem] items-center gap-x-4 border-t border-line px-5 py-1.5 text-left hover:bg-well md:grid-cols-[3rem_minmax(0,2.6fr)_repeat(4,minmax(0,0.8fr))_minmax(0,1.1fr)]"
       >
         <b
           className={`text-lg leading-none ${coin.status === 'done' || coin.status === 'small' ? 'text-soft' : ''}`}
@@ -89,8 +88,8 @@ function Row({ coin, act }: { coin: FeedCoin; act: Act }) {
           {Math.round(coin.priority)}
         </b>
         <span className="min-w-0">
-          <span className="flex items-baseline gap-2">
-            <b className="truncate text-[15px] leading-tight" title={coin.name}>
+          <span className="flex flex-wrap items-baseline gap-x-2">
+            <b className="max-w-full truncate text-[15px] leading-tight" title={coin.name}>
               {coin.symbol}
             </b>
             {coin.status === 'ready' && (
@@ -108,11 +107,12 @@ function Row({ coin, act }: { coin: FeedCoin; act: Act }) {
             )}
             {coin.earlyRise === 'unchecked' && coin.status !== 'small' && (
               <b className="shrink-0 rounded-full bg-well px-2 text-[13px] leading-tight">
-                Early rise not checked
+                <span className="max-md:hidden">Early rise not checked</span>
+                <span className="md:hidden">Not checked</span>
               </b>
             )}
             {coin.launchpadId && (
-              <span className="shrink-0 text-[13px] leading-tight text-soft">
+              <span className="shrink-0 text-[13px] leading-tight text-soft max-md:hidden">
                 {nameOfLaunchpad(coin.launchpadId)}
               </span>
             )}
@@ -139,7 +139,7 @@ function Row({ coin, act }: { coin: FeedCoin; act: Act }) {
         </span>
         <span className="text-right max-md:hidden">{big(coin.liquidityUsd)}</span>
         {/* A new key restarts the flash each time the price changes. */}
-        <span key={coin.priceUsd} className={`rounded-md px-1 text-right ${moved}`}>
+        <span key={coin.priceUsd} className={`rounded-md px-1 text-right max-md:hidden ${moved}`}>
           {price(coin.priceUsd)}
         </span>
         <b className={`text-right ${tone(coin.change5mPct ?? 0)}`}>{pct(coin.change5mPct)}</b>
@@ -162,31 +162,28 @@ function Row({ coin, act }: { coin: FeedCoin; act: Act }) {
   )
 }
 
-/** Paper profit so far, and what each strategy makes on every coin it wants, bought or not. */
-function Profit({ desk }: { desk: DeskSnapshot }) {
-  const profit = desk.accounts.reduce(
-    (total, account) => total + account.equityUsd - account.startUsd,
-    0,
-  )
+/** What each strategy makes on every coin it wants, bought or not. This decides which one is next. */
+function Tried({ desk }: { desk: DeskSnapshot }) {
   return (
     <dl className="flex flex-wrap gap-x-7 gap-y-1 px-5 pt-3">
-      <div>
-        <dt className="text-[13px] text-soft">Paper profit</dt>
-        <dd className={`text-lg leading-tight font-semibold ${tone(profit)}`}>{signed(profit)}</dd>
-      </div>
-      {desk.strategyRecord.map(({ strategy, measured, avgPct, following }) => (
-        <div key={strategy}>
-          <dt className="text-[13px] text-soft">{STRATEGY[strategy]} per coin</dt>
-          <dd className="leading-tight">
-            <b className={`text-lg ${tone(avgPct ?? 0)}`}>
-              {avgPct === null ? 'not yet' : pct(avgPct)}
-            </b>{' '}
-            <span className="text-[13px] text-soft">
-              {avgPct === null ? `${following} being followed` : `${measured} measured`}
-            </span>
-          </dd>
-        </div>
-      ))}
+      {desk.strategyRecord.map(({ strategy, measured, avgPct, following }) => {
+        const isInCharge = strategy === desk.pool.strategy
+        return (
+          <div key={strategy}>
+            <dt className={`text-[13px] ${isInCharge ? 'font-semibold' : 'text-soft'}`}>
+              {STRATEGY[strategy]} {isInCharge ? 'trades the pool' : 'without money'}
+            </dt>
+            <dd className="leading-tight">
+              <b className={`text-lg ${tone(avgPct ?? 0)}`}>
+                {avgPct === null ? 'not yet' : pct(avgPct)}
+              </b>{' '}
+              <span className="text-[13px] text-soft">
+                {avgPct === null ? `${following} being followed` : `per coin, ${measured} coins`}
+              </span>
+            </dd>
+          </div>
+        )
+      })}
     </dl>
   )
 }
@@ -213,7 +210,7 @@ function Feed({ desk, act }: { desk: DeskSnapshot; act: Act }) {
   }, [scroll, isFiltered])
   return (
     <>
-      <Profit desk={desk} />
+      <Tried desk={desk} />
       <div className="flex flex-wrap items-center gap-2 px-5 pt-3">
         <div role="group" aria-label="Show coins worth" className="flex flex-wrap gap-1">
           {[{ id: null, label: 'All sizes' }, ...CAP_GROUPS, SMALL_GROUP].map(({ id, label }) => (
@@ -242,12 +239,14 @@ function Feed({ desk, act }: { desk: DeskSnapshot; act: Act }) {
           ))}
         </select>
       </div>
-      <div className="grid grid-cols-[3rem_minmax(0,1.9fr)_repeat(3,minmax(0,1fr))] gap-x-4 px-5 pt-3 pb-1 text-[13px] text-soft md:grid-cols-[3rem_minmax(0,2.6fr)_repeat(4,minmax(0,0.8fr))_minmax(0,1.1fr)]">
-        <span>Priority</span>
+      <div className="grid grid-cols-[2rem_minmax(0,1fr)_5.2rem_4.2rem] gap-x-4 px-5 pt-3 pb-1 text-[13px] text-soft md:grid-cols-[3rem_minmax(0,2.6fr)_repeat(4,minmax(0,0.8fr))_minmax(0,1.1fr)]">
+        <span>
+          <span className="max-md:hidden">Priority</span>
+        </span>
         <span>Coin, and why it is here</span>
         <span className="text-right">Market cap</span>
         <span className="text-right max-md:hidden">Liquidity</span>
-        <span className="text-right">Price</span>
+        <span className="text-right max-md:hidden">Price</span>
         <span className="text-right">5 minutes</span>
         <span className="max-md:hidden">Trades in 5 minutes</span>
       </div>
@@ -268,9 +267,15 @@ function Feed({ desk, act }: { desk: DeskSnapshot; act: Act }) {
   )
 }
 
-function Candles({ bars, theme }: { bars: Bar[]; theme: string }) {
+const MINUTE_MS = 60_000
+const LOADING_MS = 3_000
+
+/** Draws once, then only moves the last candle, so new prices cost next to nothing. */
+function Candles({ bars, live, theme }: { bars: Bar[]; live: number | null; theme: string }) {
   const box = useRef<HTMLDivElement>(null)
   const drawn = useRef<{ chart: IChartApi; series: ISeriesApi<'Candlestick'> } | null>(null)
+  /** The first candle that is drawn, and the last one as it is now. */
+  const shown = useRef<{ first: number; last: Bar | null }>({ first: 0, last: null })
   useEffect(() => {
     if (!box.current) return
     const css = getComputedStyle(document.documentElement)
@@ -295,17 +300,43 @@ function Candles({ bars, theme }: { bars: Bar[]; theme: string }) {
       priceFormat: { type: 'custom', minMove: 1e-12, formatter: price },
     })
     drawn.current = { chart, series }
+    shown.current = { first: 0, last: null }
     return () => {
       drawn.current = null
       chart.remove()
     }
   }, [theme])
   useEffect(() => {
+    const { series } = drawn.current ?? {}
+    const newest = bars.at(-1)
+    if (!series || !newest) return
     const zone = new Date().getTimezoneOffset() * 60
-    drawn.current?.series.setData(
-      bars.map(({ time, ...bar }) => ({ ...bar, time: (time / 1000 - zone) as UTCTimestamp })),
-    )
-  }, [bars, theme])
+    const drawable = ({ time, ...bar }: Bar) => ({
+      ...bar,
+      time: (time / 1000 - zone) as UTCTimestamp,
+    })
+    const [first] = bars
+    if (shown.current.first !== first!.time || !shown.current.last) {
+      series.setData(bars.map(drawable))
+      shown.current = { first: first!.time, last: newest }
+    }
+    if (live === null) return
+    // The price of now belongs to the candle of this minute, which the source does not have yet.
+    const time = Math.floor(Date.now() / MINUTE_MS) * MINUTE_MS
+    const last = shown.current.last!
+    const candle: Bar =
+      last.time === time
+        ? {
+            ...last,
+            high: Math.max(last.high, live),
+            low: Math.min(last.low, live),
+            close: live,
+          }
+        : { time, open: last.close, high: live, low: live, close: live }
+    if (candle.time < last.time) return
+    series.update(drawable(candle))
+    shown.current.last = candle
+  }, [bars, live, theme])
   return <div ref={box} className="h-[42vh] min-h-72 w-full" />
 }
 
@@ -319,8 +350,11 @@ function CoinPage({
   theme: string
 }) {
   const { details, bars } = coin
+  const now = useNow()
   const live = desk.marketFeed.coins.find((entry) => entry.mint === details.mint)
   const held = desk.positions.filter((position) => position.mint === details.mint)
+  // An open trade is priced every 3 seconds, the feed every 8.
+  const newest = held[0]?.lastPrice ?? live?.priceUsd ?? null
   const holdings = held.map((position) => {
     const gain = (position.lastPrice / position.entryPrice - 1) * 100
     return `${STRATEGY[position.strategy]} holds ${usd(position.costUsd)}, ${pct(gain)}`
@@ -341,16 +375,18 @@ function CoinPage({
     <div className="px-5 pb-4">
       <div className="flex flex-wrap items-baseline gap-x-4 pt-3">
         <h2 className="text-3xl leading-none font-semibold">{details.symbol}</h2>
-        <b className="text-xl leading-none">{price(live?.priceUsd ?? details.priceUsd)}</b>
+        <b className="text-xl leading-none">{price(newest ?? details.priceUsd)}</b>
         <b className={tone(details.m5.priceChangePct ?? 0)}>
           {pct(details.m5.priceChangePct)} in 5 minutes
         </b>
       </div>
       {bars.length ? (
-        <Candles bars={bars} theme={theme} />
+        <Candles key={details.mint} bars={bars} live={newest} theme={theme} />
       ) : (
         <p className="grid h-[42vh] min-h-72 place-items-center text-soft">
-          No price history for this coin yet.
+          {now - coin.barsAt < LOADING_MS
+            ? 'Loading the price history.'
+            : 'No price history yet. Trying again.'}
         </p>
       )}
       <dl className="mt-2 grid grid-cols-2 gap-x-6 gap-y-2 sm:grid-cols-4">
@@ -399,11 +435,20 @@ export function Terminal({ desk, theme }: { desk: DeskSnapshot; theme: string })
         )}
         {page === 'feed' && (
           <p className="min-w-0">
-            <b>Looking for {desk.tuning ? describePlan(desk.tuning) : 'any strategy'}.</b>{' '}
+            <b>
+              Looking for{' '}
+              {describePlan({
+                prefer: [],
+                launchpad: null,
+                ...desk.tuning,
+                style: desk.pool.strategy,
+              })}
+              .
+            </b>{' '}
             <span className="text-soft">
               {desk.tuning
                 ? `${MODEL[desk.tuning.provider]}: ${desk.tuning.reason}`
-                : 'The agents change this when the results favour something else.'}
+                : 'Only the strategy in charge buys. The agents choose what else comes first.'}
             </span>
           </p>
         )}

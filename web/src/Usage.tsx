@@ -1,9 +1,10 @@
-import type { DeskSnapshot, ProviderUsage } from '../../shared/types.ts'
-import { MODEL, span, useNow, when } from './lib.tsx'
+import type { DeskSnapshot, ProviderId, ProviderUsage } from '../../shared/types.ts'
+import { Button, MODEL, Problem, post, span, useAction, useNow, when } from './lib.tsx'
 
 const BAR = { claude: 'bg-violet', grok: 'bg-sky' }
 
 function status(usage: ProviderUsage, now: number): { text: string; tone: string } {
+  if (!usage.enabled) return { text: 'Switched off', tone: 'text-soft' }
   if (!usage.configured) return { text: 'Not connected', tone: 'text-soft' }
   const reset = usage.resetsAt === null ? '' : `, back in ${span(usage.resetsAt - now)}`
   if (usage.level === 'stop') return { text: `Out of usage${reset}`, tone: 'text-down' }
@@ -14,48 +15,106 @@ function status(usage: ProviderUsage, now: number): { text: string; tone: string
   return { text: 'Plenty left', tone: 'text-up' }
 }
 
-function Meter({ usage, stopPct, now }: { usage: ProviderUsage; stopPct: number; now: number }) {
+/** Off: the model is never asked, and its agents leave the screen. */
+function Switch({
+  usage: { provider, enabled },
+  desk,
+}: {
+  usage: ProviderUsage
+  desk: DeskSnapshot
+}) {
+  const { error, busy, run } = useAction()
+  const { providers } = desk.settings
+  return (
+    <div>
+      <label className="flex cursor-pointer items-center gap-2.5 font-semibold">
+        <input
+          id={`use-${provider}`}
+          type="checkbox"
+          role="switch"
+          className="switch"
+          checked={enabled}
+          disabled={busy}
+          onChange={(event) =>
+            void run(() =>
+              post('settings', { providers: { ...providers, [provider]: event.target.checked } }),
+            )
+          }
+        />
+        {MODEL[provider]}
+      </label>
+      <Problem>{error}</Problem>
+    </div>
+  )
+}
+
+function SignIn({ provider, desk }: { provider: ProviderId; desk: DeskSnapshot }) {
+  const { error, busy, run } = useAction()
+  const { waiting, error: refused } = desk.signIns[provider]
+  return (
+    <div className="mt-2">
+      <Button
+        look="main"
+        disabled={busy || waiting}
+        onClick={() => void run(() => post('models/sign-in', { provider }))}
+      >
+        {waiting ? 'Waiting for approval' : `Sign in to ${MODEL[provider]}`}
+      </Button>
+      <Problem>{error ?? refused}</Problem>
+    </div>
+  )
+}
+
+function Meter({
+  usage,
+  desk,
+  stopPct,
+  now,
+}: {
+  usage: ProviderUsage
+  desk: DeskSnapshot
+  stopPct: number
+  now: number
+}) {
   const condition = status(usage, now)
   return (
     <div className="min-w-0 flex-1 basis-64">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-        <h3 className="font-semibold">{MODEL[usage.provider]}</h3>
+      <div className="flex flex-wrap items-center justify-between gap-x-3">
+        <Switch usage={usage} desk={desk} />
         <p className={`text-[13px] ${condition.tone}`}>{condition.text}</p>
       </div>
-      {usage.windows.map((window) => (
-        <div key={window.label} className="mt-1.5">
-          <div
-            role="meter"
-            aria-label={`${MODEL[usage.provider]}, ${window.label}`}
-            aria-valuenow={window.usedPct}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            className="relative h-2.5 overflow-hidden rounded-sm bg-well"
-          >
+      {usage.enabled && !usage.configured && <SignIn provider={usage.provider} desk={desk} />}
+      {usage.enabled &&
+        usage.windows.map((window) => (
+          <div key={window.label} className="mt-1.5">
             <div
-              className={`h-full ${BAR[usage.provider]}`}
-              style={{ width: `${Math.min(100, window.usedPct)}%` }}
-            />
-            <div className="absolute inset-y-0 w-0.5 bg-ink" style={{ left: `${stopPct}%` }} />
+              role="meter"
+              aria-label={`${MODEL[usage.provider]}, ${window.label}`}
+              aria-valuenow={window.usedPct}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              className="relative h-2.5 overflow-hidden rounded-sm bg-well"
+            >
+              <div
+                className={`h-full ${BAR[usage.provider]}`}
+                style={{ width: `${Math.min(100, window.usedPct)}%` }}
+              />
+              <div className="absolute inset-y-0 w-0.5 bg-ink" style={{ left: `${stopPct}%` }} />
+            </div>
+            <div className="mt-0.5 flex flex-wrap justify-between gap-x-3 text-[13px] text-soft">
+              <span>
+                {window.usedPct.toFixed(window.usedPct < 10 ? 1 : 0)}% of {window.label}
+              </span>
+              <span>
+                resets {when(window.resetsAt)} ({span(window.resetsAt - now)})
+              </span>
+            </div>
           </div>
-          <div className="mt-0.5 flex flex-wrap justify-between gap-x-3 text-[13px] text-soft">
-            <span>
-              {window.usedPct.toFixed(window.usedPct < 10 ? 1 : 0)}% of {window.label}
-            </span>
-            <span>
-              resets {when(window.resetsAt)} ({span(window.resetsAt - now)})
-            </span>
-          </div>
-        </div>
-      ))}
-      {usage.windows.length === 0 && (
+        ))}
+      {usage.enabled && usage.configured && usage.windows.length === 0 && (
         <div className="mt-1.5">
           <div className="h-2.5 rounded-sm bg-well" />
-          <p className="mt-0.5 text-[13px] text-soft">
-            {usage.configured
-              ? 'No usage figure yet'
-              : (usage.lastError ?? 'Connect it in Settings')}
-          </p>
+          <p className="mt-0.5 text-[13px] text-soft">No usage figure yet</p>
         </div>
       )}
     </div>
@@ -65,7 +124,9 @@ function Meter({ usage, stopPct, now }: { usage: ProviderUsage; stopPct: number;
 /** Always on screen: how much of each model is used, when it resets, and which one is in use. */
 export function Usage({ desk }: { desk: DeskSnapshot }) {
   const now = useNow()
-  const stopped = desk.usage.some((usage) => usage.configured && usage.level === 'stop')
+  const stopped = desk.usage.some(
+    (usage) => usage.configured && usage.enabled && usage.level === 'stop',
+  )
   return (
     <section aria-label="Model usage" className="glass rounded-2xl px-4 py-3">
       <div className="flex flex-wrap gap-x-8 gap-y-3">
@@ -73,6 +134,7 @@ export function Usage({ desk }: { desk: DeskSnapshot }) {
           <Meter
             key={usage.provider}
             usage={usage}
+            desk={desk}
             stopPct={desk.settings.usageStopPct}
             now={now}
           />

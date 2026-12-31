@@ -105,6 +105,7 @@ export const tone = (change: number) =>
 
 const LOOK = {
   main: 'bg-violet text-on-fill hover:brightness-110',
+  solid: 'bg-panel text-ink hover:brightness-110',
   plain: 'border border-line bg-well text-ink hover:border-ink',
   danger: 'border border-down text-down hover:bg-pink hover:text-on-fill',
 }

@@ -243,7 +243,7 @@ function OpenPosition({ position, desk }: { position: Position; desk: DeskSnapsh
           <b>{position.symbol}</b>{' '}
           <span className="text-soft">
             {STRATEGY[position.strategy]}
-            {position.isPractice && ', practice'}
+            {position.isPractice && ', half size'}
           </span>
         </span>
         <b className={`text-lg leading-none ${tone(move)}`}>{pct(move)}</b>
@@ -299,7 +299,7 @@ export function Trades({ desk }: { desk: DeskSnapshot }) {
                 <b>{trade.symbol}</b>{' '}
                 <span className="text-soft">
                   {STRATEGY[trade.strategy]}
-                  {trade.isPractice && ', practice'}, {EXIT[trade.exitReason]}
+                  {trade.isPractice && ', half size'}, {EXIT[trade.exitReason]}
                 </span>
               </span>
               <span className={tone(trade.pnlUsd)}>

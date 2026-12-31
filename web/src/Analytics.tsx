@@ -1,4 +1,4 @@
-import { LineSeries, createChart } from 'lightweight-charts'
+import { LineSeries, createChart, createSeriesMarkers } from 'lightweight-charts'
 import type { UTCTimestamp } from 'lightweight-charts'
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
@@ -11,10 +11,11 @@ import type {
   PickedBy,
   Projection,
   StrategyId,
+  StrategySwitch,
   TargetRecord,
   Trade,
 } from '../../shared/types.ts'
-import { IDS, LINE, ResultBars, TargetLines } from './Charts.tsx'
+import { LINE, ResultBars, TargetLines } from './Charts.tsx'
 import { Button, EXIT, MODEL, STRATEGY, get, pct, share, signed, tone, usd, when } from './lib.tsx'
 
 interface Backtest {
@@ -30,7 +31,16 @@ interface Backtest {
   }[]
 }
 
-function EquityChart({ points, theme }: { points: EquityPoint[]; theme: string }) {
+/** The pool over time, with every change of strategy and every refill marked. */
+function EquityChart({
+  points,
+  switches,
+  theme,
+}: {
+  points: EquityPoint[]
+  switches: StrategySwitch[]
+  theme: string
+}) {
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!box.current) return
@@ -47,26 +57,31 @@ function EquityChart({ points, theme }: { points: EquityPoint[]; theme: string }
       rightPriceScale: { borderVisible: false },
       timeScale: { borderVisible: false, timeVisible: true },
     })
-    for (const id of IDS) {
-      const series = chart.addSeries(LineSeries, {
-        color: theme === 'dark' ? LINE[id].dark : LINE[id].light,
-        lineWidth: 2,
-        title: STRATEGY[id],
-        priceLineVisible: false,
-      })
-      const bySecond = new Map(
-        points
-          .filter((point) => point.strategy === id)
-          .map((point) => [
-            Math.floor(point.at / 1000) - new Date(point.at).getTimezoneOffset() * 60,
-            point.equityUsd,
-          ]),
-      )
-      series.setData([...bySecond].map(([time, value]) => ({ time: time as UTCTimestamp, value })))
-    }
+    const secondOf = (at: number) =>
+      (Math.floor(at / 1000) - new Date(at).getTimezoneOffset() * 60) as UTCTimestamp
+    const series = chart.addSeries(LineSeries, {
+      color: theme === 'dark' ? LINE.scalp.dark : LINE.scalp.light,
+      lineWidth: 2,
+      priceLineVisible: false,
+    })
+    const bySecond = new Map(points.map(({ at, equityUsd }) => [secondOf(at), equityUsd]))
+    series.setData([...bySecond].map(([time, value]) => ({ time, value })))
+    createSeriesMarkers(
+      series,
+      switches
+        .filter(({ at }) => at >= (points[0]?.at ?? 0))
+        .toReversed()
+        .map(({ at, to, trigger }) => ({
+          time: secondOf(at),
+          position: 'aboveBar' as const,
+          shape: trigger === 'refill' ? ('square' as const) : ('circle' as const),
+          color: color(trigger === 'refill' ? '--pink' : '--sky'),
+          text: trigger === 'refill' ? 'New $100' : STRATEGY[to],
+        })),
+    )
     chart.timeScale().fitContent()
     return () => chart.remove()
-  }, [points, theme])
+  }, [points, switches, theme])
   return <div ref={box} className="h-72 w-full" />
 }
 
@@ -206,6 +221,7 @@ function download(trades: Trade[]) {
     'mint',
     'strategy',
     'pickedBy',
+    'pool',
     'isPractice',
     'exitReason',
     'costUsd',
@@ -441,7 +457,7 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
       </Section>
       <Section
         title="If results stay the same"
-        note="Repeats each strategy’s own results so far at the same pace. Nine times out of ten the balance should land inside the range, but only if the market keeps behaving the same way."
+        note="Repeats the results of the strategy in charge at the same pace. Nine times out of ten the balance should land inside the range, but only if the market keeps behaving the same way."
       >
         <Table
           head={[
@@ -457,7 +473,7 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
       </Section>
       {report.equity.length > 1 && (
         <Section title="Paper balance over time">
-          <EquityChart points={report.equity} theme={theme} />
+          <EquityChart points={report.equity} switches={desk.switches} theme={theme} />
         </Section>
       )}
       <Section
@@ -592,7 +608,7 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
                 key: trade.id,
                 cells: [
                   trade.symbol,
-                  `${STRATEGY[trade.strategy]}${trade.isPractice ? ', practice' : ''}`,
+                  `${STRATEGY[trade.strategy]}${trade.isPractice ? ', half size' : ''}`,
                   when(trade.openedAt),
                   when(trade.closedAt),
                   usd(trade.costUsd),

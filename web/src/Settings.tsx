@@ -23,13 +23,14 @@ interface Field {
 
 const TRADING: Field[] = [
   {
-    key: 'bankPerStrategyUsd',
-    label: 'Paper money per strategy',
+    key: 'poolStartUsd',
+    label: 'A new pool starts with',
     unit: '$',
-    help: 'Used after you clear results.',
+    help: 'Used when the pool runs empty or you start again.',
   },
-  { key: 'riskPerTradePct', label: 'Most to lose on one trade', unit: '% of balance' },
-  { key: 'maxPositionPct', label: 'Largest single buy', unit: '% of balance' },
+  { key: 'riskPerTradePct', label: 'Most to lose on one trade', unit: '% of the pool' },
+  { key: 'maxCoinPct', label: 'Most in one coin', unit: '% of the pool' },
+  { key: 'maxOpenCoins', label: 'Most coins at once', unit: 'coins' },
   {
     key: 'hardStopPct',
     label: 'Always sell at a loss of',
@@ -357,7 +358,7 @@ function Playbook({ desk }: { desk: DeskSnapshot }) {
               void run(() => post('settings', { practiceBuys: event.target.checked }))
             }
           />
-          Allow practice trades
+          Let strategies that are not proven buy at a lower bar, to learn from
         </label>
         <Problem>{error}</Problem>
       </section>
@@ -385,7 +386,7 @@ function AgentTuning({ desk }: { desk: DeskSnapshot }) {
         Let the agents change the feed and its filters
       </label>
       <p className="max-w-prose text-soft">
-        They choose which strategy and traits come first, and review it every 10 minutes. They can
+        They choose which traits and launchpad come first, and review it every 10 minutes. They can
         be stricter than you about safety, never looser, and cannot change stops, trade sizes, loss
         limits or confidence.
       </p>
@@ -448,7 +449,8 @@ function Trading({ desk }: { desk: DeskSnapshot }) {
       <div>
         <h3 className="text-lg font-semibold">Start again</h3>
         <p className="max-w-prose text-soft">
-          Starts new paper balances. Earlier trades and everything the app learned are kept.
+          Ends this pool and starts a new one. Earlier trades and everything the app learned are
+          kept.
         </p>
         <div className="mt-2 flex flex-wrap gap-2">
           <Button

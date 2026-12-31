@@ -24,9 +24,8 @@ export function View({ desk, theme }: { desk: DeskSnapshot; theme: string }) {
               : 'Live market. Start the agents to watch them work.'}
         </p>
         <Button
-          look={mine ? 'plain' : 'main'}
+          look={mine ? 'solid' : 'main'}
           disabled={busy || !desk.running}
-          className={mine ? 'bg-panel text-ink' : ''}
           onClick={() => void run(() => post(mine ? 'desk/hand-back' : 'desk/take-over'))}
         >
           {mine ? 'Hand back to agents' : 'Take over'}
