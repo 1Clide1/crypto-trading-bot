@@ -52,6 +52,19 @@ export interface Tables {
     top_holders_pct: MaybeExact
     in_feed: boolean | null
   }
+  bundler_checks: {
+    id: string
+    mint: string
+    at: Date
+    source: string
+    wallets: number | null
+    groups: number | null
+    held_pct: MaybeExact
+    launch_bought_pct: MaybeExact
+    direction: string | null
+    problem: string | null
+    group_shares: Json
+  }
   strategies: { id: string; name: string; style: string; evidence: string | null }
   strategy_versions: {
     id: string

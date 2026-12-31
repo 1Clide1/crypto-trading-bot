@@ -5,7 +5,14 @@ import { CAP_GROUPS, MIN_MCAP_USD, capGroupOf } from '../../shared/coinRules.ts'
 import type { CapGroup } from '../../shared/coinRules.ts'
 import { nameOfLaunchpad } from '../../shared/launchpads.ts'
 import { describePlan } from '../../shared/playbook.ts'
-import type { Bar, DeskSnapshot, FeedCoin, EarlyRise, TerminalCoin } from '../../shared/types.ts'
+import type {
+  Bar,
+  BundlerCheck,
+  DeskSnapshot,
+  FeedCoin,
+  EarlyRise,
+  TerminalCoin,
+} from '../../shared/types.ts'
 import {
   Button,
   MODEL,
@@ -22,6 +29,15 @@ import {
   useNow,
 } from './lib.tsx'
 
+const MOVING = { buying: ', buying more', selling: ', selling', steady: '' }
+/** "Probably", because a shared history of transfers proves nothing about who owns a wallet. */
+function describeLinked(check: BundlerCheck | null): string {
+  if (!check) return 'linked wallets not checked yet'
+  if (check.heldPct === null) return 'linked wallets not measurable'
+  if (!check.wallets) return 'no linked wallets found'
+  const groups = check.groups?.length ?? 0
+  return `${check.wallets.toLocaleString()} linked wallets in ${groups} ${groups === 1 ? 'group' : 'groups'} hold ${share(check.heldPct)}${check.direction ? MOVING[check.direction] : ''}`
+}
 const SMALL_GROUP = { id: 'small', label: 'Under $1M' } as const
 const EARLY_RISE: Record<EarlyRise, string> = {
   fine: 'stayed under $1M',
@@ -125,7 +141,7 @@ function Row({ coin, act }: { coin: FeedCoin; act: Act }) {
               ? 'Cost unknown'
               : `Costs about ${share(coin.aboutCostPct)}`}
             , {coin.holderCount?.toLocaleString() ?? 'unknown'} holders, top 10 own{' '}
-            {share(coin.topHoldersPct)}, linked wallets {share(coin.bundledPct)}
+            {share(coin.topHoldersPct)}, {describeLinked(coin.bundlers)}
           </span>
         </span>
         <span className="text-right">
@@ -365,7 +381,13 @@ function CoinPage({
     ['Holders', details.holderCount?.toLocaleString() ?? 'unknown'],
     ['Top holders own', share(details.topHoldersPct)],
     ['Developer owns', share(details.devPct)],
-    ['Held by linked wallets', share(details.bundledPct)],
+    ['Probably linked wallets', describeLinked(details.bundlers ?? null)],
+    [
+      'Bought together at launch',
+      details.bundlers?.launchBoughtPct == null
+        ? 'not known'
+        : share(details.bundlers.launchBoughtPct),
+    ],
     ['Launchpad', details.launchpadId ? nameOfLaunchpad(details.launchpadId) : 'unknown'],
     ['First 90 minutes', EARLY_RISE[details.earlyRise ?? 'unchecked']],
     ['1 hour', pct(details.h1.priceChangePct)],

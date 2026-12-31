@@ -151,6 +151,7 @@ describe.skipIf(!config)('the database', () => {
       '0003_prices_in_feed',
       '0004_early_rise',
       '0005_one_pool',
+      '0006_bundler_groups',
     ])
   }, 170_000)
   beforeEach(async () => {

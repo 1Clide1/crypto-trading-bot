@@ -114,6 +114,30 @@ describe('findings of the fifth review', () => {
     expect(world.desk.positions).toEqual([])
     expect(world.desk.pool.cashUsd).toBeCloseTo(100 + trade!.pnlUsd, 6)
   })
+  it('a real coin is sold even when the sale cannot be saved, and asked for only while it is open', async () => {
+    const world = new DeskWorld()
+    await world.offerOne()
+    const fails = vi.spyOn(world.store, 'addTrade').mockImplementation(() => {
+      throw new Error('The disk is full.')
+    })
+    world.prices.set('CoinA', 0.5)
+    await world.tick()
+    expect(world.sold).toMatchObject([[world.desk.positions[0]!.id, 1, true]])
+    fails.mockRestore()
+    await world.tick()
+    await world.tick()
+    expect(world.sold).toHaveLength(2)
+  })
+  it('a setting never ends the pool in use', () => {
+    const world = new DeskWorld()
+    world.store.savePool({ ...world.desk.pool, cashUsd: 45, equityUsd: 45 })
+    world.crash()
+    const tighter = { ...world.desk.settings, maxCoinPct: 10 }
+    expect(() => world.desk.updateSettings(tighter)).toThrow(/would end/)
+    expect([world.desk.settings.maxCoinPct, world.desk.pool.number]).toEqual([25, 1])
+    world.desk.updateSettings({ ...tighter, maxCoinPct: 20 })
+    expect(world.desk.settings.maxCoinPct).toBe(20)
+  })
   it('a buy costs its money or did not happen, when the app dies in the middle of it', async () => {
     const world = new DeskWorld()
     const dies = vi.spyOn(world.store, 'savePool').mockImplementation(() => {

@@ -1,6 +1,7 @@
 import type { Transaction } from 'kysely'
 import { z } from 'zod'
 import type {
+  BundlerCheck,
   CoinOrigin,
   Decision,
   EquityPoint,
@@ -42,6 +43,7 @@ export interface Records {
   live: LiveLedger
   origin: CoinOrigin
   earlyRise: EarlyRiseRecord
+  bundlerCheck: BundlerCheck
   price: {
     mint: string
     symbol: string
@@ -303,6 +305,22 @@ export const SCHEMAS: { [Name in Kind]: z.ZodType<Records[Name]> } = {
     holdings: z.array(z.unknown()),
     trades: z.array(z.unknown()),
   }) as never,
+  bundlerCheck: z
+    .strictObject({
+      id: text.min(1),
+      mint: text.min(1),
+      symbol: text,
+      at: time,
+      wallets: amount.int().nullable(),
+      groups: z.array(z.strictObject({ wallets: amount.int(), heldPct: percent })).nullable(),
+      heldPct: percent.nullable(),
+      launchBoughtPct: percent.nullable(),
+      direction: z.enum(['buying', 'selling', 'steady']).nullable(),
+      problem: text.nullable(),
+    })
+    .refine(({ heldPct, problem }) => (heldPct === null) === (problem !== null), {
+      error: 'A scan has a result or a problem.',
+    }),
   earlyRise: z.strictObject({
     mint: text.min(1),
     symbol: text,
@@ -368,6 +386,7 @@ export const idOf: { [Name in Kind]: (record: Records[Name]) => string } = {
   live: () => 'ledger',
   origin: (record) => record.mint,
   earlyRise: (record) => record.mint,
+  bundlerCheck: (record) => record.id,
   price: (record) => `${record.mint}:${record.at}`,
   uptime: (record) => String(record.startedAt),
   switch: (record) => `${record.launchpadId}:${record.at}`,
@@ -742,6 +761,26 @@ export const WRITERS: { [Name in Kind]: (trx: Write, record: Records[Name]) => P
       .insertInto('live_ledgers')
       .values({ id: 'ledger', ...row })
       .onConflict((conflict) => conflict.column('id').doUpdateSet(row))
+      .execute()
+  },
+  bundlerCheck: async (trx, record) => {
+    await knowCoin(trx, record.mint, record.symbol)
+    await trx
+      .insertInto('bundler_checks')
+      .values({
+        id: record.id,
+        mint: record.mint,
+        at: on(record.at),
+        source: 'rugcheck+solana',
+        wallets: record.wallets,
+        groups: record.groups?.length ?? null,
+        group_shares: json(record.groups),
+        held_pct: record.heldPct,
+        launch_bought_pct: record.launchBoughtPct,
+        direction: record.direction,
+        problem: record.problem,
+      })
+      .onConflict((conflict) => conflict.doNothing())
       .execute()
   },
   earlyRise: async (trx, record) => {

@@ -712,7 +712,8 @@ export const breakRule = (): Plugin => ({
   },
 })
 
-const AT_ONCE = 4
+/** Two, with one worker each, so the computer stays usable. */
+const AT_ONCE = 2
 
 function check({ rule, file, from, test }: Broken, index: number): Promise<string | null> {
   const found = readFileSync(file, 'utf8').split(from).length - 1

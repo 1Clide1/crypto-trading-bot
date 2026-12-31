@@ -9,6 +9,7 @@ import { launchpadRules } from './migrations/0002_launchpad_rules.ts'
 import { pricesInFeed } from './migrations/0003_prices_in_feed.ts'
 import { earlyRise } from './migrations/0004_early_rise.ts'
 import { onePool } from './migrations/0005_one_pool.ts'
+import { bundlerGroups } from './migrations/0006_bundler_groups.ts'
 import type { Tables } from './tables.ts'
 
 export type Database = Kysely<Tables>
@@ -63,6 +64,7 @@ export const MIGRATIONS = {
   '0003_prices_in_feed': pricesInFeed,
   '0004_early_rise': earlyRise,
   '0005_one_pool': onePool,
+  '0006_bundler_groups': bundlerGroups,
 }
 
 export async function migrate(

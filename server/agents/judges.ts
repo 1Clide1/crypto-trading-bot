@@ -152,6 +152,8 @@ export function judgeState(coin: Candidate) {
     top_10_holders_pct: rounded(coin.topHoldersPct),
     developer_pct: rounded(coin.devPct),
     held_by_linked_wallets_pct: rounded(coin.bundledPct),
+    linked_wallets_are: coin.bundlers?.direction ?? null,
+    bought_together_at_launch_pct: rounded(coin.bundlers?.launchBoughtPct ?? null),
     launchpad: coin.launchpad,
     liquidity_locked_pct: rounded(coin.lpLockedPct),
   }

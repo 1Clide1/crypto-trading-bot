@@ -12,7 +12,7 @@ import * as fc from 'fast-check'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { allowedChanges, rangesFor } from '../../server/agents/tuning.ts'
 import { factCheck } from '../../server/engine/funnel.ts'
-import { linkedSharePct } from '../../server/engine/linkedWallets.ts'
+import { scanHoldings } from '../../server/engine/bundlers.ts'
 import { applyRugcheck } from '../../server/engine/map.ts'
 import { mark, sell } from '../../server/engine/paper.ts'
 import { checkSwap } from '../../server/live/checkSwap.ts'
@@ -53,8 +53,7 @@ describe('findings of the first review', () => {
   })
   it('an unreadable list of linked wallets is unknown, not 0%', async () => {
     vi.stubGlobal('fetch', async () => Response.json({ message: 'try again later' }))
-    const report = { tokenProgram: 'program', token: { supply: 1e9 } }
-    expect(await linkedSharePct('unreadable', report)).toBeNull()
+    await expect(scanHoldings('unreadable')).rejects.toThrow(/did not say/)
   })
   it('unknown top holders or linked wallets do not pass the last safety check', () => {
     const check = (over: Parameters<typeof candidate>[0]) =>

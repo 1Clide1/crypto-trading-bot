@@ -679,6 +679,10 @@ export class Desk {
   }
   updateSettings(settings: Settings) {
     if (this.#hasGuessedBalances) throw new Error(SETTINGS_UNKNOWN)
+    if (isEmpty(this.pool, settings) && !isEmpty(this.pool, this.settings))
+      throw new Error(
+        'With so little in one coin, this pool could not buy anything any more and would end. Allow more in one coin.',
+      )
     this.#tuning = null
     this.#tuningTurn = Symbol()
     this.settings = settings
@@ -1130,14 +1134,21 @@ export class Desk {
       ...(position.pool === undefined ? {} : { pool: position.pool }),
     }
     // One step: money that came in while its coin is still held would be counted twice.
-    this.#saveTogether(() => {
+    const save = () => {
       this.#saveCost(position, 'sell', sale.fill)
       this.#updatePool((pool) => ({ ...pool, cashUsd: pool.cashUsd + sale.fill.netUsd }))
       if (trade) {
         this.#deps.store.dropPosition(position.id)
         this.#deps.store.addTrade(trade)
       } else this.#deps.store.savePosition(sale.position)
-    })
+    }
+    try {
+      this.#saveTogether(save)
+    } catch (error) {
+      // A real coin does not wait for a disk. Asking twice is harmless: after the first it is gone.
+      if (trade) void this.#deps.live?.paperSold(position.id, exit.sellFraction, true)
+      throw error
+    }
     void this.#deps.live?.paperSold(position.id, exit.sellFraction, trade !== null)
     this.positions = trade
       ? this.positions.filter((open) => open.id !== position.id)

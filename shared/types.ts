@@ -39,6 +39,8 @@ export interface Candidate {
   insiderWallets: number | null
   /** Share of the coin that linked wallets hold now, read from Solana. */
   bundledPct: number | null
+  /** The latest scan for linked wallets. Missing: not scanned yet. */
+  bundlers?: BundlerCheck
   /** Jupiter's own label for where the coin was created. null: it has none, usually an older coin. */
   launchpad: string | null
   /** Our name for the launchpad, from the label or confirmed on Solana. null: not known. */
@@ -305,6 +307,27 @@ export interface EarlyRiseRecord {
   peakUsd: number
   checkedAt: number
 }
+/** Wallets that sent a coin to each other, so one person probably runs them. */
+export interface LinkedGroup {
+  wallets: number
+  heldPct: number
+}
+/** One look at how much of a coin probably linked wallets hold. null: it could not be measured. */
+export interface BundlerCheck {
+  id: string
+  mint: string
+  symbol: string
+  at: number
+  wallets: number | null
+  /** The largest holder first. */
+  groups: LinkedGroup[] | null
+  heldPct: number | null
+  /** Bought together within about a second of the coin being made. */
+  launchBoughtPct: number | null
+  /** Since the look before. null: this is the first. */
+  direction: 'buying' | 'selling' | 'steady' | null
+  problem: string | null
+}
 export interface CoinOrigin {
   mint: string
   symbol: string
@@ -540,6 +563,7 @@ export interface FeedCoin {
   topHoldersPct: number | null
   /** What linked wallets hold together. null: not checked yet. */
   bundledPct: number | null
+  bundlers: BundlerCheck | null
   /** About what buying and selling costs. An estimate until a live quote is asked for. */
   aboutCostPct: number | null
   liquidityUsd: number

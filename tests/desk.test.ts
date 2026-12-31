@@ -79,6 +79,7 @@ const feedCoin: FeedCoin = {
   holderCount: 5000,
   topHoldersPct: 20,
   bundledPct: null,
+  bundlers: null,
   aboutCostPct: 1.6,
   mcapUsd: 5e6,
   liquidityUsd: 5e5,

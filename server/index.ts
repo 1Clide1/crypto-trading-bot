@@ -21,6 +21,7 @@ import { closeGrok } from './agents/grok.ts'
 import { SignIns } from './agents/signIn.ts'
 import { fetchCoins, latestCoins, minuteBars, screenCoins, screenPrices } from './coinFeed.ts'
 import { launchpadRows } from './launchpadRows.ts'
+import { BundlerScans } from './bundlerScans.ts'
 import { Charts } from './charts.ts'
 import { EarlyRises } from './earlyRises.ts'
 import { Origins } from './origins.ts'
@@ -63,7 +64,11 @@ const store = new Store(process.env['DESK_LOCAL'], {
 await store.open()
 const origins = new Origins({ store })
 const earlyRises = new EarlyRises({ store })
-const fill = (coins: Candidate[]) => earlyRises.fill(origins.fill(coins))
+const bundlers = new BundlerScans({ store, settings: () => desk.settings })
+const fill = (coins: Candidate[]) => bundlers.fill(earlyRises.fill(origins.fill(coins)))
+/** The safety facts of one coin, measured now. */
+const enrich: typeof engine.enrich = async (coin, signal) =>
+  bundlers.measure(await engine.enrich(coin, signal))
 /** Every way a coin gets into the app goes through here, so its launchpad is always filled in. */
 const market = {
   universe: async () => fill(await latestCoins(SCAN_AGE_MS)),
@@ -89,7 +94,7 @@ const terminal: Terminal = new Terminal({
     const [coin] = await market.byMint([mint])
     const isHeld = desk.positions.some((position) => position.mint === mint)
     if (!coin || (!isHeld && whyNotShown(coin, desk.settings))) return null
-    return engine.enrich(coin)
+    return enrich(coin)
   },
   bars: (mint, pool) => charts.load(mint, pool),
   known: (mint) => {
@@ -124,14 +129,14 @@ const tryouts: Tryouts = new Tryouts({
   engine,
   store,
   settings: () => desk.settings,
-  bundledPct: async (coin) => (await engine.enrich(coin)).bundledPct,
+  bundledPct: async (coin) => (await enrich(coin)).bundledPct,
 })
 const desk: Desk = new Desk({
   live,
   tryouts,
   costPct: roundTripCostPct,
   terminal,
-  engine: { ...engine, fetchUniverse: market.universe },
+  engine: { ...engine, fetchUniverse: market.universe, enrich },
   store,
   usage,
   judges,
@@ -279,6 +284,7 @@ setInterval(() => {
   void terminal.refreshCoin()
   live.reconcile()
   if (clients.size || desk.running) void charts.work().catch(() => {})
+  void bundlers.work().catch(() => {})
   void origins.work().catch(() => {})
   void earlyRises.work().catch(() => {})
   void priceLog.work().catch(() => {})

@@ -5,6 +5,7 @@ import type {
   DatabaseHealth,
   Decision,
   EquityPoint,
+  BundlerCheck,
   EarlyRiseRecord,
   FeedPick,
   Pool,
@@ -79,6 +80,7 @@ const emptyMemory = (): Kept => ({
   cost: new Map(),
   origin: new Map(),
   earlyRise: new Map(),
+  bundlerCheck: new Map(),
   price: new Map(),
   restart: new Map(),
 })
@@ -113,6 +115,7 @@ export class Store {
   /** Trades whose buy the database refused. Their sale is refused as well. */
   #refusedBuys: Set<string>
   #lastPoolNumber = 0
+  #latestScans = new Map<string, BundlerCheck>()
   /** What changes in memory once everything that is saved together is safe. */
   #saved: (() => void)[] | null = null
   constructor(
@@ -154,6 +157,7 @@ export class Store {
       this.#merge('call', history.calls)
       this.#merge('origin', history.origins)
       this.#mergeEarlyRises(history.earlyRises)
+      for (const check of history.bundlerChecks) this.#keepLatest(check)
       this.#setHealth(true, null)
       return true
     } catch (error) {
@@ -465,6 +469,19 @@ export class Store {
   saveEarlyRise(record: EarlyRiseRecord) {
     if (this.#memory.earlyRise.get(record.mint)?.verdict === 'jumped') return
     this.#save('earlyRise', record)
+  }
+  /** The latest scan of each coin. */
+  bundlerChecks(): ReadonlyMap<string, BundlerCheck> {
+    return this.#latestScans
+  }
+  saveBundlerCheck(check: BundlerCheck) {
+    this.#save('bundlerCheck', check)
+    this.#memory.bundlerCheck.clear()
+    this.#keepLatest(check)
+  }
+  #keepLatest(check: BundlerCheck) {
+    const known = this.#latestScans.get(check.mint)
+    if (!known || known.at <= check.at) this.#latestScans.set(check.mint, check)
   }
   origins(): ReadonlyMap<string, CoinOrigin> {
     return this.#memory.origin

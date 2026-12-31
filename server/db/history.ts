@@ -1,5 +1,6 @@
 import type {
   CoinOrigin,
+  BundlerCheck,
   EarlyRiseRecord,
   Decision,
   EquityPoint,
@@ -38,6 +39,8 @@ export interface History {
   calls: UsageCall[]
   origins: CoinOrigin[]
   earlyRises: EarlyRiseRecord[]
+  /** The latest of each coin. */
+  bundlerChecks: BundlerCheck[]
   /** null when nothing was ever saved. */
   settings: unknown
   live: unknown
@@ -66,6 +69,7 @@ export async function readHistory(db: Database, callsSince: number): Promise<His
     live,
     origins,
     earlyRises,
+    bundlerChecks,
   ] = await Promise.all([
     used.selectAll().orderBy('number').execute(),
     db
@@ -118,6 +122,15 @@ export async function readHistory(db: Database, callsSince: number): Promise<His
     db.selectFrom('live_ledgers').select('value').where('id', '=', 'ledger').executeTakeFirst(),
     db.selectFrom('coins').selectAll().where('origin_checked_at', 'is not', null).execute(),
     db.selectFrom('coins').selectAll().where('early_checked_at', 'is not', null).execute(),
+    db
+      .selectFrom('bundler_checks')
+      .innerJoin('coins', 'coins.mint', 'bundler_checks.mint')
+      .distinctOn('bundler_checks.mint')
+      .selectAll('bundler_checks')
+      .select('coins.symbol')
+      .orderBy('bundler_checks.mint')
+      .orderBy('bundler_checks.at', 'desc')
+      .execute(),
   ])
   const answersOf = Map.groupBy(answers, (answer) => answer.decision_id)
   return {
@@ -129,6 +142,18 @@ export async function readHistory(db: Database, callsSince: number): Promise<His
       launchpadId: row.origin === 'confirmed' ? row.launchpad_id : null,
       checkedAt: row.origin_checked_at!.getTime(),
       transferFeePct: maybe(row.transfer_fee_pct),
+    })),
+    bundlerChecks: bundlerChecks.map((row) => ({
+      id: row.id,
+      mint: row.mint,
+      symbol: row.symbol ?? '',
+      at: row.at.getTime(),
+      wallets: row.wallets,
+      groups: row.group_shares as BundlerCheck['groups'],
+      heldPct: maybe(row.held_pct),
+      launchBoughtPct: maybe(row.launch_bought_pct),
+      direction: row.direction as BundlerCheck['direction'],
+      problem: row.problem,
     })),
     earlyRises: earlyRises.map((row) => ({
       mint: row.mint,

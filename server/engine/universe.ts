@@ -1,6 +1,5 @@
 import type { Candidate, PriceTick } from '../../shared/types.ts'
 import { fetchJson } from './http.ts'
-import { linkedSharePct } from './linkedWallets.ts'
 import { priceGuard } from './priceGuard.ts'
 import { applyRugcheck, mapDexScreenerTicks, mapJupiterList, mapPriceResponse } from './map.ts'
 
@@ -60,10 +59,7 @@ export async function enrich(candidate: Candidate, signal?: AbortSignal): Promis
   const url = `https://api.rugcheck.xyz/v1/tokens/${encodeURIComponent(candidate.mint)}/report`
   try {
     const raw = await fetchJson(url, { signal, timeoutMs: 10_000, minIntervalMs: 250 })
-    return {
-      ...applyRugcheck(candidate, raw),
-      bundledPct: await linkedSharePct(candidate.mint, raw),
-    }
+    return applyRugcheck(candidate, raw)
   } catch {
     return candidate
   }

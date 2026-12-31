@@ -8,17 +8,21 @@ export const TOKEN_PROGRAMS = [
 const BUSY = 429
 
 /** Reads from Solana. Nothing sent here is ever signed. Returns the whole result. */
-export async function rpcResult(method: string, params: unknown[], tries = 3): Promise<unknown> {
+export async function rpcResult(
+  method: string,
+  params: unknown[],
+  { tries = 3, timeoutMs = 10_000 }: { tries?: number; timeoutMs?: number } = {},
+): Promise<unknown> {
   const response = await fetch(RPC, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
-    signal: AbortSignal.timeout(10_000),
+    signal: AbortSignal.timeout(timeoutMs),
   })
   if (response.status === BUSY && tries > 1) {
     const waitSeconds = Number(response.headers.get('retry-after') ?? 2)
     await new Promise((resolve) => setTimeout(resolve, Math.min(waitSeconds, 12) * 1000))
-    return rpcResult(method, params, tries - 1)
+    return rpcResult(method, params, { tries: tries - 1, timeoutMs })
   }
   const reply = asRecord(await response.json().catch(() => null))
   if (!reply || reply['error']) {
@@ -29,6 +33,6 @@ export async function rpcResult(method: string, params: unknown[], tries = 3): P
 }
 
 /** Same read as rpcResult(), but returns only result.value. */
-export async function rpc(method: string, params: unknown[], tries = 3): Promise<unknown> {
-  return asRecord(await rpcResult(method, params, tries))?.['value']
+export async function rpc(method: string, params: unknown[]): Promise<unknown> {
+  return asRecord(await rpcResult(method, params))?.['value']
 }
