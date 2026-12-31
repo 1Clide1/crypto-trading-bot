@@ -699,6 +699,63 @@ export const BROKEN: Broken[] = [
 `,
     'fifthReview',
   ),
+  broken(
+    'A balance that cannot be read is unknown, never zero',
+    'server/engine/bundlers.ts',
+    "if (typeof encoded !== 'string')\n    throw new Error('The balance of a linked wallet is not readable.')",
+    "if (typeof encoded !== 'string') return 0n",
+    'tests/bundlers',
+  ),
+  broken(
+    'An old scan does not count',
+    'server/bundlerScans.ts',
+    `bundledPct: isOld ? null : check.heldPct`,
+    `bundledPct: check.heldPct`,
+    'tests/bundlers',
+  ),
+  broken(
+    'Linked wallets over the limit block a buy',
+    'server/engine/funnel.ts',
+    `coin.bundledPct === null || coin.bundledPct > settings.maxBundledPct`,
+    `coin.bundledPct === null`,
+    'tests/bundlers',
+  ),
+  broken(
+    "A curve is nobody's wallet",
+    'server/engine/bundlers.ts',
+    `if (wallet !== curve) bought`,
+    `bought`,
+    'tests/bundlers',
+  ),
+  broken(
+    'Only exchanges that choose what they list are counted',
+    'server/engine/listings.ts',
+    `market && Object.hasOwn(EXCHANGES, market) ? [EXCHANGES[market]!] : []`,
+    `market ? [EXCHANGES[market] ?? market] : []`,
+    'tests/listings',
+  ),
+  broken(
+    'A listing seen at the first look is not called new',
+    'server/listings.ts',
+    `isNew: before !== undefined`,
+    `isNew: true`,
+    'tests/listings',
+  ),
+  broken(
+    'A setting never ends the pool in use',
+    'server/desk.ts',
+    `if (isEmpty(this.pool, settings) && !isEmpty(this.pool, this.settings))`,
+    `if (false as boolean)`,
+    'fifthReview',
+  ),
+  broken(
+    'A real coin is sold when a sale cannot be saved',
+    'server/desk.ts',
+    `      if (trade) void this.#deps.live?.paperSold(position.id, exit.sellFraction, true)
+`,
+    ``,
+    'fifthReview',
+  ),
 ]
 
 /** Breaks the rule numbered BREAK while the file is loaded. Nothing on disk changes. */

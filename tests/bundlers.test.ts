@@ -148,7 +148,7 @@ describe('what was bought the moment a coin was made', () => {
         },
         transaction: async (signature) => {
           asked.push(signature)
-          if (signature === 'made') return buy(mint, curve, 900)
+          if (signature === 'made') return buy(mint, curve, 400)
           return buy(mint, `wallet of ${signature}`, 30, 5)
         },
       }),
