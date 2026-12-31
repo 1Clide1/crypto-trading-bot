@@ -36,6 +36,7 @@
 
 ## How this project is built
 
+- ChatGPT is paired with Claude in the main thread. Work in parallel in a separate worktree on the next part the main thread needs. Agree on file ownership before editing, reserve specific lines for any shared wiring, and leave the main thread's changes alone. Send Claude each finished commit with test results and anything still unchecked.
 - The plan is `docs/LEARNING_LOOP.md`. Its "Changed since" list wins over the rest.
 - Claude leads in the main thread. The Grok that builds is the thread "Grok (paired with Claude)", and no other. It builds separate parts at the same time, in its own copy of the code, so the two never edit the same files. Claude checks and runs Grok's work before using it.
 - The code reviewer thread tests rules with made-up cases (`tests/properties`) and watches the running app. It judges the code only when asked, once every commit of a batch is made and ready to push. It does not judge work in progress.
