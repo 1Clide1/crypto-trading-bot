@@ -120,7 +120,7 @@ export function Launchpads({ desk }: { desk: DeskSnapshot }) {
       </ul>
       <p className="mt-3 max-w-prose text-soft">
         Switching one off stops new buys at once. Open trades keep their stops. No coin under
-        $1,000,000 is ever used, and a coin stays out until its launchpad is known.
+        $1,000,000 is ever bought, and a coin stays out until its launchpad is known.
       </p>
       <ul className="mt-5">
         {desk.launchpads.map((row) => (

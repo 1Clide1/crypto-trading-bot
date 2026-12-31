@@ -5,7 +5,7 @@ import { CAP_GROUPS, capGroupOf } from '../../shared/coinRules.ts'
 import type { CapGroup } from '../../shared/coinRules.ts'
 import { nameOfLaunchpad } from '../../shared/launchpads.ts'
 import { describePlan } from '../../shared/playbook.ts'
-import type { Bar, DeskSnapshot, FeedCoin, TerminalCoin } from '../../shared/types.ts'
+import type { Bar, DeskSnapshot, FeedCoin, EarlyRise, TerminalCoin } from '../../shared/types.ts'
 import {
   Button,
   MODEL,
@@ -23,6 +23,13 @@ import {
   useNow,
 } from './lib.tsx'
 
+const SMALL_GROUP = { id: 'small', label: 'Under $1M' } as const
+const EARLY_RISE: Record<EarlyRise, string> = {
+  fine: 'stayed under $1M',
+  jumped: 'reached $1M',
+  old: 'too old to check',
+  unchecked: 'not checked yet',
+}
 type Act = (action: string, target?: string) => void
 
 /** The agents' hand: glides to whatever they are about to press, then ripples. */
@@ -76,7 +83,9 @@ function Row({ coin, act }: { coin: FeedCoin; act: Act }) {
         onClick={() => act('open', coin.mint)}
         className="grid min-h-18 w-full grid-cols-[3rem_minmax(0,1.9fr)_repeat(3,minmax(0,1fr))] items-center gap-x-4 border-t border-line px-5 py-1.5 text-left hover:bg-well md:grid-cols-[3rem_minmax(0,2.6fr)_repeat(4,minmax(0,0.8fr))_minmax(0,1.1fr)]"
       >
-        <b className={`text-lg leading-none ${coin.status === 'done' ? 'text-soft' : ''}`}>
+        <b
+          className={`text-lg leading-none ${coin.status === 'done' || coin.status === 'small' ? 'text-soft' : ''}`}
+        >
           {Math.round(coin.priority)}
         </b>
         <span className="min-w-0">
@@ -92,6 +101,14 @@ function Row({ coin, act }: { coin: FeedCoin; act: Act }) {
             {coin.isTest && (
               <b className="rounded-full bg-sky px-2 text-[13px] leading-tight text-on-fill">
                 Test
+              </b>
+            )}
+            {coin.status === 'small' && (
+              <b className="rounded-full bg-well px-2 text-[13px] leading-tight">Under $1M</b>
+            )}
+            {coin.earlyRise === 'unchecked' && coin.status !== 'small' && (
+              <b className="shrink-0 rounded-full bg-well px-2 text-[13px] leading-tight">
+                Early rise not checked
               </b>
             )}
             {coin.launchpadId && (
@@ -176,13 +193,13 @@ function Profit({ desk }: { desk: DeskSnapshot }) {
 
 function Feed({ desk, act }: { desk: DeskSnapshot; act: Act }) {
   const list = useRef<HTMLUListElement>(null)
-  const [group, setGroup] = useState<CapGroup | null>(null)
+  const [group, setGroup] = useState<CapGroup | 'small' | null>(null)
   const [launchpad, setLaunchpad] = useState('')
   const { scroll } = desk.terminal
   const { coins } = desk.marketFeed
   const shown = coins.filter(
     (coin) =>
-      (!group || capGroupOf(coin.mcapUsd) === group) &&
+      (!group || (coin.status === 'small' ? 'small' : capGroupOf(coin.mcapUsd)) === group) &&
       (!launchpad || coin.launchpadId === launchpad),
   )
   const launchpads = [...new Set(coins.flatMap(({ launchpadId }) => launchpadId ?? []))]
@@ -199,7 +216,7 @@ function Feed({ desk, act }: { desk: DeskSnapshot; act: Act }) {
       <Profit desk={desk} />
       <div className="flex flex-wrap items-center gap-2 px-5 pt-3">
         <div role="group" aria-label="Show coins worth" className="flex flex-wrap gap-1">
-          {[{ id: null, label: 'All sizes' }, ...CAP_GROUPS].map(({ id, label }) => (
+          {[{ id: null, label: 'All sizes' }, ...CAP_GROUPS, SMALL_GROUP].map(({ id, label }) => (
             <button
               key={label}
               type="button"
@@ -316,6 +333,7 @@ function CoinPage({
     ['Developer owns', share(details.devPct)],
     ['Held by linked wallets', share(details.bundledPct)],
     ['Launchpad', details.launchpadId ? nameOfLaunchpad(details.launchpadId) : 'unknown'],
+    ['First 90 minutes', EARLY_RISE[details.earlyRise ?? 'unchecked']],
     ['1 hour', pct(details.h1.priceChangePct)],
     ['24 hours', pct(details.h24.priceChangePct)],
   ]
