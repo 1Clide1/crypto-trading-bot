@@ -47,7 +47,9 @@ export function allowedChanges(user: Settings, proposal: unknown): Partial<Searc
       const wanted = fields[key]
       if (typeof wanted !== 'number' || !Number.isFinite(wanted)) return []
       const [lowest, highest] = ranges[key]
-      const value = Math.round(Math.min(highest, Math.max(lowest, wanted)))
+      const inRange = (value: number) => Math.min(highest, Math.max(lowest, value))
+      // Rounding must not carry a value past the limit.
+      const value = inRange(Math.round(inRange(wanted)))
       return value === user[key] ? [] : [[key, value]]
     }),
   )
