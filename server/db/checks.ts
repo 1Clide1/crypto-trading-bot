@@ -26,8 +26,12 @@ export async function filled(database: Database): Promise<Filled> {
     (select count(distinct series_id) from candles)::int as "candleCoins",
     (select extract(epoch from now() - max(read_at)) / 60 from candle_series where mint is not null)::float8
       as "candleMinutes",
-    (select count(*) from candle_series where mint is not null
-      and read_at < now() - interval '8 days')::int as "candlesDue",
+    -- A launchpad that was switched off since is never read again, so its coins are not late.
+    (select count(*) from candle_series
+      join coins on coins.mint = candle_series.mint
+      left join launchpads on launchpads.id = coins.launchpad_id
+      where read_at < now() - interval '8 days'
+        and launchpads.access is distinct from 'off')::int as "candlesDue",
     -- The same coins that the reading itself looks for.
     (select count(*) from coins
       join launchpads on launchpads.id = coins.launchpad_id and launchpads.access <> 'off'

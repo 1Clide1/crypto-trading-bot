@@ -75,6 +75,11 @@ describe('candles of coins, when the reading stopped', () => {
     expect(await status()).toBe('working')
     await postgres.run(`update candle_series set read_at = now() - interval '5 days'`)
     expect(await status()).toBe('not-working')
+    // Nobody waits for coins of a launchpad that is switched off.
+    await postgres.run(`update candle_series set read_at = now() - interval '9 days'`)
+    expect((await store.filled())!.candlesDue).toBe(1)
+    await postgres.run(`update launchpads set access = 'off' where id = 'pad'`)
+    expect((await store.filled())!.candlesDue).toBe(0)
     await store.close()
   })
 })
