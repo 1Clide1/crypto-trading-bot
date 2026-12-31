@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { PassThrough } from 'node:stream'
 import { describe, expect, it } from 'vitest'
-import { askChatGpt, readStatus, windowsOf } from '../server/agents/chatgpt.ts'
+import { askChatGpt, readStatus, reportLimits, windowsOf } from '../server/agents/chatgpt.ts'
 import type { StartCodex } from '../server/agents/chatgpt.ts'
 import { ANSWER_SCHEMA, leadOf } from '../server/agents/judges.ts'
 import { UsageTracker } from '../server/agents/usage.ts'
@@ -120,6 +120,13 @@ describe('ChatGPT', () => {
     ])
     expect(windowsOf({ rateLimits: { primary: null, secondary: null } })).toEqual([])
     expect(windowsOf('nonsense')).toEqual([])
+  })
+  it('knows what is used without asking a question, because other work uses the same plan', async () => {
+    const usage = usageOf()
+    const { start, started } = fakeCodex([], 85)
+    await reportLimits(usage, start, false, 0)
+    expect(started.map(({ args }) => args[0])).toEqual(['app-server'])
+    expect(usage.usage('openai', on)).toMatchObject({ usedPct: 85, windowLabel: '5-hour limit' })
   })
   it('never uses an API key, because each question would cost money', () => {
     expect(readStatus('Logged in using ChatGPT').ok).toBe(true)

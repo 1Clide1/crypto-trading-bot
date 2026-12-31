@@ -79,15 +79,24 @@ export interface BlindTurn {
   lowPct: number
 }
 
-/** When the strategies were last tested. null: never. */
+export const LAB_DONE = 'lab-finished'
+/** Written at the very end, so a run that broke off does not count as today's. */
+export async function finishRun(database: Database, now: number): Promise<void> {
+  const row = { value: '{}', changed_at: new Date(now) }
+  await database
+    .insertInto('settings')
+    .values({ id: LAB_DONE, ...row })
+    .onConflict((conflict) => conflict.column('id').doUpdateSet(row))
+    .execute()
+}
+/** When all strategies were last tested to the end. null: never. */
 export async function testedAt(database: Database): Promise<number | null> {
   const row = await database
-    .selectFrom('backtests')
-    .select(({ fn }) => fn.max('at').as('at'))
+    .selectFrom('settings')
+    .select('changed_at')
+    .where('id', '=', LAB_DONE)
     .executeTakeFirst()
-  // Without any test the highest of nothing is null, whatever its type says.
-  const at = row?.at ?? null
-  return at?.getTime() ?? null
+  return row?.changed_at.getTime() ?? null
 }
 
 /** From when on prices are new to a version: the moment its rules were first saved. */

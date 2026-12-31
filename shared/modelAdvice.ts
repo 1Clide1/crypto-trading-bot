@@ -91,12 +91,14 @@ const isAsGood = (pair: ModelPair) => pair.cheaperError - pair.dearerError + luc
 /** Judging must not get slower or fail more often. Small differences are noise. */
 const SLOWER = 1.2
 const FAILS_MORE_PCT = 5
+/** Too late counts as failed, and an answer that never came is not among the graded ones. */
+const failsMore = (own = 0, other = 0) => own > other + FAILS_MORE_PCT
 /** What was not measured is not proven either. */
 const isAsFast = ({ cheaperMs, dearerMs, cheaperFailedPct, dearerFailedPct }: ModelPair) =>
   cheaperMs !== undefined &&
   dearerMs !== undefined &&
   cheaperMs <= dearerMs * SLOWER &&
-  (cheaperFailedPct ?? 0) <= (dearerFailedPct ?? 0) + FAILS_MORE_PCT
+  !failsMore(cheaperFailedPct, dearerFailedPct)
 
 /** The two sizes on the same questions. Results of a version that was replaced no longer count. */
 const newestPair = (pairs: ModelPair[], cheaper: ClaudeSize, dearer: ClaudeSize) =>
@@ -113,7 +115,8 @@ const newestPair = (pairs: ModelPair[], cheaper: ClaudeSize, dearer: ClaudeSize)
     )[0]
 
 /**
- * Which Claude judges from now on: one step up when the dearer one is clearly better, one step down
+ * Which Claude judges from now on: one step up when the dearer one is clearly better and answers as
+ * reliably, one step down
  * when the cheaper one is proven to be as good and as fast. In between it stays, so luck rarely moves it.
  */
 export function nextJudge(now: string, pairs: ModelPair[]): string {
@@ -121,7 +124,13 @@ export function nextJudge(now: string, pairs: ModelPair[]): string {
   const index = CLAUDE_SIZES.indexOf(now)
   const [cheaper, dearer] = [CLAUDE_SIZES[index - 1], CLAUDE_SIZES[index + 1]]
   const up = dearer && newestPair(pairs, now, dearer)
-  if (up && up.shared >= ENOUGH_SHARED && isWorthMoving(up)) return dearer
+  if (
+    up &&
+    up.shared >= ENOUGH_SHARED &&
+    isWorthMoving(up) &&
+    !failsMore(up.dearerFailedPct, up.cheaperFailedPct)
+  )
+    return dearer
   const down = cheaper && newestPair(pairs, cheaper, now)
   return down && down.shared >= ENOUGH_SHARED && isAsGood(down) && isAsFast(down) ? cheaper : now
 }

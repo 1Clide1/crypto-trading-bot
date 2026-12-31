@@ -111,6 +111,11 @@ describe('which Claude judges', () => {
     expect(nextJudge('sonnet', [large({ dearerError: 0.15, shared: 20 })])).toBe('sonnet')
     expect(nextJudge('haiku', [small({ dearerError: 0.15, spread: 1 })])).toBe('haiku')
   })
+  it('never moves up to one that fails more often, however good its other answers are', () => {
+    const better = { dearerError: 0.15, cheaperFailedPct: 1 }
+    expect(nextJudge('sonnet', [large({ ...better, dearerFailedPct: 3 })])).toBe('opus')
+    expect(nextJudge('sonnet', [large({ ...better, dearerFailedPct: 30 })])).toBe('sonnet')
+  })
   it('forgets what a replaced version did, and leaves another model alone', () => {
     const old = small({ dearer: 'claude-sonnet-5-2' })
     expect(nextJudge('sonnet', [old, small({ shared: 3 })])).toBe('sonnet')

@@ -14,6 +14,7 @@ import { nextJudge } from '../../shared/modelAdvice.ts'
 import { candidate, pool } from '../engine/helpers.ts'
 import { MemoryDatabase } from '../memoryDatabase.ts'
 import { Store } from '../../server/store.ts'
+import { finishRun } from '../../server/db/labResults.ts'
 import { engine } from '../../server/engine/index.ts'
 import { SCHEMAS, WRITERS } from '../../server/db/records.ts'
 
@@ -429,7 +430,7 @@ describe('0.15.0 stored evidence', () => {
         values ('BTC',5,'coinbase',now())`)
     expect(await status(name)).toBe('not-working')
   })
-  it.fails('a lab interrupted after the first stage is not a finished run', async () => {
+  it('a lab interrupted after the first stage is not a finished run', async () => {
     const { deps, status } = setup()
     deps.store = store
     const name = 'Tests of the strategies'
@@ -440,6 +441,8 @@ describe('0.15.0 stored evidence', () => {
         from strategy_versions limit 1`)
     expect((await store.filled())?.tests).toBe(1)
     expect(await status(name)).not.toBe('working')
+    await finishRun(postgres.connect().database, Date.now())
+    expect(await status(name)).toBe('working')
   })
   const name = 'One real trade, from the database to Analytics'
   const tradeAt = async (id: string) => {
@@ -506,7 +509,7 @@ describe('0.15.0 stored evidence', () => {
     await reopened.close()
     expect((await store.newestTrade())?.id).not.toBe('Archive')
   })
-  it.fails('counts parallel race calls with the same timing and token count', async () => {
+  it('counts parallel race calls with the same timing and token count', async () => {
     const { database } = postgres.connect()
     const at = Date.now()
     const write = async (tokensIn: number, latencyMs: number) => {

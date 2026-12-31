@@ -9,6 +9,7 @@ import { keptChange, saveAttempt, triedBefore, triesSince, undo } from './db/imp
 import {
   addVersion,
   finishBlindTurn,
+  finishRun,
   fixedSince,
   moveOnWhenUsedUp,
   saveResult,
@@ -504,6 +505,7 @@ if (import.meta.main) {
   }
   if (await moveOnWhenUsedUp(writing, Date.now()))
     console.info('The hidden prices were used up. Newer ones are hidden now.')
+  await finishRun(writing, Date.now())
   console.info(
     '\nNothing here is proof. These are coins the app knows because they did well enough to be met, so results look better than they were. That can reject a strategy, never prove one. Random buying has the same advantage; BTC and SOL do not.\nCandles do not say who bought and who sold, so day strategies use a guess: 60% on the side the price went.',
   )

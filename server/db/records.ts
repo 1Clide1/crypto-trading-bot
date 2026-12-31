@@ -537,7 +537,9 @@ export const idOf: { [Name in Kind]: (record: Records[Name]) => string } = {
   position: (record) => record.id,
   trade: (record) => record.id,
   equity: (record) => `${record.pool}:${record.at}`,
-  call: (record) => [record.provider, record.at, record.tokens, record.latencyMs].join(':'),
+  // Several can end in the same millisecond, so everything that tells them apart is in it.
+  call: ({ provider, at, tokens, latencyMs, model, job, tokensIn }) =>
+    [provider, at, tokens, latencyMs, model, job, tokensIn].join(':'),
   pick: (record) => `${record.group}:${record.mint}:${record.at}`,
   tryout: (record) => record.id,
   live: () => 'ledger',

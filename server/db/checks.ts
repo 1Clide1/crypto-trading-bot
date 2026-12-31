@@ -1,5 +1,6 @@
 import { sql } from 'kysely'
 import type { Database } from './connect.ts'
+import { LAB_DONE } from './labResults.ts'
 
 /** What the database holds of each part, to see whether it is still being filled. */
 export interface Filled {
@@ -11,7 +12,7 @@ export interface Filled {
   candlesDue: number
   /** Coins met more than a day ago that still have no history at all. */
   coinsWaiting: number
-  /** Minutes since a test last ended. null: never. */
+  /** Minutes since the strategies were last tested to the end. null: never. */
   testMinutes: number | null
   /** Minutes since the newest one. null: there is none. */
   priceMinutes: number | null
@@ -34,7 +35,7 @@ export async function filled(database: Database): Promise<Filled> {
         and exists (select from prices where prices.mint = coins.mint and mcap_usd >= 1000000)
         and not exists (select from candle_series
           where candle_series.mint = coins.mint and read_at is not null))::int as "coinsWaiting",
-    (select extract(epoch from now() - max(at)) / 60 from backtests)::float8 as "testMinutes",
+    (select extract(epoch from now() - changed_at) / 60 from settings where id = ${LAB_DONE})::float8 as "testMinutes",
     (select extract(epoch from now() - max(at)) / 60 from prices)::float8 as "priceMinutes",
     (select count(*) from wallet_trades)::float8 as "walletTrades",
     (select count(*) from bundler_checks)::float8 as "bundlerChecks",

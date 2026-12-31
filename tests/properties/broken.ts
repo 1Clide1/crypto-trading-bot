@@ -1510,6 +1510,13 @@ export const BROKEN: Broken[] = [
     '/logged in/i',
     'tests/chatgpt',
   ),
+  broken(
+    'A dearer Claude that often fails does not take over',
+    'shared/modelAdvice.ts',
+    '!failsMore(up.dearerFailedPct, up.cheaperFailedPct)',
+    'true',
+    'tests/modelAdvice',
+  ),
 ]
 
 /** Breaks the rule numbered BREAK while the file is loaded. Nothing on disk changes. */

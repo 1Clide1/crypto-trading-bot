@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
 import type { ProviderId, Settings, SignIn } from '../../shared/types.ts'
 import { claudeSignedIn } from './claude.ts'
-import { chatGptSignIn, chatGptSignedIn } from './chatgpt.ts'
+import { chatGptSignIn, chatGptSignedIn, reportLimits } from './chatgpt.ts'
 import { grokSignedIn, grokSignIn } from './grok.ts'
 import type { Judges } from './judges.ts'
 import type { UsageTracker } from './usage.ts'
@@ -16,6 +16,8 @@ export interface SignInMethod {
   isSignedIn: () => Promise<{ ok: boolean; error: string | null }>
   /** Opens the provider's own sign-in page and resolves when the user has finished. */
   open: (onUrl: (url: string) => void, signal: AbortSignal) => Promise<void>
+  /** Reads how much of the plan is used without asking the model anything. */
+  readUsage?: (usage: UsageTracker) => Promise<void>
 }
 
 /** Claude Code runs its own sign-in: it opens the page and stores the result itself. */
@@ -38,7 +40,7 @@ function claudeSignIn(onUrl: (url: string) => void, signal: AbortSignal): Promis
 const METHODS: Record<Exclude<ProviderId, 'local'>, SignInMethod> = {
   claude: { isSignedIn: claudeSignedIn, open: claudeSignIn },
   grok: { isSignedIn: grokSignedIn, open: grokSignIn },
-  openai: { isSignedIn: chatGptSignedIn, open: chatGptSignIn },
+  openai: { isSignedIn: chatGptSignedIn, open: chatGptSignIn, readUsage: reportLimits },
 }
 
 interface SignInDeps {
@@ -94,6 +96,8 @@ export class SignIns {
     const before = usage.isConfigured(provider)
     const { ok, error } = await this.#methods[provider].isSignedIn()
     usage.setConfigured(provider, ok, error)
+    // Other work on the same plan uses it up as well, so this counts while the desk does not ask.
+    if (ok) void this.#methods[provider].readUsage?.(usage).catch(() => {})
     if (ok !== before) {
       this.#deps.onChange()
       if (!ok) {

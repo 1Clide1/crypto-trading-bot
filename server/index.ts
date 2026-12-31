@@ -464,6 +464,8 @@ async function testStrategies() {
   lab.run.on('error', () => (lab.run = null))
   lab.run.on('close', (code) => {
     lab.run = null
+    // A run that fails again and again must not keep the computer busy.
+    if (code) lab.lookedAt = Date.now() + 50 * 60_000
     if (code) desk.say('desk', 'warn', 'The daily test of the strategies did not finish.')
   })
 }

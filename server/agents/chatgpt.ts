@@ -202,9 +202,14 @@ function readLimits(start: StartCodex): Promise<LimitWindow[]> {
 const LIMITS_EVERY_MS = 2 * 60_000
 const told = { at: -Infinity }
 /** Now and then, and at once when a question was refused. */
-async function reportLimits(usage: UsageTracker, start: StartCodex, isUsedUp = false) {
+export async function reportLimits(
+  usage: UsageTracker,
+  start: StartCodex = startCodex,
+  isUsedUp = false,
+  everyMs = LIMITS_EVERY_MS,
+): Promise<void> {
   const now = Date.now()
-  if (!isUsedUp && now - told.at < LIMITS_EVERY_MS) return
+  if (!isUsedUp && now - told.at < everyMs) return
   told.at = now
   const windows = await readLimits(start).catch(() => [])
   if (windows.length) usage.reportWindows('openai', windows)
