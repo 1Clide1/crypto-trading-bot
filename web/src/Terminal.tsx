@@ -27,10 +27,10 @@ import type {
 } from '../../shared/types.ts'
 import {
   Button,
-  MODEL,
   Problem,
   STRATEGY,
   big,
+  nameOf,
   pct,
   post,
   price,
@@ -679,7 +679,7 @@ export function Terminal({ desk, theme }: { desk: DeskSnapshot; theme: string })
             </b>{' '}
             <span className="text-soft">
               {desk.tuning
-                ? `${MODEL[desk.tuning.provider]}: ${desk.tuning.reason}`
+                ? `${nameOf(desk.tuning.provider, desk)}: ${desk.tuning.reason}`
                 : 'Only the strategy in charge buys. The agents choose what else comes first.'}
             </span>
           </p>

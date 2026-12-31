@@ -17,7 +17,13 @@ import { Locals } from '../server/local/locals.ts'
 import { ContextNotes, MOST_COMPRESSED } from '../server/local/notes.ts'
 import { compress, explainForm, withShortTexts } from '../server/local/question.ts'
 import { Store } from '../server/store.ts'
-import { LOCAL_ASKED, LOCAL_GRADED, bestLocal, judgeLocal } from '../shared/localModels.ts'
+import {
+  LOCAL_ASKED,
+  LOCAL_GRADED,
+  bestLocal,
+  judgeLocal,
+  modelName,
+} from '../shared/localModels.ts'
 import { DEFAULT_SETTINGS } from '../shared/types.ts'
 import type { Settings, TrialScore } from '../shared/types.ts'
 import { candidate } from './engine/helpers.ts'
@@ -276,6 +282,29 @@ describe('questions for a small model', () => {
     expect(notes.read('another kind')).toBeNull()
     const later = Date.now() + 25 * 60 * 60_000
     expect(new ContextNotes(join(folder, 'too-long'), () => later).read('s')).toBeNull()
+  })
+})
+
+describe('what the agent is called', () => {
+  it.each([
+    ['Qwen3.5-4B-Q4_K_M', 'Qwen3.5 4B'],
+    ['Qwen3-4B-Instruct-2507-Q4_K_M', 'Qwen3 4B 2507'],
+    ['qwen2_5-coder-7b-instruct-q5_k_m', 'Qwen2.5 coder 7B'],
+    ['gemma-3-12b-it-IQ4_XS', 'Gemma 3 12B'],
+    ['Qwen4-35B-A3B-UD-IQ4_XS', 'Qwen4 35B A3B'],
+    ['Jan-code-4b-Q8_0', 'Jan code 4B'],
+    [null, 'Local AI'],
+  ])('%s is %s', (id, name) => {
+    expect(modelName(id)).toBe(name)
+  })
+  it('changes with the model that is chosen', () => {
+    const usage = new UsageTracker(new Store(':memory:'))
+    usage.setConfigured('local', true)
+    const providers = { claude: false, grok: false, local: true }
+    const said = (localModel: string) =>
+      usage.routing({ ...DEFAULT_SETTINGS, providers, localModel }).detail
+    expect(said('Qwen3.5-4B-Q4_K_M')).toContain('Using Qwen3.5 4B alone')
+    expect(said('gemma-3-12b-it-IQ4_XS')).toContain('Using Gemma 3 12B alone')
   })
 })
 

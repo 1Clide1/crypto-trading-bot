@@ -137,3 +137,19 @@ const NOTHING: TrialScore = {
   ...{ model: '', asked: 0, failed: 0, usualMs: null, slowMs: null, costUsd: null },
   ...{ graded: 0, error: null, rivalError: null },
 }
+
+/** How strongly a file was made smaller, which is no part of a model's name. */
+const SMALLER = /[-_.](?:UD-)?(?:I?Q\d\w*|B?F16|GGUF)$/i
+const NOT_IN_NAME = new Set(['instruct', 'it', 'chat', 'gguf'])
+/** What the agent is called: "Qwen3.5-4B-Q4_K_M" is "Qwen3.5 4B". */
+export function modelName(id: string | null): string {
+  if (!id) return 'Local AI'
+  const words = id
+    .replace(SMALLER, '')
+    .replace(/(\d)_(\d)/g, '$1.$2')
+    .split(/[-_ ]+/)
+    .filter((word) => word && !NOT_IN_NAME.has(word.toLowerCase()))
+    .map((word) => word.replace(/^(\d+(?:\.\d+)?)b$/i, '$1B'))
+  const name = words.join(' ')
+  return name ? name.charAt(0).toUpperCase() + name.slice(1) : 'Local AI'
+}

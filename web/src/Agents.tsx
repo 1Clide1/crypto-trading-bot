@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import type { AgentActivity, DeskSnapshot, ProviderId, ProviderUsage } from '../../shared/types.ts'
-import { MODEL, when } from './lib.tsx'
+import { nameOf, when } from './lib.tsx'
 
 /** Each kind of work has its own colour, whichever model does it. */
 const CATCH = { name: 'Looks for the catch', color: 'var(--pink)' }
@@ -94,7 +94,7 @@ const FIZZ = [
   [26, 6, 4.2],
 ] as const
 
-function Character({ agent, mood }: { agent: AgentActivity; mood: Mood }) {
+function Character({ agent, mood, model }: { agent: AgentActivity; mood: Mood; model: string }) {
   const { color } = jobOf(agent)
   const id = `${agent.provider}-${agent.seat}`
   const isAsleep = mood === 'asleep' || mood === 'spent'
@@ -116,7 +116,7 @@ function Character({ agent, mood }: { agent: AgentActivity; mood: Mood }) {
       <svg
         viewBox="-4 -2 108 108"
         role="img"
-        aria-label={`${MODEL[agent.provider]}, ${agent.seat}, ${mood}`}
+        aria-label={`${model}, ${agent.seat}, ${mood}`}
         className="bubble relative size-full"
         style={{ animationDelay: `${(id.length % 7) * -0.9}s` }}
       >
@@ -288,9 +288,12 @@ function Agent({ agent, desk }: { agent: AgentActivity; desk: DeskSnapshot }) {
           isThinking: mood === 'thinking',
         }}
       />
-      <Character agent={agent} mood={mood} />
+      <Character agent={agent} mood={mood} model={nameOf(agent.provider, desk)} />
       <p className="mt-0.5 text-center text-[13px] leading-tight">
-        <b className="block">{MODEL[agent.provider]}</b>
+        {/* A new key lets a new name fade in. */}
+        <b key={nameOf(agent.provider, desk)} className="speech-in block">
+          {nameOf(agent.provider, desk)}
+        </b>
         <span
           className="mt-1 inline-block rounded-full px-2.5 py-0.5 font-medium text-on-fill"
           style={{ background: color }}

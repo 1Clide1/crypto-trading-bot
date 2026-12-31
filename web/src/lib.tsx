@@ -1,3 +1,4 @@
+import { modelName } from '../../shared/localModels.ts'
 import { useEffect, useState } from 'react'
 import type { ComponentProps, ReactNode } from 'react'
 import type { DeskSnapshot, ProviderId, StrategyId } from '../../shared/types.ts'
@@ -49,6 +50,11 @@ export const MODEL: Record<ProviderId, string> = {
   grok: 'Grok',
   local: 'Local AI',
 }
+/** A model on this computer is called what it is, and changes its name when another one is chosen. */
+export const nameOf = (
+  provider: ProviderId,
+  { settings }: Pick<DeskSnapshot, 'settings'>,
+): string => (provider === 'local' ? modelName(settings.localModel) : MODEL[provider])
 /** The colour of a model's name. */
 export const TINT: Record<ProviderId, string> = {
   claude: 'text-claude',

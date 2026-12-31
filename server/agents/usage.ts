@@ -1,3 +1,4 @@
+import { modelName } from '../../shared/localModels.ts'
 import type {
   ModelJob,
   ProviderId,
@@ -229,14 +230,15 @@ export class UsageTracker {
     return PROVIDERS.map((provider) => this.usage(provider, cfg, now))
   }
   routing(cfg: Settings, now = Date.now()): Routing {
-    return route(this.all(cfg, now))
+    return route(this.all(cfg, now), modelName(cfg.localModel))
   }
 }
 
 const clock = (timestamp: number) =>
   new Date(timestamp).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })
 
-export function route(usage: ProviderUsage[]): Routing {
+export function route(usage: ProviderUsage[], localName = NAME.local): Routing {
+  const nameOf = (provider: ProviderId) => (provider === 'local' ? localName : NAME[provider])
   const on = usage.filter((usage) => usage.configured && usage.enabled)
   const active = on.filter((usage) => usage.level !== 'stop')
   // A model on this computer never runs out, so it says nothing about who has more left.
@@ -247,11 +249,11 @@ export function route(usage: ProviderUsage[]): Routing {
       (usage, nextUsage) => (usage.usedPct ?? 50) - (nextUsage.usedPct ?? 50),
     )[0]?.provider ?? null
   const reset = (usage: ProviderUsage) =>
-    `${NAME[usage.provider]} is unavailable${usage.resetsAt ? ` until ${clock(usage.resetsAt)}` : ''} (${usage.usedPct !== null && usage.usedPct >= 75 ? `${Math.round(usage.usedPct)}% of ${usage.windowLabel} used` : usage.windowLabel})`
-  const alone = active[0] && NAME[active[0].provider]
+    `${nameOf(usage.provider)} is unavailable${usage.resetsAt ? ` until ${clock(usage.resetsAt)}` : ''} (${usage.usedPct !== null && usage.usedPct >= 75 ? `${Math.round(usage.usedPct)}% of ${usage.windowLabel} used` : usage.windowLabel})`
+  const alone = active[0] && nameOf(active[0].provider)
   const clouds = active.filter(({ provider }) => provider !== 'local')
-  const names = active.map(({ provider }) => NAME[provider])
-  const most = clouds.length > 1 && preferred ? ` ${NAME[preferred]} has more usage left.` : ''
+  const names = active.map(({ provider }) => nameOf(provider))
+  const most = clouds.length > 1 && preferred ? ` ${nameOf(preferred)} has more usage left.` : ''
   const both = `Using ${names.slice(0, -1).join(', ')} and ${names.at(-1)}.${most}`
   const other = usage.find(
     ({ provider }) => provider !== active[0]?.provider && provider !== 'local',
@@ -263,7 +265,7 @@ export function route(usage: ProviderUsage[]): Routing {
       : out.length
         ? `${active.length === 1 ? `Using ${alone} alone.` : both} ${out.map(reset).join('. ')}.`
         : active.length === 1
-          ? `Using ${alone} alone.${other ? ` ${NAME[other.provider]} is ${other.enabled ? 'not connected' : 'switched off'}.` : ''}`
+          ? `Using ${alone} alone.${other ? ` ${nameOf(other.provider)} is ${other.enabled ? 'not connected' : 'switched off'}.` : ''}`
           : both
   return { active: active.map((usage) => usage.provider), preferred, detail }
 }

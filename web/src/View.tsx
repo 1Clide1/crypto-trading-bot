@@ -1,6 +1,6 @@
 import type { DeskSnapshot } from '../../shared/types.ts'
 import { Terminal } from './Terminal.tsx'
-import { Button, MODEL, TINT, Problem, post, useAction } from './lib.tsx'
+import { Button, TINT, Problem, nameOf, post, useAction } from './lib.tsx'
 
 /** The trading screen, who is working it, and the last thing an agent did. */
 export function View({ desk, theme }: { desk: DeskSnapshot; theme: string }) {
@@ -35,7 +35,7 @@ export function View({ desk, theme }: { desk: DeskSnapshot; theme: string }) {
       <Terminal desk={desk} theme={theme} />
       {step && (
         <p className="border-t border-line px-4 py-2 text-[13px]" aria-live="polite">
-          <b className={TINT[step.provider]}>{MODEL[step.provider]}</b> <b>{step.text}.</b>{' '}
+          <b className={TINT[step.provider]}>{nameOf(step.provider, desk)}</b> <b>{step.text}.</b>{' '}
           {step.reason} <span className="text-soft">{step.result}.</span>
         </p>
       )}

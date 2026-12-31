@@ -1,6 +1,6 @@
 import type { LocalCost } from '../../shared/localModels.ts'
 import type { DeskSnapshot, ProviderId, ProviderUsage } from '../../shared/types.ts'
-import { Button, MODEL, Problem, post, span, useAction, useNow, when } from './lib.tsx'
+import { Button, MODEL, Problem, nameOf, post, span, useAction, useNow, when } from './lib.tsx'
 
 const BAR = { claude: 'bg-violet', grok: 'bg-sky', local: 'bg-mint' }
 
@@ -51,7 +51,7 @@ function Switch({
             )
           }
         />
-        {MODEL[provider]}
+        {nameOf(provider, desk)}
       </label>
       <Problem>{error}</Problem>
     </div>
@@ -102,7 +102,7 @@ function Meter({
           <div key={window.label} className="mt-1.5">
             <div
               role="meter"
-              aria-label={`${MODEL[usage.provider]}, ${window.label}`}
+              aria-label={`${nameOf(usage.provider, desk)}, ${window.label}`}
               aria-valuenow={window.usedPct}
               aria-valuemin={0}
               aria-valuemax={100}
