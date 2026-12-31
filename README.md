@@ -54,6 +54,11 @@ account for Grok. Both together work best. Models on your own graphics card are 
    For Grok, press **Sign in to Grok** and approve it on Cursor's page. The agents then start by themselves on
    live market data, with paper money. Turn that off in **Settings, Agents and usage**.
 
+The first time, a splash screen and a short tour of ten steps explain the screen. Nothing trades before you finish or
+skip it. **Settings, Agents and usage** shows it again.
+
+![A step of the tour](docs/tour.png)
+
 ![The desk at work](docs/desk.png)
 
 ## How a trade happens
@@ -158,8 +163,13 @@ graphics card. It needs `llama-server` from [llama.cpp](https://github.com/ggml-
   recycle bin.
 - The main screen shows what the loaded model takes: context, graphics memory, RAM and processor.
 - Only models that chat are listed, never ones that make pictures or videos.
-- On an 8 GB graphics card, small models answered in about 1 second, as fast as the cloud. Whether they are as often
-  right is still being measured.
+- Every model takes an exam in the seven jobs of an agent: judging a coin, checking it for tricks, picking the best
+  one, choosing a strategy, running the feed, working the screen and ideas for the loop. Code knows the right answers.
+  A local model gets no job it failed, and Analytics shows the marks of each model.
+- On an 8 GB graphics card, small models answered in 1 to 3 seconds. The best one so far was Qwen4 35B, with 139 of
+  140 right in 2 to 5 seconds. It is larger than the card, so it needs about 32 GB of RAM as well, and the app leaves
+  at least 3 GB of that free.
+- A local model buys, on paper, only while every cloud model is out of usage or none is switched on.
 
 ### The playbook
 
@@ -305,7 +315,11 @@ its targets or how long it holds.
 - A stop never gets wider than it was designed. Nothing is tried twice, and at most eight ideas a day.
 - A change that does worse afterwards is undone. Analytics lists every idea, kept or not, with the reason.
 
-This has just started. A kept change is only followed in the tests for now; it does not change paper trades yet.
+- A kept change is watched further. When it also wins on prices from after it was found, the paper pool uses it. Trades
+  that are open keep the plan they were bought with.
+- Models may suggest ideas too. Code decides which of them are allowed, and tests them like any other.
+
+This has just started, and no change has reached the paper pool yet. It never touches real money.
 
 ## Does everything work?
 
@@ -386,6 +400,10 @@ cap, 10% from $1M to $10M and 4% above $10M, so the minimum stays at $1M.
 
 `npm run backtest` replays the strategies on recent prices, and `npm run research` compares rules with
 random entries. Past results do not predict future ones. Most people who trade these coins lose money.
+
+**A trial of two weeks** is started by you under **Settings, Analytics**. After each week the app writes a report, as a
+page and as a PDF, that says plainly whether it works: too early to say, not working, not good enough or working so far.
+A result that is a loss is never called good. Real money stays off unless you turn it on yourself.
 
 Analytics also charts every trade, compares launchpads and coins with many linked wallets, and shows which
 multiple would have been best to sell at, from 1.05× to 2×. It projects each strategy forward: what $100 could become in 7, 30 and 90 days if results
