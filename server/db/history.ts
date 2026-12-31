@@ -1,5 +1,6 @@
 import type {
   Account,
+  CoinOrigin,
   Decision,
   EquityPoint,
   FeedPick,
@@ -30,6 +31,7 @@ export interface History {
   picks: FeedPick[]
   tryouts: Tryout[]
   calls: UsageCall[]
+  origins: CoinOrigin[]
   /** null when nothing was ever saved. */
   settings: unknown
   live: unknown
@@ -37,49 +39,68 @@ export interface History {
 
 export async function readHistory(db: Database, callsSince: number): Promise<History> {
   const banks = db.selectFrom('pools').where('kind', '=', 'bank').where('status', '<>', 'closed')
-  const [accounts, trades, equity, decisions, answers, picks, tryouts, calls, settings, live] =
-    await Promise.all([
-      banks.selectAll().orderBy('id').execute(),
-      db
-        .selectFrom('trades')
-        .innerJoin('coins', 'coins.mint', 'trades.mint')
-        .selectAll('trades')
-        .select('coins.symbol')
-        .where('trades.pool_id', 'in', banks.select('id'))
-        .where('trades.status', '<>', 'void')
-        .orderBy('trades.closed_at')
-        .orderBy('trades.opened_at')
-        .execute(),
-      db
-        .selectFrom('pool_values')
-        .innerJoin('pools', 'pools.id', 'pool_values.pool_id')
-        .select(['pool_values.at', 'pool_values.value_usd', 'pools.strategy_id'])
-        .where('pool_values.pool_id', 'in', banks.select('id'))
-        .orderBy('pool_values.at')
-        .execute(),
-      db
-        .selectFrom('decisions')
-        .innerJoin('coins', 'coins.mint', 'decisions.mint')
-        .selectAll('decisions')
-        .select('coins.symbol')
-        .orderBy('decisions.at')
-        .execute(),
-      db.selectFrom('model_answers').selectAll().orderBy('decision_id').orderBy('place').execute(),
-      db.selectFrom('feed_picks').selectAll().orderBy('at').execute(),
-      db.selectFrom('background_trades').selectAll().orderBy('at').execute(),
-      db
-        .selectFrom('usage_calls')
-        .selectAll()
-        .where('at', '>=', new Date(callsSince))
-        .orderBy('at')
-        .execute(),
-      db.selectFrom('settings').select('value').where('id', '=', 'main').executeTakeFirst(),
-      db.selectFrom('live_ledgers').select('value').where('id', '=', 'ledger').executeTakeFirst(),
-    ])
+  const [
+    accounts,
+    trades,
+    equity,
+    decisions,
+    answers,
+    picks,
+    tryouts,
+    calls,
+    settings,
+    live,
+    origins,
+  ] = await Promise.all([
+    banks.selectAll().orderBy('id').execute(),
+    db
+      .selectFrom('trades')
+      .innerJoin('coins', 'coins.mint', 'trades.mint')
+      .selectAll('trades')
+      .select('coins.symbol')
+      .where('trades.pool_id', 'in', banks.select('id'))
+      .where('trades.status', '<>', 'void')
+      .orderBy('trades.closed_at')
+      .orderBy('trades.opened_at')
+      .execute(),
+    db
+      .selectFrom('pool_values')
+      .innerJoin('pools', 'pools.id', 'pool_values.pool_id')
+      .select(['pool_values.at', 'pool_values.value_usd', 'pools.strategy_id'])
+      .where('pool_values.pool_id', 'in', banks.select('id'))
+      .orderBy('pool_values.at')
+      .execute(),
+    db
+      .selectFrom('decisions')
+      .innerJoin('coins', 'coins.mint', 'decisions.mint')
+      .selectAll('decisions')
+      .select('coins.symbol')
+      .orderBy('decisions.at')
+      .execute(),
+    db.selectFrom('model_answers').selectAll().orderBy('decision_id').orderBy('place').execute(),
+    db.selectFrom('feed_picks').selectAll().orderBy('at').execute(),
+    db.selectFrom('background_trades').selectAll().orderBy('at').execute(),
+    db
+      .selectFrom('usage_calls')
+      .selectAll()
+      .where('at', '>=', new Date(callsSince))
+      .orderBy('at')
+      .execute(),
+    db.selectFrom('settings').select('value').where('id', '=', 'main').executeTakeFirst(),
+    db.selectFrom('live_ledgers').select('value').where('id', '=', 'ledger').executeTakeFirst(),
+    db.selectFrom('coins').selectAll().where('origin_checked_at', 'is not', null).execute(),
+  ])
   const answersOf = Map.groupBy(answers, (answer) => answer.decision_id)
   return {
     settings: settings?.value ?? null,
     live: live?.value ?? null,
+    origins: origins.map((row) => ({
+      mint: row.mint,
+      symbol: row.symbol ?? '',
+      launchpadId: row.origin === 'confirmed' ? row.launchpad_id : null,
+      checkedAt: row.origin_checked_at!.getTime(),
+      transferFeePct: maybe(row.transfer_fee_pct),
+    })),
     accounts: accounts.map((row) => ({
       strategy: row.strategy_id as StrategyId,
       startUsd: number(row.start_usd),
@@ -115,7 +136,7 @@ export async function readHistory(db: Database, callsSince: number): Promise<His
     positions: trades.flatMap((row) => {
       if (row.status !== 'open') return []
       const story = (row.story ?? {}) as Partial<
-        Pick<Position, 'icon' | 'pairAddress' | 'silentMs' | 'doubtsLiquidity'>
+        Pick<Position, 'icon' | 'pairAddress' | 'silentMs' | 'doubtsLiquidity' | 'launchpadId'>
       >
       return [
         {
@@ -140,6 +161,7 @@ export async function readHistory(db: Database, callsSince: number): Promise<His
           confidence: maybe(row.confidence),
           decisionId: row.decision_id,
           ...known('lowPrice', maybe(row.worst_price)),
+          ...known('launchpadId', story.launchpadId ?? null),
           ...known('silentMs', story.silentMs ?? null),
           ...known('doubtsLiquidity', story.doubtsLiquidity ?? null),
           ...known('roundTripPct', maybe(row.round_trip_pct)),

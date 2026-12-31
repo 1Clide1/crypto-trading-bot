@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { DEFAULT_SETTINGS } from '../shared/types.ts'
 import type {
   Account,
+  CoinOrigin,
   DatabaseHealth,
   Decision,
   EquityPoint,
@@ -16,6 +17,7 @@ import type { Database } from './db/connect.ts'
 import { readHistory } from './db/history.ts'
 import { LocalQueue } from './db/localQueue.ts'
 import type { Waiting } from './db/localQueue.ts'
+import { MIN_MCAP_USD } from '../shared/coinRules.ts'
 import { RefusedRecord, SCHEMAS, WRITERS, idOf, versionOf } from './db/records.ts'
 import type { Kind, Records, UsageCall } from './db/records.ts'
 import type { LiveLedger } from './live/broker.ts'
@@ -25,7 +27,16 @@ export type { UsageCall } from './db/records.ts'
 const BATCH = 200
 const RETRY_MS = 5_000
 /** Records others point to are saved first, when they wait together. */
-const ORDER: Kind[] = ['restart', 'settings', 'account', 'decision', 'position', 'trade', 'cost']
+const ORDER: Kind[] = [
+  'restart',
+  'switch',
+  'settings',
+  'account',
+  'decision',
+  'position',
+  'trade',
+  'cost',
+]
 const placeOf = (kind: string) => {
   const place = ORDER.indexOf(kind as Kind)
   return place === -1 ? ORDER.length : place
@@ -58,7 +69,10 @@ const emptyMemory = (): Kept => ({
   tryout: new Map(),
   live: new Map(),
   uptime: new Map(),
+  switch: new Map(),
   cost: new Map(),
+  origin: new Map(),
+  price: new Map(),
   restart: new Map(),
 })
 
@@ -124,6 +138,7 @@ export class Store {
       this.#merge('pick', history.picks)
       this.#merge('tryout', history.tryouts)
       this.#merge('call', history.calls)
+      this.#merge('origin', history.origins)
       this.#setHealth(true, null)
       return true
     } catch (error) {
@@ -356,6 +371,34 @@ export class Store {
   }
   addTrade(trade: Trade) {
     this.#save('trade', trade)
+  }
+  origins(): ReadonlyMap<string, CoinOrigin> {
+    return this.#memory.origin
+  }
+  saveOrigin(origin: CoinOrigin) {
+    this.#save('origin', origin)
+  }
+  /** One coin at one minute. Only kept in the database. */
+  savePrice(price: Records['price']) {
+    this.#save('price', price)
+    this.#memory.price.clear()
+  }
+  /** Coins that were large enough for the feed, with the last time they were. */
+  async coinsSeenSince(since: number): Promise<Map<string, number>> {
+    if (!this.#database) return new Map()
+    const rows = await this.#database
+      .selectFrom('prices')
+      .select(({ fn }) => ['mint', fn.max('at').as('last_at')])
+      .where('at', '>=', new Date(since))
+      .where('mcap_usd', '>=', String(MIN_MCAP_USD))
+      .groupBy('mint')
+      .execute()
+    return new Map(rows.map(({ mint, last_at }) => [mint, last_at.getTime()]))
+  }
+  /** Only kept in the database, which checks every buy against the switch at that moment. */
+  saveSwitch(change: Records['switch']) {
+    this.#save('switch', change)
+    this.#memory.switch.clear()
   }
   /** What one buy or sale cost. Only kept in the database. */
   saveCost(cost: Records['cost']) {

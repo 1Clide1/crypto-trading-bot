@@ -18,6 +18,7 @@ export interface Tables {
     added_at: Generated<Date>
     access_changed_at: Date | null
   }
+  launchpad_switches: { launchpad_id: string; at: Date; was: string; access: string }
   coins: {
     mint: string
     symbol: string | null
@@ -29,6 +30,23 @@ export interface Tables {
     transfer_fee_pct: MaybeExact
     created_at: Date | null
     first_seen_at: Generated<Date>
+  }
+  prices: {
+    mint: string
+    at: Date
+    source: string
+    price_usd: Exact
+    mcap_usd: MaybeExact
+    liquidity_usd: MaybeExact
+    change_5m_pct: MaybeExact
+    change_1h_pct: MaybeExact
+    change_24h_pct: MaybeExact
+    buys_5m: number | null
+    sells_5m: number | null
+    buy_volume_5m_usd: MaybeExact
+    sell_volume_5m_usd: MaybeExact
+    holders: number | null
+    top_holders_pct: MaybeExact
   }
   strategies: { id: string; name: string; style: string; evidence: string | null }
   strategy_versions: {

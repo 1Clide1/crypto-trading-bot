@@ -34,6 +34,7 @@ const position = (over: Partial<Position> = {}): Position => ({
   strategy: 'scalp',
   mint: 'CoinA',
   symbol: 'A',
+  entryMcapUsd: 5e6,
   icon: null,
   pairAddress: 'pool',
   openedAt: NOON,
@@ -51,6 +52,7 @@ const position = (over: Partial<Position> = {}): Position => ({
   liquidityUsd: 163_722.46,
   confidence: 0.5,
   decisionId: 'd1',
+  launchpadId: 'pump-fun',
   ...over,
 })
 const trade = (over: Partial<Trade> = {}): Trade => ({
@@ -149,10 +151,10 @@ describe.skipIf(!config)('the database', () => {
     await sql`drop schema public cascade`.execute(world.db)
     await sql`create schema public`.execute(world.db)
     await sql`drop schema if exists blind cascade`.execute(world.db)
-    expect(await migrate(world.db)).toEqual(['0001_records'])
+    expect(await migrate(world.db)).toEqual(['0001_records', '0002_launchpad_rules'])
   }, 170_000)
   beforeEach(async () => {
-    await sql`truncate coins, strategies, pools, usage_calls, uptime, data_issues, settings, live_ledgers cascade`.execute(
+    await sql`truncate launchpads, coins, strategies, pools, usage_calls, uptime, data_issues, settings, live_ledgers cascade`.execute(
       world.db,
     )
   })
@@ -339,19 +341,23 @@ describe.skipIf(!config)('the database', () => {
     const refuses = async (statement: string, why: RegExp) => {
       await expect(sql.raw(statement).execute(world.db)).rejects.toThrow(why)
     }
-    const columns = 'id, pool_id, strategy_version_id, mint, status, opened_at, cost_usd, fees_usd'
+    // A coin that may be bought, so only the impossible part is refused.
+    store.savePosition(position())
+    await store.settle()
+    const columns =
+      'id, pool_id, strategy_version_id, mint, status, opened_at, cost_usd, fees_usd, entry_mcap_usd'
     const pool = '(select max(id) from pools)'
     await refuses(
-      `insert into trades (${columns}) values ('x', ${pool}, 'scalp@1', 'CoinA', 'open', now(), 5, 0)`,
+      `insert into trades (${columns}) values ('x', ${pool}, 'scalp@1', 'CoinA', 'open', now(), 5, 0, 5e6)`,
       /check constraint/,
     )
     await refuses(
       `insert into trades (${columns}, closed_at, proceeds_usd, pnl_usd, pnl_pct, exit_reason)
-       values ('x', ${pool}, 'scalp@1', 'CoinA', 'closed', now(), 5, 0, now(), 5, 100, 0, 'stop')`,
+       values ('x', ${pool}, 'scalp@1', 'CoinA', 'closed', now(), 5, 0, 5e6, now(), 5, 100, 0, 'stop')`,
       /check constraint/,
     )
     await refuses(
-      `insert into trades (${columns}) values ('x', 999, 'scalp@1', 'CoinA', 'open', now(), 5, 0)`,
+      `insert into trades (${columns}) values ('x', 999, 'scalp@1', 'CoinA', 'open', now(), 5, 0, 5e6)`,
       /constraint/,
     )
     await refuses(

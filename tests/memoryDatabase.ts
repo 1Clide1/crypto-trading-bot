@@ -24,8 +24,11 @@ export class MemoryDatabase {
   }
   async empty() {
     await this.#server.exec(
-      'truncate coins, strategies, pools, usage_calls, uptime, data_issues, settings, live_ledgers cascade',
+      'truncate launchpads, coins, strategies, pools, usage_calls, uptime, data_issues, settings, live_ledgers cascade',
     )
+  }
+  async run(statement: string) {
+    await this.#server.exec(statement)
   }
   async count(what: string): Promise<number> {
     const { rows } = await this.#server.query<{ total: number }>(

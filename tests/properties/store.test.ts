@@ -6,7 +6,7 @@ import { DeskWorld } from './deskWorld.ts'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { engine } from '../../server/engine/index.ts'
 import { Store } from '../../server/store.ts'
-import type { Account, Decision, Trade } from '../../shared/types.ts'
+import type { Account, Decision, LaunchpadAccess, Trade } from '../../shared/types.ts'
 import { position } from '../engine/helpers.ts'
 import { MemoryDatabase } from '../memoryDatabase.ts'
 import { holds } from './check.ts'
@@ -54,6 +54,8 @@ const held = (id: string, lastPrice = 1) =>
     id,
     mint: id,
     symbol: id,
+    launchpadId: 'pump-fun',
+    entryMcapUsd: 5e6,
     openedAt: NOON,
     lastPriceAt: NOON,
     costUsd: 1,
@@ -232,6 +234,98 @@ describe('the records', () => {
     await store.settle()
     const isSafe = (await postgres.count('trades')) + store.health.waiting > 0
     expect([store.trades().length, isSafe]).toEqual([1, true])
+  })
+  it.each([
+    ['its launchpad is only being tested', { launchpadId: 'letsbonk' }],
+    ['its launchpad is not known', { launchpadId: undefined }],
+    ['its launchpad is new', { launchpadId: 'new:scam.fun' }],
+    ['it is worth one dollar too little', { entryMcapUsd: 999_999 }],
+    ['nobody noted what it was worth', { entryMcapUsd: undefined }],
+  ])('are refused by the database itself when a coin was bought and %s', async (_why, facts) => {
+    const { store } = await openStore()
+    store.saveAccount(account(100))
+    store.savePosition({ ...held('bad'), ...facts })
+    await store.settle()
+    expect(await postgres.count('trades')).toBe(0)
+    expect(await postgres.count("data_issues where reason like '%may not be bought%'")).toBe(1)
+  })
+  it('of a trade are judged by the switch at the moment it was bought, however late they come', async () => {
+    const pad = { launchpadId: 'pump-fun' }
+    await holds(
+      fc.record({
+        isOneByOne: fc.boolean(),
+        isLater: fc.boolean(),
+        flips: fc.array(fc.constantFrom<LaunchpadAccess>('off', 'test', 'full'), { maxLength: 4 }),
+      }),
+      async ({ isOneByOne, isLater, flips }) => {
+        await postgres.empty()
+        const { store } = await openStore()
+        const pause = async () => {
+          if (isOneByOne) await store.settle()
+        }
+        store.saveAccount(account(100))
+        const states = flips.reduce<LaunchpadAccess[]>((all, next) => [...all, next], ['full'])
+        for (const [index, access] of states.entries()) {
+          const at = NOON + index * 1000
+          if (index) store.saveSwitch({ ...pad, at, was: states[index - 1]!, access })
+          store.savePosition({ ...held(`buy${index}`), openedAt: at, lastPriceAt: at })
+          await pause()
+        }
+        // A new price for trades that are already open.
+        if (isLater) store.savePosition({ ...held('buy0', 1.5), lastPriceAt: NOON + 9000 })
+        await store.settle()
+        const allowed = states.filter((access) => access === 'full').length
+        expect(await postgres.count("trades where status = 'open'")).toBe(allowed)
+        expect(await postgres.count('trades where last_price = 1.5')).toBe(isLater ? 1 : 0)
+        expect(await postgres.count(`launchpads where access = '${states.at(-1)}'`)).toBe(1)
+      },
+      40,
+    )
+  })
+  it('of a trade from before the launchpad rules are still kept up to date', async () => {
+    const { store } = await openStore()
+    const old = { ...held('old'), launchpadId: undefined } as ReturnType<typeof held>
+    store.saveAccount(account(100))
+    await postgres.run('alter table trades disable trigger check_new_trade')
+    store.savePosition(old)
+    await store.settle()
+    await postgres.run('alter table trades enable trigger check_new_trade')
+    store.savePosition({ ...old, lastPrice: 1.5 })
+    await store.settle()
+    expect(await postgres.count('trades where last_price = 1.5')).toBe(1)
+    expect(await postgres.count('data_issues')).toBe(0)
+  })
+  it('of prices tell which coins were in the feed, and when last', async () => {
+    const { store } = await openStore()
+    const seen = (mint: string, at: number, mcapUsd: number) =>
+      store.savePrice({
+        ...{ mint, at, mcapUsd, symbol: mint, priceUsd: 1, liquidityUsd: 1e5, m5Pct: 1, h1Pct: 1 },
+        ...{ h24Pct: 1, buys: 1, sells: 1, buyVolumeUsd: 1, sellVolumeUsd: 1, holders: 5 },
+        ...{ topHoldersPct: 10, launchpadId: 'pump-fun' },
+      })
+    seen('Fell', NOON, 2e6)
+    seen('Fell', NOON + 60_000, 20_000)
+    seen('Old', NOON - 60_000, 2e6)
+    await store.settle()
+    expect([...(await store.coinsSeenSince(NOON))]).toEqual([['Fell', NOON]])
+  })
+  it('never get a guessed balance on the chart', async () => {
+    const first = await openStore()
+    first.store.saveAccount(account(40))
+    await first.store.settle()
+    const { store, trouble } = await openStore(':memory:', true)
+    const world = new DeskWorld()
+    world.store = store
+    world.crash()
+    world.desk.start()
+    await world.tick()
+    trouble.isAway = false
+    await store.settle()
+    world.desk.readHistory()
+    world.now += 6 * 60_000
+    await world.tick()
+    const points = store.equity().filter(({ strategy }) => strategy === 'scalp')
+    expect(points.map(({ equityUsd }) => equityUsd)).toEqual([40])
   })
   it('are not replaced by new balances when the local file is gone and the database is late', async () => {
     const first = await openStore()

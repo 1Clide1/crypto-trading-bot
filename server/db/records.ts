@@ -2,15 +2,19 @@ import type { Transaction } from 'kysely'
 import { z } from 'zod'
 import type {
   Account,
+  CoinOrigin,
   Decision,
   EquityPoint,
   FeedPick,
+  LaunchpadAccess,
   Position,
   Settings,
   StrategyId,
   Trade,
   Tryout,
 } from '../../shared/types.ts'
+import { LAUNCHPADS } from '../../shared/launchpads.ts'
+import { DEFAULT_SETTINGS } from '../../shared/types.ts'
 import type { LiveLedger } from '../live/broker.ts'
 import type { Tables } from './tables.ts'
 
@@ -33,7 +37,28 @@ export interface Records {
   pick: FeedPick
   tryout: Tryout
   live: LiveLedger
+  origin: CoinOrigin
+  price: {
+    mint: string
+    symbol: string
+    at: number
+    priceUsd: number
+    mcapUsd: number
+    liquidityUsd: number
+    m5Pct: number | null
+    h1Pct: number | null
+    h24Pct: number | null
+    buys: number
+    sells: number
+    buyVolumeUsd: number
+    sellVolumeUsd: number
+    holders: number | null
+    topHoldersPct: number | null
+    launchpadId: string | null
+  }
   uptime: { startedAt: number; lastSeenAt: number; endReason: string | null }
+  /** The user turned a launchpad on or off. */
+  switch: { launchpadId: string; at: number; was: LaunchpadAccess; access: LaunchpadAccess }
   cost: {
     tradeId: string
     at: number
@@ -59,6 +84,7 @@ const percent = z.number().min(0).max(100)
 const change = z.number().min(-100)
 const text = z.string()
 const strategy = z.enum(['scalp', 'pullback', 'runner', 'rebound'])
+const access = z.enum(['off', 'test', 'full'])
 const provider = z.enum(['claude', 'grok'])
 const pickedBy = z.enum(['rule', 'agents', 'both'])
 
@@ -87,6 +113,7 @@ const position = z.strictObject({
   roundTripPct: amount.optional(),
   pickedBy: pickedBy.optional(),
   entryMcapUsd: price.optional(),
+  launchpadId: text.optional(),
   isPractice: z.boolean().optional(),
   silentMs: amount.optional(),
   doubtsLiquidity: z.literal(true).optional(),
@@ -128,7 +155,10 @@ const facts = z.strictObject({
 
 /** The first of two checks. The second is the database's own types, ranges and links. */
 export const SCHEMAS: { [Name in Kind]: z.ZodType<Records[Name]> } = {
-  settings: z.record(text, z.union([z.string(), z.number(), z.boolean()])) as never,
+  settings: z.record(
+    text,
+    z.union([z.string(), z.number(), z.boolean(), z.record(text, access)]),
+  ) as never,
   account: z.strictObject({
     strategy,
     startUsd: price,
@@ -240,11 +270,37 @@ export const SCHEMAS: { [Name in Kind]: z.ZodType<Records[Name]> } = {
     holdings: z.array(z.unknown()),
     trades: z.array(z.unknown()),
   }) as never,
+  origin: z.strictObject({
+    mint: text.min(1),
+    symbol: text,
+    launchpadId: text.nullable(),
+    checkedAt: time,
+    transferFeePct: percent.nullable(),
+  }),
+  price: z.strictObject({
+    mint: text.min(1),
+    symbol: text,
+    at: time,
+    priceUsd: price,
+    mcapUsd: amount,
+    liquidityUsd: amount,
+    m5Pct: change.nullable(),
+    h1Pct: change.nullable(),
+    h24Pct: change.nullable(),
+    buys: amount,
+    sells: amount,
+    buyVolumeUsd: amount,
+    sellVolumeUsd: amount,
+    holders: amount.nullable(),
+    topHoldersPct: percent.nullable(),
+    launchpadId: text.nullable(),
+  }),
   uptime: z
     .strictObject({ startedAt: time, lastSeenAt: time, endReason: text.nullable() })
     .refine(({ startedAt, lastSeenAt }) => lastSeenAt >= startedAt, {
       error: 'It was last seen before it started.',
     }),
+  switch: z.strictObject({ launchpadId: text, at: time, was: access, access }),
   cost: z.strictObject({
     tradeId: text.min(1),
     at: time,
@@ -267,7 +323,10 @@ export const idOf: { [Name in Kind]: (record: Records[Name]) => string } = {
   pick: (record) => `${record.group}:${record.mint}:${record.at}`,
   tryout: (record) => record.id,
   live: () => 'ledger',
+  origin: (record) => record.mint,
+  price: (record) => `${record.mint}:${record.at}`,
   uptime: (record) => String(record.startedAt),
+  switch: (record) => `${record.launchpadId}:${record.at}`,
   cost: (record) => [record.tradeId, record.side, record.at].join(':'),
   restart: (record) => String(record.at),
 }
@@ -291,6 +350,35 @@ async function knowCoin(trx: Write, mint: string, symbol: string | null = null) 
         ? conflict.doNothing()
         : conflict.column('mint').doUpdateSet({ symbol }).where('coins.symbol', 'is', null),
     )
+    .execute()
+}
+/** A launchpad gets its row the first time it is met, as the app has it until the user changes it. */
+async function knowLaunchpad(trx: Write, id: string) {
+  const known = LAUNCHPADS.find((entry) => entry.id === id)
+  await trx
+    .insertInto('launchpads')
+    .values({
+      id,
+      name: known?.name ?? id,
+      jupiter_label: known?.jupiterLabel ?? null,
+      released_on: known?.firstRelease ? new Date(known.firstRelease) : null,
+      date_note: known?.dateNote ?? null,
+      source_url: known?.sourceUrl ?? null,
+      is_active: known?.stillActive ?? null,
+      access: DEFAULT_SETTINGS.launchpads[id] ?? 'off',
+      access_changed_at: null,
+    })
+    .onConflict((conflict) => conflict.doNothing())
+    .execute()
+}
+async function placeCoin(trx: Write, mint: string, launchpadId: string | null | undefined) {
+  if (!launchpadId) return
+  await knowLaunchpad(trx, launchpadId)
+  await trx
+    .updateTable('coins')
+    .set({ launchpad_id: launchpadId, origin: 'reported' })
+    .where('mint', '=', mint)
+    .where('origin', '=', 'unknown')
     .execute()
 }
 async function bankOf(trx: Write, id: StrategyId): Promise<number> {
@@ -408,6 +496,7 @@ export const WRITERS: { [Name in Kind]: (trx: Write, record: Records[Name]) => P
   },
   position: async (trx, record) => {
     await knowCoin(trx, record.mint, record.symbol)
+    await placeCoin(trx, record.mint, record.launchpadId)
     const row = {
       cost_usd: record.costUsd,
       fees_usd: record.feesUsd,
@@ -425,6 +514,7 @@ export const WRITERS: { [Name in Kind]: (trx: Write, record: Records[Name]) => P
         pairAddress: record.pairAddress,
         silentMs: record.silentMs,
         doubtsLiquidity: record.doubtsLiquidity,
+        launchpadId: record.launchpadId,
       }),
     }
     await trx
@@ -588,12 +678,71 @@ export const WRITERS: { [Name in Kind]: (trx: Write, record: Records[Name]) => P
       .onConflict((conflict) => conflict.column('id').doUpdateSet(row))
       .execute()
   },
+  origin: async (trx, record) => {
+    await knowCoin(trx, record.mint, record.symbol)
+    if (record.launchpadId) await knowLaunchpad(trx, record.launchpadId)
+    await trx
+      .updateTable('coins')
+      .set({
+        origin_checked_at: on(record.checkedAt),
+        transfer_fee_pct: record.transferFeePct,
+        ...(record.launchpadId ? { launchpad_id: record.launchpadId, origin: 'confirmed' } : {}),
+      })
+      .where('mint', '=', record.mint)
+      .execute()
+  },
+  price: async (trx, record) => {
+    await knowCoin(trx, record.mint, record.symbol)
+    await placeCoin(trx, record.mint, record.launchpadId)
+    await trx
+      .insertInto('prices')
+      .values({
+        mint: record.mint,
+        at: on(record.at),
+        source: 'jupiter',
+        price_usd: record.priceUsd,
+        mcap_usd: record.mcapUsd,
+        liquidity_usd: record.liquidityUsd,
+        change_5m_pct: record.m5Pct,
+        change_1h_pct: record.h1Pct,
+        change_24h_pct: record.h24Pct,
+        buys_5m: Math.round(record.buys),
+        sells_5m: Math.round(record.sells),
+        buy_volume_5m_usd: record.buyVolumeUsd,
+        sell_volume_5m_usd: record.sellVolumeUsd,
+        holders: record.holders === null ? null : Math.round(record.holders),
+        top_holders_pct: record.topHoldersPct,
+      })
+      .onConflict((conflict) => conflict.doNothing())
+      .execute()
+  },
   uptime: async (trx, record) => {
     const row = { last_seen_at: on(record.lastSeenAt), end_reason: record.endReason }
     await trx
       .insertInto('uptime')
       .values({ started_at: on(record.startedAt), ...row })
       .onConflict((conflict) => conflict.column('started_at').doUpdateSet(row))
+      .execute()
+  },
+  // The database keeps the switches too, because it refuses buys by itself.
+  switch: async (trx, { launchpadId, at, was, access }) => {
+    await knowLaunchpad(trx, launchpadId)
+    const change = { was, access }
+    await trx
+      .insertInto('launchpad_switches')
+      .values({ launchpad_id: launchpadId, at: on(at), ...change })
+      .onConflict((conflict) => conflict.columns(['launchpad_id', 'at']).doUpdateSet(change))
+      .execute()
+    await trx
+      .updateTable('launchpads')
+      .set({ access, access_changed_at: on(at) })
+      .where('id', '=', launchpadId)
+      .where((where) =>
+        where.or([
+          where('access_changed_at', 'is', null),
+          where('access_changed_at', '<=', on(at)),
+        ]),
+      )
       .execute()
   },
   cost: async (trx, record) => {

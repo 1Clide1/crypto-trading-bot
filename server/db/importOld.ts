@@ -14,7 +14,11 @@ import type { Kind, Records } from './records.ts'
 /** No coin can do this in a few minutes. It happened once, from one wrong price. */
 const IMPOSSIBLE_GAIN_PCT = 10_000
 
-type OldRecords = { [Name in Exclude<Kind, 'restart' | 'uptime' | 'cost'>]: Records[Name][] }
+type OldRecords = {
+  [
+    Name in Exclude<Kind, 'restart' | 'switch' | 'uptime' | 'cost' | 'origin' | 'price'>
+  ]: Records[Name][]
+}
 
 /** Reads the old single table. The file is only read, never changed. */
 export function readOld(file: string): OldRecords {
