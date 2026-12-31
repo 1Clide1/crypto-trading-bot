@@ -277,11 +277,11 @@ export const BROKEN: Broken[] = [
     'thirteenthReview',
   ),
   broken(
-    'The same reading looked at twice confirms nothing',
-    'server/coinFeed.ts',
-    `priceGuard.accept(tick, tick.at,`,
-    `priceGuard.accept(tick, now,`,
-    'tests/engine/livePrices',
+    'The feed only gets prices that were believed',
+    'server/engine/universe.ts',
+    `for (const tick of [...usable, ...rode]) riders`,
+    `for (const tick of answers) riders`,
+    'fourteenthReview',
   ),
   broken(
     'A briefing never tells a result that rests on too few coins',

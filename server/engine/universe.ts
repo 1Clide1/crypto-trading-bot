@@ -75,13 +75,19 @@ const PRICES_AT_ONCE = 50
  * The question about open trades has room to spare, so the coins on screen ride along in turns.
  * Asking for them apart uses up the allowance, and then nothing is answered for a minute.
  */
-const riders = { mints: [] as string[], turn: 0, seen: new Map<string, PriceTick>() }
-export function rideAlong(mints: string[]) {
-  riders.mints = mints
+const riders = {
+  mints: [] as string[],
+  opinions: new Map<string, PriceTick>(),
+  turn: 0,
+  seen: new Map<string, PriceTick>(),
+}
+/** opinions: what another source says about them. */
+export function rideAlong(mints: string[], opinions = new Map<string, PriceTick>()) {
+  Object.assign(riders, { mints, opinions })
   const isShown = new Set(mints)
   for (const mint of riders.seen.keys()) if (!isShown.has(mint)) riders.seen.delete(mint)
 }
-/** The newest price of each coin that rode along, as it was read. Nothing has checked it yet. */
+/** The newest believed price of each coin on screen. It was checked when it came in, and only then. */
 export const rodeAlong = (): ReadonlyMap<string, PriceTick> => riders.seen
 function nextRiders(asked: string[]): string[] {
   const room = PRICES_AT_ONCE - (asked.length % PRICES_AT_ONCE || PRICES_AT_ONCE)
@@ -139,7 +145,6 @@ export async function fetchPrices(mints: string[], signal?: AbortSignal): Promis
   const isAsked = new Set(unique)
   const answers = await fetchJupiterPrices([...unique, ...nextRiders(unique)], signal)
   const live = answers.filter(({ mint }) => isAsked.has(mint))
-  for (const tick of answers) riders.seen.set(tick.mint, tick)
   const found = new Set(live.map((tick) => tick.mint))
   const doubtful = live.filter((tick) => !priceGuard.isPlausible(tick)).map(({ mint }) => mint)
   // The second source fills in missing prices, and gives its opinion on sudden ones. Nobody's
@@ -151,7 +156,8 @@ export async function fetchPrices(mints: string[], signal?: AbortSignal): Promis
     ),
     Promise.race([fetchDelayedPrices(doubtful, signal), nothingAfter(OPINION_MS)]),
   ])
-  return [
+  // Each reading is checked here and nowhere else. Checked twice, one wrong price would confirm itself.
+  const usable = [
     ...live.filter((tick) =>
       priceGuard.accept(
         tick,
@@ -161,4 +167,12 @@ export async function fetchPrices(mints: string[], signal?: AbortSignal): Promis
     ),
     ...missing.filter((tick) => priceGuard.accept(tick, now)),
   ]
+  const rode = answers.filter(
+    (tick) =>
+      !isAsked.has(tick.mint) && priceGuard.accept(tick, now, riders.opinions.get(tick.mint)),
+  )
+  // After a price that was not believed, the one before is no longer known to hold either.
+  for (const { mint } of answers) riders.seen.delete(mint)
+  for (const tick of [...usable, ...rode]) riders.seen.set(tick.mint, tick)
+  return usable
 }

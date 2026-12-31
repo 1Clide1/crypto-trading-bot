@@ -125,7 +125,7 @@ describe('coins on screen while a trade is open', () => {
     await tick()
     for (const waitedMs of [2_000, 2_000, 3_000]) {
       vi.setSystemTime(Date.now() + waitedMs)
-      expect((await screenPrices(['shown0']))!.has('shown0')).toBe(false)
+      expect((await screenPrices(['shown0']))?.has('shown0') ?? false).toBe(false)
     }
   })
 })
