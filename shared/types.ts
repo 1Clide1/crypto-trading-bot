@@ -887,6 +887,18 @@ export interface TestResult {
   averagePct: number | null
   why: string
 }
+/** One change that was tried on a strategy, and what came of it. */
+export interface Improvement {
+  id: string
+  at: number
+  strategy: string
+  idea: string
+  status: 'kept' | 'undone' | 'rejected'
+  why: string
+  /** On the newer prices, after costs, against what it would have replaced. */
+  averagePct: number | null
+  beforePct: number | null
+}
 export interface PickResult {
   group: PickGroup
   known: number

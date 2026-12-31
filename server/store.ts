@@ -11,6 +11,7 @@ import type {
   ModelScore,
   BriefingScore,
   TrialScore,
+  Improvement,
   TestResult,
   BundlerCheck,
   CoinListings,
@@ -33,6 +34,7 @@ import type { Tables } from './db/tables.ts'
 import { readHistory } from './db/history.ts'
 import { benchmarkReadAt, historiesNeeded } from './db/candles.ts'
 import type { CandleRecord, HistoryNeed } from './db/candles.ts'
+import { improvements } from './db/improvements.ts'
 import { testResults, testedAt } from './db/labResults.ts'
 import { periodResults } from './db/periods.ts'
 import type { PeriodResult } from '../shared/periods.ts'
@@ -723,6 +725,9 @@ export class Store {
   }
   async strategiesTestedAt(): Promise<number | null> {
     return this.#database ? testedAt(this.#database) : null
+  }
+  async improvements(): Promise<Improvement[]> {
+    return this.#database ? improvements(this.#database) : []
   }
   async testResults(): Promise<TestResult[]> {
     return this.#database ? testResults(this.#database) : []

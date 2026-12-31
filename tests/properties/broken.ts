@@ -1454,6 +1454,34 @@ export const BROKEN: Broken[] = [
     '!candlesDue',
     'eighteenthReview',
   ),
+  broken(
+    'The loop never widens a stop',
+    'server/engine/improve.ts',
+    'Math.min(original.stopPct, stopPct * times)',
+    'stopPct * times',
+    'tests/improve',
+  ),
+  broken(
+    'The loop keeps nothing that may be luck',
+    'server/engine/improve.ts',
+    '(DRAWS * (100 - SURE_PCT))',
+    '(DRAWS * 60)',
+    'tests/improve',
+  ),
+  broken(
+    'The loop undoes what did worse on new prices',
+    'server/engine/improve.ts',
+    'return averageOf(after) <= averageOf(before)',
+    'return averageOf(after) <= -Infinity',
+    'tests/improve',
+  ),
+  broken(
+    'The loop tries nothing twice',
+    'server/lab.ts',
+    '!tried.has(version) && ',
+    '',
+    'tests/improve',
+  ),
 ]
 
 /** Breaks the rule numbered BREAK while the file is loaded. Nothing on disk changes. */

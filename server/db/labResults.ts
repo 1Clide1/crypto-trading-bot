@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { sql } from 'kysely'
-import type { TestResult, TestStage } from '../../shared/types.ts'
+import type { ExitPlan, TestResult, TestStage } from '../../shared/types.ts'
 import type { Judgement } from '../engine/lab.ts'
 import type { Database } from './connect.ts'
 
@@ -15,12 +15,17 @@ export interface LabVersion {
 /** The same hidden prices tell more each time they are used, so only this many ideas may see them. */
 export const MOST_VERSIONS = 5
 
-export async function saveResult(
+/** What a version changed about the one before. Missing: it is as its author wrote it. */
+interface Origin {
+  exit: ExitPlan
+  parent: string
+  reason: string
+}
+/** Saved once. From this moment on its rules are fixed. */
+export async function addVersion(
   database: Database,
   { strategyId, name, style, versionId }: LabVersion,
-  stage: Stage,
-  result: Judgement,
-  now: number,
+  origin?: Origin,
 ): Promise<void> {
   await database
     .insertInto('strategies')
@@ -36,10 +41,26 @@ export async function saveResult(
     .insertInto('strategy_versions')
     .values({
       ...{ id: versionId, strategy_id: strategyId, version: ((latest as number | null) ?? 0) + 1 },
-      ...{ settings: '{}', parent_id: null, created_by: 'the lab', reason: null },
+      settings: JSON.stringify(origin ? { exit: origin.exit } : {}),
+      ...{
+        parent_id: origin?.parent ?? null,
+        created_by: 'the lab',
+        reason: origin?.reason ?? null,
+      },
     })
     .onConflict((conflict) => conflict.column('id').doNothing())
     .execute()
+}
+
+export async function saveResult(
+  database: Database,
+  version: LabVersion,
+  stage: Stage,
+  result: Judgement,
+  now: number,
+): Promise<void> {
+  await addVersion(database, version)
+  const { versionId } = version
   await database
     .insertInto('backtests')
     .values({

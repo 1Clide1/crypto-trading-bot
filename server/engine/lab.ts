@@ -25,11 +25,11 @@ export interface LabTrade {
   /** After costs. */
   resultPct: number
 }
-interface Period {
+export interface Period {
   from: number
   to: number
 }
-interface Options {
+export interface Options {
   /** What buying and selling again costs together. */
   costPct: number
   /** Day trades buy a coin once. Longer ones may come back after they sold it. */

@@ -191,6 +191,19 @@ export interface Tables {
     amount_usd: MaybeExact
   }
   strategies: { id: string; name: string; style: string; evidence: string | null }
+  improvements: {
+    id: string
+    at: Date
+    area: string
+    idea: string
+    change: Json
+    fingerprint: string
+    status: string
+    reason: string | null
+    from_version: string | null
+    to_version: string | null
+    finished_at: Date | null
+  }
   strategy_versions: {
     id: string
     strategy_id: string

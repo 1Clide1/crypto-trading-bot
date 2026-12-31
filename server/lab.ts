@@ -1,11 +1,13 @@
 import { createHash } from 'node:crypto'
-import type { Candidate, Window } from '../shared/types.ts'
+import type { Candidate, ExitPlan, Window } from '../shared/types.ts'
 import { SURE_PCT, leastWinRate } from '../shared/profit.ts'
 import { MIN_MCAP_USD } from '../shared/coinRules.ts'
 import { databaseConfig, openDatabase } from './db/connect.ts'
 import type { Database } from './db/connect.ts'
 import { readSeries } from './db/candles.ts'
+import { keptChange, saveAttempt, triedBefore, triesSince, undo } from './db/improvements.ts'
 import {
+  addVersion,
   finishBlindTurn,
   fixedSince,
   moveOnWhenUsedUp,
@@ -15,6 +17,8 @@ import {
 import type { LabVersion, Stage } from './db/labResults.ts'
 import { APP_DATABASE } from './db/setup.ts'
 import type { CandleBar } from './engine/candles.ts'
+import { exitIdeas, isRegretted, tryOne } from './engine/improve.ts'
+import type { Attempt } from './engine/improve.ts'
 import { judge, randomFrom, replay, stagesOf } from './engine/lab.ts'
 import type { Entry, Judgement, LabStrategy, Series } from './engine/lab.ts'
 import { IDEA_STRATEGIES, stretchOf } from './labIdeas.ts'
@@ -209,7 +213,7 @@ const whileAllowed = (
   }
 }
 
-interface Group {
+export interface Group {
   title: string
   style: LabVersion['style']
   strategies: LabStrategy[]
@@ -304,8 +308,18 @@ const termsOf = ({ isOnce, style }: Group) => ({
   ...(style === 'day' ? {} : { leastWonPct: leastWinRate(style), surePct: SURE_PCT }),
 })
 
+interface Market {
+  coins: Series[]
+  others: Series[]
+  may: Entry
+  mayOnceMet: Entry
+}
 /** The coins of a group, with the rule that says when each may be bought. */
-async function marketOf(database: Database, { minutes, lowestUsd, days }: Group, isBlind = false) {
+async function marketOf(
+  database: Database,
+  { minutes, lowestUsd, days }: Group,
+  isBlind = false,
+): Promise<Market> {
   const all = await readSeries(database, minutes, isBlind)
   const coins = all.filter(({ mint }) => !BENCHMARKS.includes(mint))
   const supplyOf = new Map(
@@ -374,7 +388,7 @@ async function futureTest(
   group: Group,
   strategy: LabStrategy,
   version: LabVersion,
-  { coins, others, mayOnceMet }: Awaited<ReturnType<typeof marketOf>>,
+  { coins, others, mayOnceMet }: Market,
 ) {
   const from = await fixedSince(database, version.versionId)
   if (from === null) return
@@ -383,6 +397,65 @@ async function futureTest(
   const found = judge({ ...strategy, may: mayOnceMet }, coins, options, needed, others)
   await saveResult(database, version, 'future', found, Date.now())
   console.info(`${strategy.name}, future: ${describe(found)}`)
+}
+/** The plan of the loop: few ideas a day, so that luck gets few chances. */
+const MOST_IDEAS_A_DAY = 8
+
+/** The strategy as it is now: with the last change that was kept, unless that turned out worse. */
+export async function currentOf(
+  database: Database,
+  group: Group,
+  strategy: LabStrategy,
+  { coins, mayOnceMet }: Pick<Market, 'coins' | 'mayOnceMet'>,
+  now: number,
+): Promise<LabStrategy> {
+  const kept = await keptChange(database, versionOf(idOf(strategy.name), strategy, group))
+  if (!kept) return strategy
+  const options = {
+    ...{ costPct: COST_PCT, isOnce: group.isOnce, period: { from: kept.since, to: Infinity } },
+  }
+  const [after, before] = [kept.exit, kept.before].map((exit) =>
+    replay({ ...strategy, exit, may: mayOnceMet }, coins, options),
+  )
+  if (!isRegretted(after!, before!, group.needed[3])) return { ...strategy, exit: kept.exit }
+  await undo(database, kept.id, 'On prices from after the change it did worse than before.', now)
+  return currentOf(database, group, strategy, { coins, mayOnceMet }, now)
+}
+
+/** One new idea about when to sell, for a strategy that has enough trades to tell. */
+export async function improve(
+  database: Database,
+  group: Group,
+  { original, now: current }: { original: LabStrategy; now: LabStrategy },
+  { coins, may }: Pick<Market, 'coins' | 'may'>,
+  periods: ReturnType<typeof stagesOf>,
+  now: number,
+): Promise<Attempt | null> {
+  if ((await triesSince(database, now - DAY)) >= MOST_IDEAS_A_DAY) return null
+  const strategyId = idOf(original.name)
+  const versionBy = (exit: ExitPlan) => versionOf(strategyId, { ...original, exit }, group)
+  const all = exitIdeas(current.exit, original.exit, group.style).map((idea) => ({
+    ...{ ...idea, version: versionBy(idea.exit) },
+  }))
+  const before = [versionBy(original.exit), versionBy(current.exit)] as const
+  const tried = await triedBefore(database, [...all.map(({ version }) => version)])
+  const attempt = tryOne({
+    now: { ...current, may },
+    ideas: all.filter(({ version }) => !tried.has(version) && !before.includes(version)),
+    ...{ series: coins, options: { costPct: 1.5 * COST_PCT, isOnce: group.isOnce } },
+    ...{ ...periods, needed: [group.needed[0], group.needed[1]] },
+  })
+  if (!attempt) return null
+  const toVersion = versionBy(attempt.exit)
+  const own = { root: before[0], fromVersion: before[1], toVersion, before: current.exit }
+  if (attempt.isBetter)
+    await addVersion(
+      database,
+      { ...{ strategyId, name: original.name, style: group.style }, versionId: toVersion },
+      { exit: attempt.exit, parent: before[1], reason: attempt.label },
+    )
+  await saveAttempt(database, own, attempt, now)
+  return attempt
 }
 const idOf = (name: string) => `lab-${name.split(':')[0]!.toLowerCase()}`
 
@@ -393,14 +466,16 @@ if (import.meta.main) {
   const reading = openDatabase(config, 'agents', APP_DATABASE)
   const writing = openDatabase(config, 'app', APP_DATABASE)
   const now = Date.now()
-  const { first, second } = stagesOf(now - 183 * DAY, now)
+  const periods = stagesOf(now - 183 * DAY, now)
+  const { first, second } = periods
   for (const group of GROUPS) {
     const { coins, others, may } = await marketOf(reading, group)
     const candles = coins.reduce((total, { bars }) => total + bars.length, 0)
     console.info(`\n${group.title}. ${coins.length} coins, ${candles} candles.`)
     // With the newest prices, which only the test of the future may use.
     const whole = await marketOf(writing, group, true)
-    for (const strategy of group.strategies) {
+    for (const original of group.strategies) {
+      const strategy = await currentOf(writing, group, original, whole, Date.now())
       const strategyId = idOf(strategy.name)
       const version = {
         ...{ strategyId, name: strategy.name, style: group.style },
@@ -418,6 +493,13 @@ if (import.meta.main) {
       await futureTest(writing, group, strategy, version, whole)
       if (one.hasPassed && two.hasPassed)
         console.info(`${strategy.name}, blind: ${await blindTest(writing, group, strategy, two)}`)
+      const market = { coins, may }
+      const pair = { original, now: strategy }
+      const tried = await improve(writing, group, pair, market, periods, Date.now())
+      if (tried)
+        console.info(
+          `${strategy.name}, ${tried.isBetter ? 'kept' : 'rejected'}: ${tried.label}. ${tried.why}`,
+        )
     }
   }
   if (await moveOnWhenUsedUp(writing, Date.now()))
