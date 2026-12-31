@@ -43,13 +43,14 @@ const openStore = async (file = ':memory:', isAway = false) => {
   return { store, trouble, cutOff }
 }
 const poolWith = (cashUsd: number, number = 1) => pool({ number, cashUsd, equityUsd: cashUsd })
-const held = (id: string, lastPrice = 1) =>
+const held = (id: string, lastPrice = 1, poolNumber = 1) =>
   position({
     id,
     mint: id,
     symbol: id,
     launchpadId: 'pump-fun',
     entryMcapUsd: 5e6,
+    pool: poolNumber,
     openedAt: NOON,
     lastPriceAt: NOON,
     costUsd: 1,
@@ -63,8 +64,9 @@ const savePrice = (store: Store, mint: string, at: number, inFeed: boolean) =>
     ...{ m5Pct: 1, h1Pct: 1, h24Pct: 1, buys: 1, sells: 1, buyVolumeUsd: 1, sellVolumeUsd: 1 },
     ...{ holders: 5, topHoldersPct: 10, launchpadId: 'pump-fun' },
   })
-const closed = (id: string, pnlUsd: number, closedAt = NOON): Trade => ({
+const closed = (id: string, pnlUsd: number, closedAt = NOON, poolNumber = 1): Trade => ({
   id,
+  pool: poolNumber,
   strategy: 'scalp',
   mint: id,
   symbol: id,
@@ -140,18 +142,18 @@ async function play(list: Event[], seen: { crashes: number; restarts: number }) 
     if (what === 'open') {
       model.open.set(name, 1)
       model.cashUsd -= 1
-      store.savePosition(held(name))
+      store.savePosition(held(name, 1, model.pool))
       saveBalance()
     } else if (what === 'price' && id) {
       model.open.set(id, 1 + which)
-      store.savePosition(held(id, 1 + which))
+      store.savePosition(held(id, 1 + which, model.pool))
     } else if (what === 'close' && id) {
       model.open.delete(id)
       model.closed.set(id, which)
       model.cashUsd += 1 + which
       saveBalance()
       store.dropPosition(id)
-      store.addTrade(closed(id, which, model.at))
+      store.addTrade(closed(id, which, model.at, model.pool))
     } else if (what === 'pick') {
       model.picks++
       const pick = { mint: 'listed', group: 'top' as const, at: model.at, priceUsd: 1 }

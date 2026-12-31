@@ -35,7 +35,7 @@ const openStore = async (isAway = false) => {
 }
 const bought = (id: string, launchpadId: string) => {
   const times = { openedAt: NOON, lastPriceAt: NOON }
-  return position({ id, mint: id, symbol: id, launchpadId, entryMcapUsd: 5e6, ...times })
+  return position({ id, mint: id, symbol: id, launchpadId, entryMcapUsd: 5e6, pool: 1, ...times })
 }
 const listed = (coin = candidate()): RankedCoin => ({
   coin,
@@ -94,7 +94,7 @@ describe('findings of the third review', () => {
     const finished: Trade = {
       ...{ id, strategy, mint, symbol, openedAt, costUsd, confidence },
       ...{ closedAt: NOON + HOUR, proceedsUsd: costUsd + 1, pnlUsd: 1, pnlPct: 1 },
-      ...{ feesUsd: 0.1, exitReason: 'trail', entryMcapUsd: 5e6 },
+      ...{ feesUsd: 0.1, exitReason: 'trail', entryMcapUsd: 5e6, pool: 1 },
     }
     store.dropPosition(id)
     store.addTrade(finished)

@@ -23,6 +23,7 @@ import type {
   StrategyId,
   StrategySwitch,
   SwitchTrigger,
+  Trade,
   Tuning,
 } from '../shared/types.ts'
 import { transferCostPct } from './engine/fills.ts'
@@ -191,7 +192,7 @@ export class Desk {
     this.#now = deps.now ?? Date.now
     this.settings = deps.store.settings()
     this.positions = deps.store.positions()
-    this.#hasGuessedBalances = !deps.store.knowsBalances
+    this.#hasGuessedBalances = !this.#knowsPool()
     this.pool = this.#poolInUse() ?? this.#openPool('start')
     this.#rememberPrices()
     this.#bought = new Set([...this.positions, ...deps.store.trades()].map((entry) => entry.mint))
@@ -210,6 +211,11 @@ export class Desk {
   /** The first price after a restart is compared with the last one from before it. */
   #rememberPrices() {
     for (const { mint, lastPrice } of this.positions) priceGuard.remember(mint, lastPrice)
+  }
+  /** False while the pool could still be in the database, unread. */
+  #knowsPool(): boolean {
+    const { store } = this.#deps
+    return store.knowsBalances && (store.hasReadHistory || this.#poolInUse() !== undefined)
   }
   #poolInUse(): Pool | undefined {
     return this.#deps.store.pools().find(({ endedAt }) => endedAt === null)
@@ -236,7 +242,7 @@ export class Desk {
       strategyStartUsd: startUsd,
     }
     // Balances that could not be read yet are not replaced by new ones.
-    if (!store.knowsBalances) return pool
+    if (!this.#knowsPool()) return pool
     store.savePool(pool)
     const { name } = engine.strategies.find(({ id }) => id === strategy)!
     const reason = this.#whyNext(name, strategy)
@@ -270,8 +276,9 @@ export class Desk {
   }
   /** Code decides when a strategy has to go and when the pool is empty. No agent can stop it. */
   #reviewStrategy() {
-    if (this.#changing || this.#hasGuessedBalances) return
-    if (isEmpty(this.pool)) {
+    // Without the results so far, any strategy would look as good as another.
+    if (this.#changing || this.#hasGuessedBalances || !this.#deps.store.hasReadHistory) return
+    if (isEmpty(this.pool, this.settings)) {
       if (!this.positions.length) this.#refill()
       return
     }
@@ -296,7 +303,12 @@ export class Desk {
             .catch(() => null)
         : null
     // The pool may have run empty or been cleared while the agent was thinking.
-    if (this.pool.number !== number || this.pool.strategy !== from || isEmpty(this.pool)) return
+    if (
+      this.pool.number !== number ||
+      this.pool.strategy !== from ||
+      isEmpty(this.pool, this.settings)
+    )
+      return
     const to = options.find((option) => option === asked?.strategy) ?? options[0]!
     const { name } = this.#infoOf(to)
     const why =
@@ -306,14 +318,16 @@ export class Desk {
           ? 'Every strategy is losing, so the best of them goes on at a small size.'
           : this.#whyNext(name, to)
     const now = this.#now()
-    this.#updatePool((pool) => ({
-      ...pool,
-      strategy: to,
-      strategySince: now,
-      strategyStartUsd: pool.equityUsd,
-    }))
     const chosenBy = asked?.strategy === to ? asked.provider : 'code'
-    this.#saveSwitch(this.pool, { from, to, trigger, reason: `${reason} ${why}`, chosenBy })
+    this.#saveTogether(() => {
+      this.#updatePool((pool) => ({
+        ...pool,
+        strategy: to,
+        strategySince: now,
+        strategyStartUsd: pool.equityUsd,
+      }))
+      this.#saveSwitch(this.pool, { from, to, trigger, reason: `${reason} ${why}`, chosenBy })
+    })
     this.#readyMints = new Set()
     this.say('desk', 'warn', `Changed from ${this.#infoOf(from).name} to ${name}. ${reason} ${why}`)
   }
@@ -375,7 +389,7 @@ export class Desk {
   /** Takes in the history once the database has it. Until then nothing is bought. */
   readHistory() {
     const { store } = this.#deps
-    if (!store.knowsBalances) return
+    if (!store.hasReadHistory || !store.knowsBalances) return
     if (this.#hasGuessedBalances) {
       this.#hasGuessedBalances = false
       this.settings = store.settings()
@@ -769,7 +783,7 @@ export class Desk {
       if (this.positions.length >= maxOpenCoins)
         return this.#set('holding', `${maxOpenCoins} trades are open, which is the most at once.`)
       if (this.#changing) return this.#set('scanning', 'Choosing the next strategy.')
-      if (isEmpty(this.pool))
+      if (isEmpty(this.pool, this.settings))
         return this.#set('holding', 'The pool is empty. A new one starts after the open trades.')
       this.#set('scanning', 'Reading the market.')
       this.#lastScan = this.#now()
@@ -1066,6 +1080,11 @@ export class Desk {
       ...(isPractice ? { isPractice } : {}),
       ...(roundTripPct === undefined ? {} : { roundTripPct }),
     }
+    this.#saveTogether(() => {
+      this.#deps.store.savePosition(position)
+      this.#saveCost(position, 'buy', fill)
+      this.#updatePool((pool) => ({ ...pool, cashUsd: pool.cashUsd - position.costUsd }))
+    })
     decision.action = 'buy'
     decision.strategies.push(strategy)
     this.positions.push(position)
@@ -1075,9 +1094,6 @@ export class Desk {
     // Real money is never spent on one model's word, or when linked wallets could not be checked.
     if (!isPractice && checkedBy.size > 1 && coin.bundledPct !== null)
       void this.#deps.live?.paperBought(position)
-    this.#deps.store.savePosition(position)
-    this.#saveCost(position, 'buy', fill)
-    this.#updatePool((pool) => ({ ...pool, cashUsd: pool.cashUsd - position.costUsd }))
     this.#revalue()
     this.say(
       'broker',
@@ -1106,46 +1122,60 @@ export class Desk {
       this.#costsOf('sell', position.roundTripPct),
       this.#now(),
     )
-    void this.#deps.live?.paperSold(position.id, exit.sellFraction, sale.trade !== null)
-    this.#saveCost(position, 'sell', sale.fill)
-    this.#updatePool((pool) => ({ ...pool, cashUsd: pool.cashUsd + sale.fill.netUsd }))
-    if (sale.trade) {
-      this.positions = this.positions.filter((open) => open.id !== position.id)
-      this.#deps.store.dropPosition(position.id)
-      this.#deps.store.addTrade({
-        ...sale.trade,
-        ...(position.pickedBy ? { pickedBy: position.pickedBy } : {}),
-        ...(position.entryMcapUsd ? { entryMcapUsd: position.entryMcapUsd } : {}),
-        ...(position.isPractice ? { isPractice: true } : {}),
-        ...(position.pool === undefined ? {} : { pool: position.pool }),
-      })
+    const trade: Trade | null = sale.trade && {
+      ...sale.trade,
+      ...(position.pickedBy ? { pickedBy: position.pickedBy } : {}),
+      ...(position.entryMcapUsd ? { entryMcapUsd: position.entryMcapUsd } : {}),
+      ...(position.isPractice ? { isPractice: true } : {}),
+      ...(position.pool === undefined ? {} : { pool: position.pool }),
+    }
+    // One step: money that came in while its coin is still held would be counted twice.
+    this.#saveTogether(() => {
+      this.#saveCost(position, 'sell', sale.fill)
+      this.#updatePool((pool) => ({ ...pool, cashUsd: pool.cashUsd + sale.fill.netUsd }))
+      if (trade) {
+        this.#deps.store.dropPosition(position.id)
+        this.#deps.store.addTrade(trade)
+      } else this.#deps.store.savePosition(sale.position)
+    })
+    void this.#deps.live?.paperSold(position.id, exit.sellFraction, trade !== null)
+    this.positions = trade
+      ? this.positions.filter((open) => open.id !== position.id)
+      : this.positions.map((open) => (open.id === position.id ? sale.position : open))
+    if (trade)
       this.say(
         'broker',
-        sale.trade.pnlUsd >= 0 ? 'good' : 'bad',
-        `Closed ${position.symbol} (${position.strategy}): ${money(sale.trade.pnlUsd)}, ${sale.trade.pnlPct.toFixed(1)}%. ${exit.detail}`,
+        trade.pnlUsd >= 0 ? 'good' : 'bad',
+        `Closed ${position.symbol} (${position.strategy}): ${money(trade.pnlUsd)}, ${trade.pnlPct.toFixed(1)}%. ${exit.detail}`,
         position.mint,
       )
-    } else {
-      this.positions = this.positions.map((open) =>
-        open.id === position.id ? sale.position : open,
-      )
-      this.#deps.store.savePosition(sale.position)
+    else
       this.say(
         'broker',
         'good',
         `Sold ${Math.round(exit.sellFraction * 100)}% of ${position.symbol} (${position.strategy}). ${exit.detail}`,
         position.mint,
       )
-    }
     this.#revalue()
   }
   #saveCost({ id, roundTripPct }: Position, side: Fill['side'], { feeUsd, impactPct, at }: Fill) {
     const isEstimate = roundTripPct === undefined
     this.#deps.store.saveCost({ tradeId: id, at, side, feeUsd, impactPct, isEstimate })
   }
+  /** All of it is saved, or none. When it fails, the pool is what it was as well. */
+  #saveTogether(work: () => void) {
+    const before = this.pool
+    try {
+      this.#deps.store.together(work)
+    } catch (error) {
+      this.pool = before
+      throw error
+    }
+  }
   #updatePool(change: (pool: Pool) => Pool) {
-    this.pool = change(this.pool)
-    if (!this.#hasGuessedBalances) this.#deps.store.savePool(this.pool)
+    const changed = change(this.pool)
+    if (!this.#hasGuessedBalances) this.#deps.store.savePool(changed)
+    this.pool = changed
   }
   #revalue() {
     const inTradesUsd = this.positions.reduce(

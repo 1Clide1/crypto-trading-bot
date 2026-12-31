@@ -113,6 +113,8 @@ export class Store {
   /** Trades whose buy the database refused. Their sale is refused as well. */
   #refusedBuys: Set<string>
   #lastPoolNumber = 0
+  /** What changes in memory once everything that is saved together is safe. */
+  #saved: (() => void)[] | null = null
   constructor(
     file = 'data/local.db',
     { database = null, strategies = [], needsDatabase = false }: StoreOptions = {},
@@ -219,13 +221,34 @@ export class Store {
       return this.#addIssue(kind, reason, record)
     }
     const id = idOf[kind](record)
-    this.#local.together(() => {
+    this.together(() => {
       this.#local.add(kind, id, record)
       if (LOCAL.includes(kind)) this.#local.keep(kind, id, record)
+      this.#onceSaved(() => {
+        const memory = this.#memory[kind] as Map<string, Records[Name]>
+        memory.set(id, record)
+      })
     })
-    const memory = this.#memory[kind] as Map<string, Records[Name]>
-    memory.set(id, record)
     this.#sendSoon(0)
+  }
+  /**
+   * Saves several records as one step. When the app dies in the middle, or one of them fails, it is
+   * as if none was saved.
+   */
+  together(work: () => void) {
+    if (this.#saved) return work()
+    const saved: (() => void)[] = []
+    this.#saved = saved
+    try {
+      this.#local.together(work)
+    } finally {
+      this.#saved = null
+    }
+    for (const change of saved) change()
+  }
+  #onceSaved(change: () => void) {
+    if (this.#saved) this.#saved.push(change)
+    else change()
   }
 
   /** Something that failed a check. It is written down with the reason, and never used. */
@@ -427,8 +450,8 @@ export class Store {
   }
   /** The trade is closed. What it became is saved with `addTrade`. */
   dropPosition(id: string) {
-    this.#memory.position.delete(id)
     this.#local.drop('position', id)
+    this.#onceSaved(() => this.#memory.position.delete(id))
   }
   trades(limit?: number): Trade[] {
     return this.#list('trade', limit)
@@ -539,9 +562,8 @@ export class Store {
   }
   /** Starts with new balances. Every trade and everything learned stays in the database. */
   startAgain(at = Date.now()) {
-    this.#save('restart', { at })
-    this.#local.keep('restart', 'last', { at })
     this.#lastPoolNumber = this.nextPoolNumber - 1
+    this.#save('restart', { at, lastPool: this.#lastPoolNumber })
     for (const kind of ['pool', 'strategySwitch', 'position', 'trade', 'equity'] as const) {
       this.#memory[kind].clear()
       this.#local.drop(kind)

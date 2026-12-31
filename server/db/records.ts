@@ -75,7 +75,7 @@ export interface Records {
     isEstimate: boolean
   }
   /** Closes the current balances so new ones can start. Nothing is deleted. */
-  restart: { at: number }
+  restart: { at: number; lastPool: number }
 }
 export type Kind = keyof Records
 
@@ -351,7 +351,7 @@ export const SCHEMAS: { [Name in Kind]: z.ZodType<Records[Name]> } = {
     impactPct: amount,
     isEstimate: z.boolean(),
   }),
-  restart: z.strictObject({ at: time }),
+  restart: z.strictObject({ at: time, lastPool: z.number().int().nonnegative() }),
 }
 
 export const idOf: { [Name in Kind]: (record: Records[Name]) => string } = {
@@ -426,14 +426,14 @@ async function placeCoin(trx: Write, mint: string, launchpadId: string | null | 
     .where('origin', '<>', 'confirmed')
     .execute()
 }
-/** The pool that paid. Without a number it is the one in use. */
+/** The pool that paid. A record from before there was one belongs to none. */
 async function poolOf(trx: Write, number: number | undefined): Promise<number> {
-  const pools = trx.selectFrom('pools').select('id').where('kind', '=', 'pool')
-  const pool = await (
-    number === undefined
-      ? pools.where('status', '<>', 'closed')
-      : pools.where('number', '=', number)
-  ).executeTakeFirst()
+  const pool = await trx
+    .selectFrom('pools')
+    .select('id')
+    .where('kind', '=', 'pool')
+    .where('number', '=', number ?? null)
+    .executeTakeFirst()
   if (!pool) throw new RefusedRecord('There is no such pool.')
   return pool.id
 }
@@ -841,12 +841,17 @@ export const WRITERS: { [Name in Kind]: (trx: Write, record: Records[Name]) => P
       .onConflict((conflict) => conflict.columns(['trade_id', 'at', 'side']).doNothing())
       .execute()
   },
-  restart: async (trx, record) => {
-    const [pools, open] = [
-      trx.updateTable('pools').where('kind', '=', 'pool'),
-      { status: 'closed', ended_at: on(record.at) },
-    ]
-    await pools.set(open).set({ end_reason: 'cleared' }).where('status', '<>', 'closed').execute()
-    await pools.set({ end_reason: 'cleared' }).execute()
+  restart: async (trx, { at, lastPool }) => {
+    // Sent twice after a crash, it must not touch the pool that came after it.
+    const pools = trx
+      .updateTable('pools')
+      .where('kind', '=', 'pool')
+      .where('number', '<=', lastPool)
+      .set({ end_reason: 'cleared' })
+    await pools
+      .set({ status: 'closed', ended_at: on(at) })
+      .where('status', '<>', 'closed')
+      .execute()
+    await pools.execute()
   },
 }
