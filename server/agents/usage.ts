@@ -27,6 +27,7 @@ interface State {
   failuresInRow: number
   samples: { at: number; pct: number; resetsAt: number }[]
   lastLatencyMs: number | null
+  toldAt: number | null
   lastError: string | null
 }
 
@@ -70,6 +71,7 @@ export class UsageTracker {
       failuresInRow: 0,
       samples: [],
       lastLatencyMs: null,
+      toldAt: null,
       lastError: null,
     })
     this.#states = {
@@ -88,6 +90,7 @@ export class UsageTracker {
   /** Limits the provider itself reported. */
   reportWindows(provider: ProviderId, windows: LimitWindow[], now = Date.now()) {
     this.#states[provider].windows = windows
+    this.#states[provider].toldAt = now
     this.#sample(provider, now)
   }
   /** The provider refused: out of quota, or it keeps failing, and then no limit is used up. */
@@ -206,6 +209,7 @@ export class UsageTracker {
       calls: calls.length,
       tokens,
       lastLatencyMs: state.lastLatencyMs,
+      toldAt: state.toldAt,
       lastError: state.lastError,
       sustainableSeats:
         pace && room !== null && top

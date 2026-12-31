@@ -922,6 +922,8 @@ export interface ProviderUsage {
   calls: number
   tokens: number
   lastLatencyMs: number | null
+  /** When the provider last told its limits. It only does so with an answer. null: it never did. */
+  toldAt: number | null
   lastError: string | null
   /** Seats this provider can sustain until its window resets, at the measured pace. */
   sustainableSeats: number | null

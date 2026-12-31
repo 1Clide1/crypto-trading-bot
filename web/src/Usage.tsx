@@ -1,6 +1,17 @@
 import type { LocalCost } from '../../shared/localModels.ts'
 import type { DeskSnapshot, ProviderId, ProviderUsage } from '../../shared/types.ts'
-import { Button, MODEL, Problem, nameOf, post, span, useAction, useNow, when } from './lib.tsx'
+import {
+  Button,
+  MODEL,
+  Problem,
+  nameOf,
+  post,
+  span,
+  time,
+  useAction,
+  useNow,
+  when,
+} from './lib.tsx'
 
 const BAR = { claude: 'bg-violet', grok: 'bg-sky', local: 'bg-mint' }
 
@@ -137,6 +148,14 @@ function Meter({
         <p className="mt-1 text-[13px] text-soft">
           Today: {usage.calls.toLocaleString()} questions, {usage.tokens.toLocaleString()} tokens.
           Counts again from midnight.
+          {usage.toldAt !== null && (
+            <span
+              className="block"
+              title="The limits come with each answer of the model. They cannot be looked up in between."
+            >
+              Limits as of {time(usage.toldAt)}, with its last answer.
+            </span>
+          )}
         </p>
       )}
     </div>

@@ -45,6 +45,13 @@ describe('how much of a model is used', () => {
     expect(after).toMatchObject({ level: 'ok', usedPct: 0 })
   })
 
+  it('says how old the figures are', () => {
+    const { usage, look } = setup()
+    expect(look().toldAt).toBeNull()
+    usage.reportWindows('claude', [{ label: 'x', usedPct: 5, resetsAt: NOW + HOUR }], NOW - 60_000)
+    expect(look().toldAt).toBe(NOW - 60_000)
+  })
+
   it('fills the limit that ran out, and leaves the other as it is', () => {
     const { usage, look } = setup()
     usage.reportWindows('claude', [
