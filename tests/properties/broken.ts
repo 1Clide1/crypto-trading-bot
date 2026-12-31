@@ -302,6 +302,55 @@ export const BROKEN: Broken[] = [
     '    )) > 1000000',
     'tests/database',
   ),
+  broken(
+    'A fault of the database never costs a record',
+    'server/store.ts',
+    'if (!isRefusal(error)) throw error',
+    '',
+    'tests/database',
+  ),
+  broken(
+    'A sale never brings less than nothing',
+    'server/engine/paper.ts',
+    'Math.min(grossUsd, feeUsd(grossUsd, settings.feePct, settings.fixedFeeUsd))',
+    'feeUsd(grossUsd, settings.feePct, settings.fixedFeeUsd)',
+    'findings',
+  ),
+  broken(
+    'One reading of an empty pool is not believed',
+    'server/engine/paper.ts',
+    'const isDoubtful = seemsDrained && doesPriceHold && !old.doubtsLiquidity',
+    'const isDoubtful = false',
+    'findings',
+  ),
+  broken(
+    'Only time spent asking writes a coin off',
+    'server/desk.ts',
+    'ticks.length ? Math.min(ROUND_MS, now - this.#askedAt) : 0',
+    'now - this.#askedAt',
+    'findings',
+  ),
+  broken(
+    'Unread balances are not replaced',
+    'server/desk.ts',
+    'if (this.#deps.store.knowsBalances) this.#deps.store.saveAccount(account)',
+    'this.#deps.store.saveAccount(account)',
+    'tests/desk',
+  ),
+  broken(
+    'Close everything reaches real coins without a paper price',
+    'server/desk.ts',
+    'void this.#deps.live?.paperSold(position.id, exit.sellFraction, exit.sellFraction >= 1)',
+    '',
+    'findings',
+  ),
+  broken(
+    'One reading seen twice is one reading',
+    'server/engine/priceGuard.ts',
+    'if (isSame && now - before.lastAt < APART_MS) return false',
+    '',
+    'tests/engine/priceGuard',
+  ),
 ]
 
 /** Breaks the rule numbered BREAK while the file is loaded. Nothing on disk changes. */
