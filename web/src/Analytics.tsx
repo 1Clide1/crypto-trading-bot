@@ -20,6 +20,7 @@ import type {
   Trade,
 } from '../../shared/types.ts'
 import { LINE, LookBars, ModelBars, ResultBars, TargetLines } from './Charts.tsx'
+import { Periods } from './Periods.tsx'
 import { Button, EXIT, MODEL, STRATEGY, get, pct, share, signed, tone, usd, when } from './lib.tsx'
 
 interface Backtest {
@@ -405,6 +406,12 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
     <div>
       <h2 className="text-2xl leading-tight font-semibold">{headline(report)}</h2>
       <Totals report={report} />
+      <Section
+        title="Results over time"
+        note="By the hour, day, month and year a trade ended in, in your own time. All time holds every trade, also of strategies that were replaced. Backtests are never mixed in."
+      >
+        <Periods />
+      </Section>
       {desk.trades.length > 0 && (
         <Section title="Every trade" note="How much each one made or lost, after costs.">
           <ResultBars trades={desk.trades} />

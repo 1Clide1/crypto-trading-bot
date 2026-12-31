@@ -80,28 +80,43 @@ const Readout = ({ children }: { children: string }) => (
   </p>
 )
 
-/** One bar per finished trade, oldest first: gains up, losses down. */
-export function ResultBars({ trades }: { trades: Trade[] }) {
+interface Column {
+  key: string
+  name: string
+  value: number
+  /** What is said about it when someone points at it. */
+  text: string
+}
+/** Gains up, losses down, oldest on the left. */
+export function ColumnChart({
+  label,
+  hint,
+  columns,
+}: {
+  label: string
+  hint: string
+  columns: Column[]
+}) {
   const [active, setActive] = useState<string | null>(null)
-  const ordered = trades.toSorted((left, right) => left.closedAt - right.closedAt)
-  const scale = scaleFor(ordered.map((trade) => trade.pnlPct))
-  const slot = INNER.width / Math.max(ordered.length, 12)
+  const scale = scaleFor(columns.map(({ value }) => value))
+  const slot = INNER.width / Math.max(columns.length, 12)
   const width = Math.min(24, slot - 2)
-  const shown = ordered.find((trade) => trade.id === active)
+  const [first, last] = [columns[0], columns.at(-1)]
   return (
     <figure>
-      <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="w-full" role="img" aria-label="Trades">
+      <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="w-full" role="img" aria-label={label}>
         <Grid scale={scale} unit={(tick) => `${tick}%`} />
-        {ordered.map((trade, index) => {
+        {columns.map(({ key, value, text }, index) => {
           const x = EDGE.left + index * slot + (slot - width) / 2
-          const top = Math.min(scale.y(trade.pnlPct), scale.y(0))
-          const height = Math.max(2, Math.abs(scale.y(trade.pnlPct) - scale.y(0)))
+          const top = Math.min(scale.y(value), scale.y(0))
+          const height = Math.max(2, Math.abs(scale.y(value) - scale.y(0)))
           return (
             <g
-              key={trade.id}
+              key={key}
               tabIndex={0}
-              onPointerEnter={() => setActive(trade.id)}
-              onFocus={() => setActive(trade.id)}
+              aria-label={text}
+              onPointerEnter={() => setActive(key)}
+              onFocus={() => setActive(key)}
             >
               <rect x={x - 1} y={EDGE.top} width={slot} height={INNER.height} fill="transparent" />
               <rect
@@ -110,21 +125,46 @@ export function ResultBars({ trades }: { trades: Trade[] }) {
                 width={width}
                 height={height}
                 rx={Math.min(4, height / 2)}
-                className={trade.pnlUsd > 0 ? 'fill-mint' : 'fill-pink'}
-                opacity={active && active !== trade.id ? 0.45 : 1}
+                className={value > 0 ? 'fill-mint' : 'fill-pink'}
+                opacity={active && active !== key ? 0.45 : 1}
               />
             </g>
           )
         })}
+        {first && (
+          <text x={EDGE.left} y={HEIGHT - 12} className="fill-soft text-[12px]">
+            {first.name}
+          </text>
+        )}
+        {last && columns.length > 3 && (
+          <text
+            x={EDGE.left + columns.length * slot}
+            y={HEIGHT - 12}
+            textAnchor="end"
+            className="fill-soft text-[12px]"
+          >
+            {last.name}
+          </text>
+        )}
       </svg>
-      <Readout>
-        {shown
-          ? `${shown.symbol}, ${STRATEGY[shown.strategy]}: ${pct(shown.pnlPct)}, ${signed(shown.pnlUsd)}. ${EXIT[shown.exitReason]}.`
-          : 'Oldest on the left. Point at a bar to see the trade.'}
-      </Readout>
+      <Readout>{columns.find(({ key }) => key === active)?.text ?? hint}</Readout>
     </figure>
   )
 }
+
+/** One bar per finished trade. */
+export const ResultBars = ({ trades }: { trades: Trade[] }) => (
+  <ColumnChart
+    label="Trades"
+    hint="Oldest on the left. Point at a bar to see the trade."
+    columns={trades
+      .toSorted((left, right) => left.closedAt - right.closedAt)
+      .map((trade) => ({
+        ...{ key: trade.id, name: '', value: trade.pnlPct },
+        text: `${trade.symbol}, ${STRATEGY[trade.strategy]}: ${pct(trade.pnlPct)}, ${signed(trade.pnlUsd)}. ${EXIT[trade.exitReason]}.`,
+      }))}
+  />
+)
 
 const multiple = (gainPct: number) => `${(1 + gainPct / 100).toFixed(2)}×`
 

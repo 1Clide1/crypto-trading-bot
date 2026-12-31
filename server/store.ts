@@ -29,6 +29,8 @@ import type { Tables } from './db/tables.ts'
 import { readHistory } from './db/history.ts'
 import { benchmarkReadAt, historiesNeeded } from './db/candles.ts'
 import type { CandleRecord, HistoryNeed } from './db/candles.ts'
+import { periodResults } from './db/periods.ts'
+import type { PeriodResult } from '../shared/periods.ts'
 import { modelScores, trialScores } from './db/models.ts'
 import { lookResults, settleLooks } from './db/looks.ts'
 import { LocalQueue } from './db/localQueue.ts'
@@ -656,6 +658,9 @@ export class Store {
   }
   async trialScores(): Promise<TrialScore[]> {
     return this.#database ? trialScores(this.#database) : []
+  }
+  async periodResults(): Promise<PeriodResult[]> {
+    return this.#database ? periodResults(this.#database) : []
   }
   async modelScores(): Promise<ModelScore[]> {
     return this.#database ? modelScores(this.#database) : []
