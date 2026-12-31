@@ -149,7 +149,7 @@ describe.skipIf(!config)('the database', () => {
     await turn.connect()
     await turn.query('select pg_advisory_lock($1)', [TURN])
     world.db = connect()
-    await sql`drop schema public cascade`.execute(world.db)
+    await sql`drop schema if exists public cascade`.execute(world.db)
     await sql`create schema public`.execute(world.db)
     await sql`drop schema if exists blind cascade`.execute(world.db)
     expect(await migrate(world.db)).toEqual([
