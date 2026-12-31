@@ -1,7 +1,13 @@
 import { CandlestickSeries, createChart } from 'lightweight-charts'
 import type { IChartApi, ISeriesApi, UTCTimestamp } from 'lightweight-charts'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { CAP_GROUPS, MIN_MCAP_USD, capGroupOf } from '../../shared/coinRules.ts'
+import {
+  CAP_GROUPS,
+  MIN_MCAP_USD,
+  capGroupOf,
+  isAtLeast,
+  listedOn,
+} from '../../shared/coinRules.ts'
 import type { CapGroup } from '../../shared/coinRules.ts'
 import { nameOfLaunchpad } from '../../shared/launchpads.ts'
 import { describePlan } from '../../shared/playbook.ts'
@@ -32,7 +38,7 @@ import {
 
 function describeListings(listings: CoinListings | null, isFull = false): string {
   if (!listings) return isFull ? 'not known' : 'exchanges not known'
-  const { on } = listings
+  const on = listedOn({ listings }) ?? []
   if (!on.length) return isFull ? 'none' : 'on no exchange'
   if (!isFull) return `on ${on.length} ${on.length === 1 ? 'exchange' : 'exchanges'}`
   return on.map(({ exchange, isNew }) => (isNew ? `${exchange} (new)` : exchange)).join(', ')
@@ -44,7 +50,7 @@ function describeLinked(check: BundlerCheck | null): string {
   if (check.heldPct === null) return 'linked wallets not measurable'
   if (!check.wallets) return 'no linked wallets found'
   const groups = check.groups?.length ?? 0
-  return `${check.wallets.toLocaleString()} linked wallets in ${groups} ${groups === 1 ? 'group' : 'groups'} hold ${share(check.heldPct)}${check.direction ? MOVING[check.direction] : ''}`
+  return `${check.wallets.toLocaleString()} linked wallets in ${groups} ${groups === 1 ? 'group' : 'groups'} hold ${isAtLeast(check) ? 'at least ' : ''}${share(check.heldPct)}${check.direction ? MOVING[check.direction] : ''}`
 }
 const SMALL_GROUP = { id: 'small', label: 'Under $1M' } as const
 const EARLY_RISE: Record<EarlyRise, string> = {
@@ -147,7 +153,7 @@ function Row({ coin, act }: { coin: FeedCoin; act: Act }) {
           <span className="block truncate text-[13px] leading-tight text-soft max-md:hidden">
             {coin.aboutCostPct === null
               ? 'Cost unknown'
-              : `Costs about ${share(coin.aboutCostPct)}`}
+              : `About ${share(coin.aboutCostPct)} to buy and sell`}
             , {coin.holderCount?.toLocaleString() ?? 'unknown'} holders, top 10 own{' '}
             {share(coin.topHoldersPct)}, {describeListings(coin.listings)},{' '}
             {describeLinked(coin.bundlers)}
