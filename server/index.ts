@@ -240,7 +240,8 @@ const live = new LiveBroker({
 const tryouts: Tryouts = new Tryouts({
   engine,
   store,
-  settings: () => desk.settings,
+  // The desk asks for results while it is being made, so its own settings do not exist yet.
+  settings: () => store.settings(),
   bundledPct: async (coin) => (await enrich(coin)).bundledPct,
 })
 const desk: Desk = new Desk({

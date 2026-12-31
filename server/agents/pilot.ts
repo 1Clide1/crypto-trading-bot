@@ -73,12 +73,13 @@ const rounded = (value: number | null) => (value === null ? null : Number(value.
 
 /** Strategy results in the form the agents read them. */
 export const describeRecord = (record: StrategyRecord[]) =>
-  record.map(({ strategy, measured, avgPct, wonPct, gainedFirstPct, graded }) => ({
+  record.map(({ strategy, measured, avgPct, wonPct, reachedTargetPct, targetGraded }) => ({
     strategy,
     coins: measured,
     average_result_pct: rounded(avgPct),
     made_money_pct: rounded(wonPct),
-    gained_10pct_first: gainedFirstPct === null ? null : `${rounded(gainedFirstPct)}% of ${graded}`,
+    reached_target_first:
+      reachedTargetPct === null ? null : `${rounded(reachedTargetPct)}% of ${targetGraded}`,
   }))
 
 export function pilotRequest(

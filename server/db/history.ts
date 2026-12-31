@@ -413,6 +413,14 @@ export async function readHistory(db: Database, callsSince: number): Promise<His
         strategies: row.strategies as StrategyId[],
         outcome: row.outcome,
         resolvedAt: row.resolved_at?.getTime() ?? null,
+        ...(row.target_pct === null || row.stop_pct === null || row.within_minutes === null
+          ? {}
+          : {
+              question: {
+                ...{ targetPct: number(row.target_pct), stopPct: number(row.stop_pct) },
+                minutes: row.within_minutes,
+              },
+            }),
       }
     }),
     picks: picks.map((row) => ({

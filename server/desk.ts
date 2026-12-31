@@ -57,6 +57,12 @@ import type { FeedReview, SearchReview } from './agents/tuning.ts'
 import { priorityOf, rankCoins } from './engine/priority.ts'
 import { STALE_MS, withoutPrice } from './engine/paper.ts'
 import { priceGuard } from './engine/priceGuard.ts'
+import {
+  USUAL_QUESTION,
+  describeQuestion,
+  neededOdds,
+  questionOf,
+} from '../shared/tradeQuestion.ts'
 import { projectBalance } from './projection.ts'
 import { projectTrade, projectedTooLow } from './tradeProjection.ts'
 import type { Background, Judges } from './agents/judges.ts'
@@ -92,7 +98,6 @@ const FRESH_PRICE_MS = 10_000
 const HEARTBEAT = 'So11111111111111111111111111111111111111112'
 /** One failed round counts for at most this much silence, however long ago the last one was. */
 const ROUND_MS = 10_000
-const OUTCOME_WINDOW = 60 * MIN
 /** How long an open trade waits for its candles before it goes on without them. */
 const LOOK_BACK_MS = 60_000
 const money = (amount: number) => `${amount < 0 ? '-' : '+'}$${Math.abs(amount).toFixed(2)}`
@@ -208,6 +213,8 @@ export class Desk {
   #scanning: AbortController | null = null
   #pricing = false
   #pending: Decision[]
+  /** When the coin of a pending decision last had a price. */
+  #seenAt = new Map<string, number>()
   #lastPendingPrice = 0
   #lastEquityAt = 0
   #day: number
@@ -1069,6 +1076,8 @@ export class Desk {
     const { judges, store } = this.#deps
     const before = scored.candidate
     const sizeUsd = usualBuyUsd(settings)
+    const question = questionOf(this.#infoOf(this.pool.strategy).exit, settings.hardStopPct)
+    const asked = describeQuestion(question)
     const fitPct = fitPctOf(scored, this.#searchSettings(), this.pool.strategy)
     const isNear = fitPct < 100
     const wantedBy = scored.signals
@@ -1077,6 +1086,7 @@ export class Desk {
     const [{ answers, failures, late }, costPct] = await Promise.all([
       judges.judge(before, settings, {
         ...{ wantedBy, record: this.#record(), mood: this.#deps.mood?.() ?? null },
+        ...{ strategy: this.pool.strategy, question },
         ...(isNear ? { fitPct } : {}),
         ...(this.#deps.isBriefingUsed?.()
           ? { briefing: this.#deps.briefing?.(before, this.#failure()) }
@@ -1092,7 +1102,7 @@ export class Desk {
       this.say(
         answer.provider,
         'info',
-        `${before.symbol}: ${Math.round(answer.pUpFirst * 100)}% chance of +10% before -10%. ${answer.note}`,
+        `${before.symbol}: ${Math.round(answer.pUpFirst * 100)}% chance of ${asked}. ${answer.note}`,
         before.mint,
       )
     for (const failure of failures)
@@ -1100,7 +1110,7 @@ export class Desk {
     // Judges take seconds, so decide on the price as it is now.
     const { coin, problem, hasPrice } = await this.#atPriceOfNow(before, signal)
     if (this.#interrupted(signal) || this.pausedUntil !== null) return
-    const verdict = combine(answers, failures, settings.minConfidence)
+    const verdict = combine(answers, failures, neededOdds(settings.minConfidence, question))
     // Until a strategy is proven a lower bar is enough, at half size, so there is something to learn.
     // A coin that only nearly meets the rules proves nothing about them, and never costs real money.
     const isPractice = isNear || !(this.#deps.isProven?.(this.pool.strategy) ?? false)
@@ -1108,7 +1118,7 @@ export class Desk {
       isPractice &&
       settings.practiceBuys &&
       !!verdict.isOnlyUnsure &&
-      (verdict.confidence ?? 0) >= RULES.practiceConfidence
+      (verdict.confidence ?? 0) >= neededOdds(RULES.practiceConfidence, question)
     const { ok, reason } = problem
       ? { ok: false, reason: problem }
       : { ...verdict, ok: verdict.ok || isToLearn }
@@ -1127,6 +1137,7 @@ export class Desk {
       strategies: [],
       outcome: null,
       resolvedAt: null,
+      question,
     }
     if (ok) {
       const outcome = this.#tryToBuy(
@@ -1199,7 +1210,10 @@ export class Desk {
     if (!byRule && !byAgents)
       return `${this.#infoOf(strategy).name} trades the pool, and it does not want this coin.`
     const isLowerBar = isPractice && this.settings.practiceBuys
-    const minConfidence = isLowerBar ? RULES.practiceConfidence : this.settings.minConfidence
+    const minConfidence = neededOdds(
+      isLowerBar ? RULES.practiceConfidence : this.settings.minConfidence,
+      decision.question ?? USUAL_QUESTION,
+    )
     const info = this.#infoOf(strategy)
     const followed = this.#deps.tryouts?.all ?? []
     const tooLow = projectedTooLow(
@@ -1575,9 +1589,22 @@ export class Desk {
   #resolve(at: Map<string, PriceTick>) {
     const now = this.#now()
     this.#pending = this.#pending.filter((decision) => {
-      const move = (at.get(decision.mint)?.priceUsd ?? NaN) / decision.priceUsd - 1
-      const outcome = move >= 0.1 ? true : move <= -0.1 ? false : null
-      if (outcome === null && now - decision.at < OUTCOME_WINDOW) return true
+      const { targetPct, stopPct, minutes } = decision.question ?? USUAL_QUESTION
+      const tick = at.get(decision.mint)
+      const seenAt = this.#seenAt.get(decision.id) ?? decision.at
+      // After a longer time without prices nobody knows which came first.
+      const isMissed = now - seenAt > GAP_MS
+      const movePct = tick ? (tick.priceUsd / decision.priceUsd - 1) * 100 : 0
+      const outcome = isMissed
+        ? null
+        : movePct >= targetPct
+          ? true
+          : movePct <= -stopPct
+            ? false
+            : null
+      if (tick) this.#seenAt.set(decision.id, now)
+      if (outcome === null && !isMissed && now - decision.at < minutes * MIN) return true
+      this.#seenAt.delete(decision.id)
       Object.assign(decision, { outcome, resolvedAt: now })
       this.#deps.store.saveDecision(decision)
       return false

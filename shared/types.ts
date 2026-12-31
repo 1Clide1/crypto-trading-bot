@@ -10,6 +10,7 @@ import type { LookReason, LookResult } from './looks.ts'
 import type { LocalState } from './localModels.ts'
 import type { CoinEarnings, MarketMood } from './market.ts'
 
+import type { TradeQuestion } from './tradeQuestion.ts'
 export type StrategyId = 'scalp' | 'pullback' | 'runner' | 'rebound'
 /** local: a model on this computer. */
 export type ProviderId = 'claude' | 'grok' | 'local'
@@ -509,7 +510,7 @@ export interface JudgeAnswer {
   provider: ProviderId
   seat: string
   model: string
-  /** P(price rises at least 10% before it falls 10%). This is the number we calibrate. */
+  /** P(the target comes before the stop), as in the question. This is the number we calibrate. */
   pUpFirst: number
   pMoveAlreadySpent: number
   pManipulated: number
@@ -541,7 +542,9 @@ export interface Decision {
   action: 'buy' | 'skip'
   reason: string
   strategies: StrategyId[]
-  /** Filled in later: did it go +10% before -10%? null while pending, or if neither happened in 60 min. */
+  /** What the models were asked. Missing: the usual question. */
+  question?: TradeQuestion
+  /** Filled in later: did the target come before the stop? null while pending, or when neither came in time. */
   outcome: boolean | null
   resolvedAt: number | null
 }
@@ -632,7 +635,8 @@ export interface AgentActivity {
   provider: ProviderId
   seat: string
   thinkingAbout: string[]
-  said: { symbol: string; text: string; pUpFirst: number; at: number } | null
+  /** needed: the odds from which the desk may buy. */
+  said: { symbol: string; text: string; pUpFirst: number; needed: number; at: number } | null
   problem: string | null
 }
 
@@ -767,6 +771,11 @@ export interface StrategyRecord {
   gainedFirstPct: number | null
   /** Chance of gaining 10% first, from the graded coins. Close to even while there are few. */
   startingOdds: number
+  /** Coins that reached the first target or the stop of the strategy itself, in time. */
+  targetGraded: number
+  reachedTargetPct: number | null
+  /** Chance of the first target, from those coins. Close to pure chance while there are few. */
+  targetOdds: number
 }
 export type PickGroup = 'ready' | 'top' | 'rest'
 /** The figures a coin had when it was listed, to find out later which ones matter. */

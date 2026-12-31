@@ -6,7 +6,8 @@ import {
   confidenceProfitablePct,
 } from '../../server/engine/analytics.ts'
 import { engine } from '../../server/engine/index.ts'
-import { STRATEGIES } from '../../server/engine/strategies.ts'
+import { STRATEGIES, strategyById } from '../../server/engine/strategies.ts'
+import { questionOf } from '../../shared/tradeQuestion.ts'
 import { PickRecord } from '../../server/pickRecord.ts'
 import { projectBalance } from '../../server/projection.ts'
 import { Store } from '../../server/store.ts'
@@ -301,6 +302,15 @@ describe('followed coins', () => {
           shareOf(graded, ({ isUp }) => isUp === true),
         )
         const ended = own.filter(({ end }) => end !== null)
+        const plan = questionOf(strategyById(id).exit, DEFAULT_SETTINGS.hardStopPct)
+        const decided = ended.filter(
+          ({ peak, end }) => peak >= plan.targetPct || end! <= -plan.stopPct,
+        )
+        expect(record.targetGraded).toBe(decided.length)
+        near(
+          record.reachedTargetPct,
+          shareOf(decided, ({ peak }) => peak >= plan.targetPct),
+        )
         const target = tryouts.targets.find(({ strategy }) => strategy === id)!
         expect(target.coins).toBe(ended.length)
         for (const { atPct, reachedPct } of target.results)

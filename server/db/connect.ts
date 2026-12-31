@@ -23,6 +23,7 @@ import { modelExam } from './migrations/0016_model_exam.ts'
 import { userTrades } from './migrations/0017_user_trades.ts'
 import { nearFits } from './migrations/0018_near_fits.ts'
 import { byHandAndGaps } from './migrations/0019_by_hand_and_gaps.ts'
+import { ownQuestion } from './migrations/0020_own_question.ts'
 import type { Tables } from './tables.ts'
 
 export type Database = Kysely<Tables>
@@ -91,6 +92,7 @@ export const MIGRATIONS = {
   '0017_user_trades': userTrades,
   '0018_near_fits': nearFits,
   '0019_by_hand_and_gaps': byHandAndGaps,
+  '0020_own_question': ownQuestion,
 }
 
 export async function migrate(

@@ -42,7 +42,7 @@ function moodOf(agent: AgentActivity, usage: ProviderUsage | undefined): Mood {
   if (agent.thinkingAbout.length) return 'thinking'
   if (agent.problem) return 'worried'
   if (!agent.said || Date.now() - agent.said.at > FRESH_MS) return 'resting'
-  return agent.said.pUpFirst >= 0.6 ? 'keen' : 'doubtful'
+  return agent.said.pUpFirst >= agent.said.needed ? 'keen' : 'doubtful'
 }
 
 const MOUTH: Record<Mood, string> = {

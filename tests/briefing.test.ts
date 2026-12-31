@@ -109,6 +109,27 @@ describe('asking with and without it', () => {
     await judges.judge(candidate(), settings)
     expect(claude.mock.calls[1]![0].prompt).toMatch(/^Judge this/)
   })
+  it('the question holds the target, stop and time, and the odds measured for them', async () => {
+    const { claude, judges } = setup()
+    const settings = { ...DEFAULT_SETTINGS, agentsPerProvider: 1 }
+    const question = { targetPct: 50, stopPct: 10, minutes: 360 }
+    const record = [{ strategy: 'runner', startingOdds: 0.5, targetOdds: 0.21 } as StrategyRecord]
+    const asked = async (more: object) => {
+      await judges.judge(candidate(), settings, { wantedBy: [], record, ...more })
+      const { prompt } = claude.mock.calls.at(-1)![0]
+      return JSON.parse(prompt.slice(prompt.indexOf('{'))) as Record<string, unknown>
+    }
+    expect(await asked({ question, strategy: 'runner' })).toMatchObject({
+      ...{ target_pct: 50, stop_pct: 10, within_minutes: 360, starting_odds: 0.21 },
+    })
+    // Nothing measured for it: pure chance, not one half.
+    expect(await asked({ question, strategy: 'scalp' })).toMatchObject({ starting_odds: 0.17 })
+    const usual = await asked({})
+    expect(usual).toMatchObject({ starting_odds: 0.5 })
+    expect(usual).not.toHaveProperty('target_pct')
+    // The same instructions every time, so a model that is ready stays ready.
+    expect(new Set(claude.mock.calls.map(([{ system }]) => system)).size).toBe(1)
+  })
   it('asks the deciding model a second time with it, every other time, and keeps the plain question', async () => {
     const { claude, judges } = setup()
     const asked = vi.fn<(prompt: string) => void>()

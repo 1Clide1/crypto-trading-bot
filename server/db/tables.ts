@@ -249,6 +249,9 @@ export interface Tables {
     strategies: string[]
     outcome: boolean | null
     resolved_at: Date | null
+    target_pct: MaybeExact
+    stop_pct: MaybeExact
+    within_minutes: number | null
   }
   briefings: {
     id: string

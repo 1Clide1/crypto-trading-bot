@@ -312,6 +312,20 @@ export const BROKEN: Broken[] = [
     'tests/engine/analytics',
   ),
   broken(
+    'Other targets need odds that are worth the same',
+    'shared/tradeQuestion.ts',
+    `(stopPct + worthPct) / (targetPct + stopPct)`,
+    `stopPct / (targetPct + stopPct)`,
+    'tests/tradeQuestion',
+  ),
+  broken(
+    'An answer is not graded after a time nobody watched',
+    'server/desk.ts',
+    `const isMissed = now - seenAt > GAP_MS`,
+    `const isMissed = false`,
+    'tests/learning',
+  ),
+  broken(
     'Too few similar coins say nothing',
     'server/tradeProjection.ts',
     `coins.length >= RULES.enoughCoins)`,

@@ -263,6 +263,9 @@ export const SCHEMAS: { [Name in Kind]: z.ZodType<Records[Name]> } = {
       strategies: z.array(strategy),
       outcome: z.boolean().nullable(),
       resolvedAt: time.nullable(),
+      question: z
+        .strictObject({ targetPct: price, stopPct: price, minutes: z.number().int().positive() })
+        .optional(),
     })
     .refine(({ outcome, resolvedAt }) => outcome === null || resolvedAt !== null, {
       error: 'A graded decision needs the time it was graded.',
@@ -689,6 +692,9 @@ export const WRITERS: { [Name in Kind]: (trx: Write, record: Records[Name]) => P
       strategies: record.strategies,
       outcome: record.outcome,
       resolved_at: maybeOn(record.resolvedAt),
+      target_pct: record.question?.targetPct ?? null,
+      stop_pct: record.question?.stopPct ?? null,
+      within_minutes: record.question?.minutes ?? null,
     }
     await trx
       .insertInto('decisions')

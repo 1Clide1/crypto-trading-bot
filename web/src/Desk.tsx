@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { Decision, DeskSnapshot, FeedEvent } from '../../shared/types.ts'
 import { modelName } from '../../shared/localModels.ts'
+import { USUAL_QUESTION, describeQuestion } from '../../shared/tradeQuestion.ts'
 import { CoinIcon } from './CoinIcon.tsx'
 import { OpenTrades } from './OpenTrades.tsx'
 import {
@@ -188,8 +189,8 @@ export function Judges({ desk }: { desk: DeskSnapshot }) {
                     ? 'flat'
                     : 'open'
                   : decision.outcome
-                    ? 'rose 10%'
-                    : 'fell 10%'}
+                    ? `rose ${(decision.question ?? USUAL_QUESTION).targetPct}%`
+                    : `fell ${(decision.question ?? USUAL_QUESTION).stopPct}%`}
               </span>
             </li>
           ))}
@@ -227,7 +228,9 @@ function Verdict({ decision, picture }: { decision: Decision; picture: string | 
                 <div key={answer.seat} className="mt-1">
                   <p>
                     <b className="text-2xl leading-none">{Math.round(answer.pUpFirst * 100)}%</b>{' '}
-                    <span className="text-[13px] text-soft">to gain 10% first</span>
+                    <span className="text-[13px] text-soft">
+                      for {describeQuestion(decision.question ?? USUAL_QUESTION)}
+                    </span>
                   </p>
                   <p className="mt-1 text-[13px]">{answer.note}</p>
                   <p className="mt-0.5 text-[13px] text-soft">

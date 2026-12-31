@@ -34,6 +34,7 @@ const measured = (
 ): StrategyRecord => ({
   ...{ strategy, measured: coins, following: 0, missed: 0, avgPct, recentAvgPct, wonPct: null },
   ...{ graded: 0, gainedFirstPct: null, startingOdds: 0.5 },
+  ...{ targetGraded: 0, reachedTargetPct: null, targetOdds: 0.5 },
 })
 const switched = (from: StrategyId, trigger: StrategySwitch['trigger']): StrategySwitch => ({
   ...{ id: from, pool: 1, at: START, from, to: 'runner', trigger, reason: '', chosenBy: 'code' },

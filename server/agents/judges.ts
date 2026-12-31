@@ -15,6 +15,8 @@ import { isAtLeast, listedOn, newestListingDays } from '../../shared/coinRules.t
 import type { MarketMood } from '../../shared/market.ts'
 import { BRIEFED } from '../../shared/modelNames.ts'
 import { RULES } from '../../shared/playbook.ts'
+import { USUAL_QUESTION, chanceOdds, neededOdds } from '../../shared/tradeQuestion.ts'
+import type { TradeQuestion } from '../../shared/tradeQuestion.ts'
 import type { SDKAgent } from '@cursor/sdk'
 import type { UsageTracker } from './usage.ts'
 import { TUNING_PROMPT, TUNING_SCHEMA, readTuning, tuningRequest } from './tuning.ts'
@@ -54,6 +56,7 @@ interface Subject {
   symbol: string
   prompt: string
   briefing?: Background['briefing']
+  needed?: number
 }
 const PRACTICE_COIN: Subject = {
   symbol: 'a practice coin',
@@ -99,7 +102,7 @@ export const ANSWER_SCHEMA = {
     p_up_first: {
       type: 'number',
       description:
-        'Probability from 0 to 1 that price rises 10% before it falls 10%, given that one of them happens within 60 minutes.',
+        'Probability from 0 to 1 that the price rises by target_pct before it falls by stop_pct, given that one of them happens within within_minutes. Without these in the data: 10% up before 10% down, within 60 minutes.',
     },
     p_move_already_spent: {
       type: 'number',
@@ -149,7 +152,7 @@ export interface Reply {
 export function systemPrompt(focus: string) {
   return `You judge one crypto token from numbers that code has already computed. You do not place trades, choose sizes or do arithmetic.
 Answer with calibrated probabilities: of the cases you call 0.7, about 70% should come true.
-For p_up_first, start from starting_odds. It is how often coins like this one really gained 10% first, measured by the desk, and close to 0.5 while few are measured. Then move up or down as far as the numbers justify: up for broad buying by many traders that is still growing, down for fading volume, sellers taking over or a move that is already spent. When the rule that wants the coin is rebound, falling prices are the reason for the trade, so judge whether the selling is running out. Do not lower it just because the coin is risky; manipulation and lateness have their own answers.
+For p_up_first, start from starting_odds. It is how often coins like this one really reached the target first, measured by the desk, and close to pure chance while few are measured. A far target is reached less often than a near one, so odds under 0.5 can be right. Then move up or down as far as the numbers justify: up for broad buying by many traders that is still growing, down for fading volume, sellers taking over or a move that is already spent. When the rule that wants the coin is rebound, falling prices are the reason for the trade, so judge whether the selling is running out. Do not lower it just because the coin is risky; manipulation and lateness have their own answers.
 Answer straight away, without long deliberation.
 null means the value could not be found. Treat it as a risk, never as fine.
 whole_market, project_behind_it and well_known_traders are background. Well-known traders can sell to the people who follow them, so their buying is a clue and no reason by itself. They have not been proven to help yet, so let them move your answer only a little.
@@ -231,9 +234,13 @@ function moodState(mood: MarketMood | null | undefined) {
 export interface Background {
   wantedBy: StrategyId[]
   record: StrategyRecord[]
+  /** The one that trades the pool. */
+  strategy?: StrategyId
   mood?: MarketMood | null
   /** Under 100: the coin only nearly meets the rules. */
   fitPct?: number
+  /** The active strategy's own target, stop and time limit. Missing: the usual question. */
+  question?: TradeQuestion
   /** What the desk has measured itself, for the model that is asked. null: it does not help. */
   briefing?: ((provider: ProviderId, model: string) => string | null) | undefined
 }
@@ -244,15 +251,25 @@ const averageOdds = (records: StrategyRecord[]) =>
 
 export function judgeRequest(
   coin: Candidate,
-  { wantedBy, record, mood, fitPct }: Background,
+  { wantedBy, record, mood, fitPct, question, strategy }: Background,
 ): string {
-  const matching = record.filter(({ strategy }) => wantedBy.includes(strategy))
+  const matching = record.filter((own) => wantedBy.includes(own.strategy))
+  const startingOdds = question
+    ? (record.find((own) => own.strategy === strategy)?.targetOdds ?? chanceOdds(question))
+    : averageOdds(matching.length ? matching : record)
   return `Judge this token.\n${JSON.stringify({
     ...judgeState(coin),
     ...moodState(mood),
     rules_that_want_it: wantedBy,
     ...(fitPct === undefined ? {} : { share_of_the_rules_met_pct: fitPct }),
-    starting_odds: Number(averageOdds(matching.length ? matching : record).toFixed(2)),
+    ...(question
+      ? {
+          target_pct: question.targetPct,
+          stop_pct: question.stopPct,
+          within_minutes: question.minutes,
+        }
+      : {}),
+    starting_odds: Number(startingOdds.toFixed(2)),
   })}`
 }
 
@@ -525,17 +542,21 @@ export class Judges {
     const lead = leadOf(active)
     if (!lead) return { answers: [], failures: [] }
     const { briefing } = background
-    const subject = { symbol: coin.symbol, prompt: judgeRequest(coin, background), briefing }
+    const needed = neededOdds(settings.minConfidence, background.question ?? USUAL_QUESTION)
+    const subject = {
+      ...{ symbol: coin.symbol, prompt: judgeRequest(coin, background), briefing, needed },
+    }
     const chosen = SEATS.slice(0, settings.agentsPerProvider)
     const helper = helperOf(active)
     const checking =
       helper && helper !== lead
         ? this.#askSeats(helper, chosen.length ? chosen : [SAFETY], subject, settings, 'check')
         : null
-    const decided = await this.#askLead(lead, chosen, subject, settings)
+    const decided = await this.#askLead(lead, chosen, subject, settings, needed)
     if (!checking) return decided
     const { minConfidence, practiceBuys } = settings
-    const lowest = practiceBuys ? Math.min(RULES.practiceConfidence, minConfidence) : minConfidence
+    const usual = practiceBuys ? Math.min(RULES.practiceConfidence, minConfidence) : minConfidence
+    const lowest = neededOdds(usual, background.question ?? USUAL_QUESTION)
     // A coin the lead turns down is not worth waiting for.
     const mayBuy = combine(decided.answers, decided.failures, lowest).ok
     const patienceMs = mayBuy ? RULES.secondOpinionSeconds * 1000 - (Date.now() - startedAt) : 0
@@ -623,10 +644,16 @@ export class Judges {
     }
   }
 
-  async #askLead(lead: ProviderId, chosen: readonly Seat[], subject: Subject, settings: Settings) {
+  async #askLead(
+    lead: ProviderId,
+    chosen: readonly Seat[],
+    subject: Subject,
+    settings: Settings,
+    needed: number,
+  ) {
     if (chosen.length) return this.#askSeats(lead, chosen, subject, settings)
     const first = await this.#askSeats(lead, SEATS.slice(0, 1), subject, settings)
-    return needsMoreAgents(first.answers, settings.minConfidence)
+    return needsMoreAgents(first.answers, needed)
       ? together(first, await this.#askSeats(lead, SEATS.slice(1), subject, settings))
       : first
   }
@@ -654,7 +681,7 @@ export class Judges {
   async #askOne(
     provider: ProviderId,
     seat: Seat,
-    { symbol, prompt, briefing }: Subject,
+    { symbol, prompt, briefing, needed }: Subject,
     settings: Settings,
     job: ModelJob,
   ): Promise<JudgeAnswer | JudgeFailure> {
@@ -681,7 +708,10 @@ export class Judges {
       const answer = parseAnswer(reply.value)
       const latencyMs = answeredIn(startedAt, reply)
       this.#usage.record(provider, { ...reply, job, latencyMs })
-      const said = { symbol, text: answer.note, pUpFirst: answer.pUpFirst, at: Date.now() }
+      const said = {
+        ...{ symbol, text: answer.note, pUpFirst: answer.pUpFirst, at: Date.now() },
+        needed: needed ?? settings.minConfidence,
+      }
       this.#update(provider, seat, (agent) => ({ ...finished(agent), said }))
       return {
         ...{ provider, seat: seat.name, model: answeredBy, ...answer, latencyMs, tokens },

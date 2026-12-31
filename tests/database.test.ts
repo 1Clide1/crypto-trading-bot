@@ -99,6 +99,7 @@ const decision = (over: Partial<Decision> = {}): Decision => ({
   strategies: ['scalp'],
   outcome: null,
   resolvedAt: null,
+  question: { targetPct: 12, stopPct: 8, minutes: 90 },
   ...over,
 })
 const pick: FeedPick = {
@@ -171,6 +172,7 @@ describe.skipIf(!config)('the database', () => {
       '0017_user_trades',
       '0018_near_fits',
       '0019_by_hand_and_gaps',
+      '0020_own_question',
     ])
   }, 170_000)
   beforeEach(async () => {

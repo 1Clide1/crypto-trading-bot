@@ -1,3 +1,4 @@
+import { chanceOdds, questionOf } from '../shared/tradeQuestion.ts'
 import { randomUUID } from 'node:crypto'
 import type { Engine } from '../shared/engine.ts'
 import type {
@@ -275,10 +276,23 @@ export class Tryouts {
     return this.#deps.engine.strategies.map(({ id }) => this.#recordOf(id))
   }
   #recordOf(strategy: StrategyId): StrategyRecord {
+    const { exit } = this.#deps.engine.strategies.find(({ id }) => id === strategy)!
+    const question = questionOf(exit, this.#deps.settings().hardStopPct)
     const own = this.#all.filter((tryout) => tryout.strategy === strategy)
     const results = own.flatMap(({ resultPct }) => (resultPct === null ? [] : [resultPct]))
     const ups = own.filter(({ upFirst }) => upFirst === 'yes').length
     const graded = ups + own.filter(({ upFirst }) => upFirst === 'no').length
+    // A coin whose time ran out between the two says nothing about which would have come first.
+    const ended = own.flatMap(({ peakPct, endPct }) =>
+      typeof peakPct !== 'number' || typeof endPct !== 'number'
+        ? []
+        : peakPct >= question.targetPct
+          ? [true]
+          : endPct <= -question.stopPct
+            ? [false]
+            : [],
+    )
+    const reached = ended.filter(Boolean).length
     return {
       strategy,
       measured: results.length,
@@ -292,6 +306,10 @@ export class Tryouts {
       graded,
       gainedFirstPct: graded ? (ups / graded) * 100 : null,
       startingOdds: (ups + EVEN_ODDS_WEIGHT / 2) / (graded + EVEN_ODDS_WEIGHT),
+      targetGraded: ended.length,
+      reachedTargetPct: ended.length ? (reached / ended.length) * 100 : null,
+      targetOdds:
+        (reached + EVEN_ODDS_WEIGHT * chanceOdds(question)) / (ended.length + EVEN_ODDS_WEIGHT),
     }
   }
 }

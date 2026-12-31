@@ -610,7 +610,7 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
             'Coins',
             'Made money',
             'Average',
-            'Gained 10% first',
+            'Reached its target first',
             'Being followed',
             'No price',
           ]}
@@ -627,9 +627,9 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
                   {pct(record.avgPct, 2)}
                 </span>
               ),
-              record.gainedFirstPct === null
+              record.reachedTargetPct === null
                 ? 'none yet'
-                : `${share(record.gainedFirstPct)} of ${record.graded}`,
+                : `${share(record.reachedTargetPct)} of ${record.targetGraded}`,
               record.following,
               record.missed,
             ],

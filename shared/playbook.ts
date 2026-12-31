@@ -104,10 +104,10 @@ export function playbook(settings: Settings): { title: string; rules: string[] }
         `Only coins worth ${usd(settings.minMcapUsd)} to ${usd(settings.maxMcapUsd)}, with at least ${usd(settings.minLiquidityUsd)} of liquidity, top holders under ${settings.maxTopHoldersPct}%, and no way for the maker to create or freeze coins.`,
         `Never when wallets linked to each other hold more than ${settings.maxBundledPct}% of the coin together. One person may be behind them, and can sell on everyone else. The balances are read from Solana.`,
         `Never when either model sees more than ${share(RULES.maxManipulated)} risk of manipulation, when the move looks more than ${share(RULES.maxMoveSpent)} likely to be over, or when the price moves more than ${RULES.maxDriftPct}% during the check.`,
-        `Buy when Claude gives at least ${share(settings.minConfidence)} for +10% coming before -10%. That is about what it takes to come out ahead after costs.`,
+        `Buy when Claude gives at least ${share(settings.minConfidence)} for +10% coming before -10%, or odds worth the same for the target and stop of the strategy in charge. That is about what it takes to come out ahead after costs. A strategy with a far target needs lower odds, because it wins more when it is right.`,
         ...(settings.practiceBuys
           ? [
-              `Until a strategy has passed its tests, ${share(RULES.practiceConfidence)} is enough, so there are results to learn from. It then trades at ${share(RULES.unprovenSize)} of the normal size, and real money never copies it.`,
+              `Until a strategy has passed its tests, ${share(RULES.practiceConfidence)}, or odds worth the same, is enough, so there are results to learn from. It then trades at ${share(RULES.unprovenSize)} of the normal size, and real money never copies it.`,
             ]
           : []),
         `Never when similar coins clearly did worse than the strategy usually does. A proven strategy buys only when they made at least ${RULES.provenResultPct}% on average after costs. With fewer than ${RULES.enoughCoins} similar coins this is not known, and does not count.`,

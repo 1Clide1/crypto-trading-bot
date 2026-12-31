@@ -12,6 +12,8 @@ import { Desk } from '../server/desk.ts'
 import { Store } from '../server/store.ts'
 import { Terminal } from '../server/terminal.ts'
 import { Tryouts } from '../server/tryouts.ts'
+import { strategyById } from '../server/engine/strategies.ts'
+import { neededOdds, questionOf } from '../shared/tradeQuestion.ts'
 import { DEFAULT_SETTINGS } from '../shared/types.ts'
 import type { Candidate, JudgeAnswer, ProviderId, RankedCoin, Tryout } from '../shared/types.ts'
 import { candidate, win } from './engine/helpers.ts'
@@ -225,6 +227,8 @@ describe('what the agents are told', () => {
   })
 })
 
+/** What the scalp strategy asks: its first target, its stop and its time limit. */
+const SCALP = questionOf(strategyById('scalp').exit, DEFAULT_SETTINGS.hardStopPct)
 const open: Desk[] = []
 afterEach(() => open.splice(0).forEach((desk) => desk.shutdown()))
 
@@ -298,6 +302,9 @@ function trader(
           graded: 0,
           gainedFirstPct: null,
           startingOdds: 0.5,
+          targetGraded: 0,
+          reachedTargetPct: null,
+          targetOdds: 0.5,
         },
       ],
     },
@@ -446,8 +453,35 @@ describe('a strategy that is not proven yet', () => {
     expect(world.store.trades()[0]!.exitReason).toBe('agent')
     expect(world.store.decisions()[0]!.answers).toHaveLength(2)
   })
+  it('asks about the target and stop of the strategy in charge, and grades the answer by them', async () => {
+    const world = trader(0.7)
+    await scan(world)
+    expect(world.judge.mock.calls[0]![2]).toMatchObject({ strategy: 'scalp', question: SCALP })
+    expect(world.store.decisions()[0]).toMatchObject({ question: SCALP, outcome: null })
+    const grade = async (path: [price: number, waitMs: number][]) => {
+      const own = trader(0.7)
+      await scan(own)
+      for (const [price, waitMs] of path) {
+        own.market.now += waitMs
+        own.market.price = price
+        await own.desk.priceTick()
+      }
+      const { outcome, resolvedAt } = own.store.decisions()[0]!
+      return [outcome, resolvedAt !== null]
+    }
+    const STEP = 11_000
+    // Scalp: +8% before -6%, within 20 minutes.
+    expect(await grade([[1.079, STEP]])).toEqual([null, false])
+    expect(await grade([[1.081, STEP]])).toEqual([true, true])
+    expect(await grade([[0.941, STEP]])).toEqual([null, false])
+    expect(await grade([[0.939, STEP]])).toEqual([false, true])
+    const quiet = Array.from({ length: 6 }, (): [number, number] => [1, 4 * MIN])
+    expect(await grade(quiet)).toEqual([null, true])
+    // Up when the app came back, but nobody saw what came first.
+    expect(await grade([[1.2, 6 * MIN]])).toEqual([null, true])
+  })
   it('never buys a coin the agents doubt, or one that breaks a safety rule', async () => {
-    expect(await scan(unproven(RULES.practiceConfidence - 0.01))).toEqual([])
+    expect(await scan(unproven(neededOdds(RULES.practiceConfidence, SCALP) - 0.01))).toEqual([])
     expect(await scan(unproven(0.5, { pManipulated: 0.7 }))).toEqual([])
     expect(await scan(unproven(0.5, { pMoveAlreadySpent: 0.8 }))).toEqual([])
     expect(await scan(unproven(0.5, {}, { practiceBuys: false }))).toEqual([])
