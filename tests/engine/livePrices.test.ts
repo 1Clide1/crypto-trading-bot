@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetHttpForTests } from '../../server/engine/http.ts'
 import { mark } from '../../server/engine/paper.ts'
 import { priceGuard } from '../../server/engine/priceGuard.ts'
-import { fetchPrices, fetchUniverse } from '../../server/engine/universe.ts'
+import { screenPrices } from '../../server/coinFeed.ts'
+import { fetchPrices, fetchUniverse, rideAlong } from '../../server/engine/universe.ts'
 import type { Position } from '../../shared/types.ts'
 
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
@@ -55,6 +56,77 @@ describe('fetchPrices', () => {
     stopScan.abort()
     hang.abort()
     await scan
+  })
+})
+
+describe('coins on screen while a trade is open', () => {
+  const NOON = Date.UTC(2026, 11, 31, 12)
+  const screen = Array.from({ length: 60 }, (_, index) => `shown${index}`)
+  beforeEach(() => void vi.useFakeTimers({ now: NOON }))
+  afterEach(() => {
+    vi.useRealTimers()
+    rideAlong([])
+  })
+  const setup = () => {
+    const wrong = new Map<string, number>()
+    const asked: string[][] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const ids = new URL(url).searchParams.get('ids')?.split(',')
+        if (!ids) return reply([])
+        asked.push(ids)
+        return reply(Object.fromEntries(ids.map((id) => [id, { usdPrice: wrong.get(id) ?? 1 }])))
+      }),
+    )
+    const tick = async () => {
+      vi.setSystemTime(Date.now() + 3_000)
+      return fetchPrices(['coin'])
+    }
+    return { asked, wrong, tick }
+  }
+  it('get their prices with the question about the trade, which costs nothing extra', async () => {
+    const { asked, tick } = setup()
+    await tick()
+    await tick()
+    expect(await screenPrices(screen)).toBeNull()
+    const own = asked.length
+    // The trade gets only its own price back, whoever rides along.
+    expect((await tick()).map(({ mint }) => mint)).toEqual(['coin'])
+    await tick()
+    expect(asked.length).toBe(own + 2)
+    for (const ids of asked) expect(ids.length).toBeLessThanOrEqual(50)
+    expect((await screenPrices(screen))!.size).toBe(60)
+    expect(asked.length).toBe(own + 2)
+  })
+  it('are asked for by themselves when nobody watches a trade, and never shown old', async () => {
+    const { asked, tick } = setup()
+    await tick()
+    await tick()
+    await screenPrices(screen)
+    await tick()
+    vi.setSystemTime(Date.now() + 9_000)
+    await tick()
+    vi.setSystemTime(Date.now() + 20_000)
+    const own = asked.length
+    const waiting = screenPrices(screen)
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect((await waiting)!.size).toBe(60)
+    expect(asked.length).toBe(own + 1)
+  })
+  it('a wrong price is not confirmed by looking at it twice', async () => {
+    const { wrong, tick } = setup()
+    await tick()
+    await tick()
+    await screenPrices(['shown0'])
+    await tick()
+    expect((await screenPrices(['shown0']))!.get('shown0')).toBe(1)
+    wrong.set('shown0', 0.01)
+    await tick()
+    for (const waitedMs of [2_000, 2_000, 3_000]) {
+      vi.setSystemTime(Date.now() + waitedMs)
+      expect((await screenPrices(['shown0']))!.has('shown0')).toBe(false)
+    }
   })
 })
 

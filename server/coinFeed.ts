@@ -1,11 +1,11 @@
 import { CHART_RANGES } from '../shared/chartRanges.ts'
 import type { ChartRange } from '../shared/chartRanges.ts'
-import type { Bar, Candidate } from '../shared/types.ts'
+import type { Bar, Candidate, PriceTick } from '../shared/types.ts'
 import { parseOhlcv } from './engine/backtest.ts'
 import { mapJupiterList, mapPriceResponse } from './engine/map.ts'
 import { asRecord, fetchJson, num, str } from './engine/http.ts'
 import { priceGuard } from './engine/priceGuard.ts'
-import { fetchUniverse, isWatchingPrices } from './engine/universe.ts'
+import { fetchUniverse, isWatchingPrices, rideAlong, rodeAlong } from './engine/universe.ts'
 
 /** As many as fit in one question. */
 const MOST_MET = 90
@@ -30,13 +30,12 @@ export async function fetchCoins(mints: string[], signal?: AbortSignal): Promise
   return mapJupiterList(lists.flat(), Date.now()).filter((coin) => wanted.has(coin.mint))
 }
 
-/** Prices on screen refresh less often while open trades need the same source. */
-const SHARED_PRICE_AGE_MS = 24_000
+/** An older price that rode along with those of open trades is not shown as new. */
+const RIDE_AGE_MS = 15_000
 const market = {
   at: 0,
   coins: [] as Candidate[],
   loading: null as Promise<Candidate[]> | null,
-  pricedAt: 0,
 }
 
 /** Coins the app has met that are still worth following, though no list names them now. */
@@ -75,12 +74,22 @@ export function screenCoins(maxAgeMs: number): Promise<Candidate[]> {
 
 /** Live prices by coin, or null when it is too soon to ask again. */
 export async function screenPrices(mints: string[]): Promise<Map<string, number> | null> {
-  if (isWatchingPrices() && Date.now() - market.pricedAt < SHARED_PRICE_AGE_MS) return null
-  market.pricedAt = Date.now()
+  rideAlong(mints)
+  if (isWatchingPrices()) {
+    const rode = rodeAlong()
+    const fresh = mints.flatMap((mint) => {
+      const tick = rode.get(mint)
+      return tick && Date.now() - tick.at < RIDE_AGE_MS ? [tick] : []
+    })
+    return fresh.length ? believed(fresh) : null
+  }
   const raw = await fetchJson(`https://lite-api.jup.ag/price/v3?ids=${mints.join(',')}`, {
     timeoutMs: 3_000,
     minIntervalMs: 1_000,
   })
+  return believed(mapPriceResponse(raw, Date.now()))
+}
+function believed(ticks: PriceTick[]): Map<string, number> {
   const now = Date.now()
   // The coin lists come from another service, so they are the second opinion here.
   const listed = new Map(
@@ -89,8 +98,9 @@ export async function screenPrices(mints: string[]): Promise<Map<string, number>
       { mint, priceUsd, liquidityUsd: null, at: now },
     ]),
   )
-  const usable = mapPriceResponse(raw, now).filter((tick) =>
-    priceGuard.accept(tick, now, listed.get(tick.mint)),
+  const usable = ticks.filter((tick) =>
+    // Its own time: the same reading, looked at twice, confirms nothing.
+    priceGuard.accept(tick, tick.at, listed.get(tick.mint)),
   )
   return new Map(usable.map((tick) => [tick.mint, tick.priceUsd]))
 }

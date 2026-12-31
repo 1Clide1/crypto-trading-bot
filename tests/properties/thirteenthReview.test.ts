@@ -54,6 +54,17 @@ describe('one wrong candle is no profit', () => {
     expect(sales.length).toBeGreaterThan(0)
     expect(sales.every(({ price }) => price > 1)).toBe(true)
   })
+  it('counts no top that may have come after the time to hold it', () => {
+    // Scalp holds 20 minutes, and the candles are an hour long.
+    const hour = (index: number, high: number) => ({
+      ...at(0, [1, high, 1, 1]),
+      t: NOON + index * 12 * STEP,
+    })
+    const position: Position = { ...held, strategy: 'scalp' }
+    const bars = [hour(0, 1.2), hour(1, 1), hour(2, 1)]
+    const { sales } = catchUp(position, DEFAULT_SETTINGS, bars, NOON + 36 * STEP)
+    expect(sales.filter(({ exit }) => exit.reason === 'take-profit')).toEqual([])
+  })
   it('believes a crash at once, and never makes a price higher than it was', () => {
     expect(look([at(0, [0.1, 0.1, 0.1, 0.1])]).sales).toMatchObject([{ exit: { reason: 'stop' } }])
     return holds(

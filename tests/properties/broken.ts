@@ -277,6 +277,13 @@ export const BROKEN: Broken[] = [
     'thirteenthReview',
   ),
   broken(
+    'The same reading looked at twice confirms nothing',
+    'server/coinFeed.ts',
+    `priceGuard.accept(tick, tick.at,`,
+    `priceGuard.accept(tick, now,`,
+    'tests/engine/livePrices',
+  ),
+  broken(
     'A briefing never tells a result that rests on too few coins',
     'server/agents/briefing.ts',
     `count < RULES.enoughCoins || avgPct === null`,

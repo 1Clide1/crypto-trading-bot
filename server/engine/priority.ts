@@ -190,8 +190,10 @@ export function rankCoins(
           priority: Math.min(waiting, isCloseEnough(anyFitPct) ? waiting : 42),
           why:
             quality < settings.minScore
-              ? `Quality ${Math.round(quality)} of the ${settings.minScore} it needs, ${fitPct}% of all rules met`
-              : `Good quality, but only ${fitPct}% of what a strategy asks`,
+              ? `Quality ${Math.round(quality)} of the ${settings.minScore} it needs${fitPct ? `, ${fitPct}% of all rules met` : ''}`
+              : fitPct
+                ? `Good quality, but only ${fitPct}% of what a strategy asks`
+                : 'Good quality, but nothing a strategy looks for',
         },
       ]
     })
