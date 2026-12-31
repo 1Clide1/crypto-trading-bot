@@ -130,6 +130,10 @@ price shows who was right, so the choice between them rests on mistakes, time an
 
 ![What each model costs and how well it works](docs/models.png)
 
+Analytics also says whether a more expensive model is worth its price: two models at a time, on the same real coins,
+from 50 shared results on. In a first test with made-up coins, Haiku found the one good coin among 80 as often as
+Sonnet, for about a twelfth of the price.
+
 **What a model reads first.** Before it judges a coin, it gets a short summary of what the app has measured: how
 coins from that launchpad did, coins like it, coins tracked traders bought, and how often the model itself was right.
 With fewer than 20 results it says "not enough data yet". The app also asks the same question without the summary,
@@ -209,6 +213,11 @@ what the market offers, then chooses a strategy to look for, the launchpad with 
 growing holders or deep liquidity. The line above the feed always says what it is looking for and why. It can
 also make the filters stricter than yours about safety, never looser, and cannot change stops, trade sizes or
 loss limits. See or undo its changes in **Settings, Trading**.
+
+**The models also pick coins by themselves.** Every few minutes a model compares the highest coins of the feed and picks
+the most promising one. Each pick is followed without money, so results come much faster than from trades. The paper
+pool buys it only after the judges and every limit agreed, at half size, and real money never copies it. When coins with
+a higher priority prove to win more, only those are picked. The feed offers as many coins as the model can compare.
 
 Claude works the feed in front of you, from the top. You see its pointer move, and what it did and why
 underneath. It gives one command at a time: open the feed, scroll, open a coin, consider buying, sell, or
@@ -375,6 +384,7 @@ server/walletWatch.ts  follows traders' wallets and works out their profit
 server/marketWatch.ts  the state of the market, and what projects earn
 server/candleLog.ts  collects six months of candles
 server/lab.ts    tests strategies on those candles
+server/race.ts   how many coins a model compares well, how fast and for how much
 server/tradeProjection.ts  what similar coins made, before a buy
 server/tryouts.ts   follows every coin a strategy wants, bought or not
 server/desk.ts   the loop that ties it together
