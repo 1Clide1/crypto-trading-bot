@@ -109,13 +109,16 @@ const walletWatch = new WalletWatch({
   },
 })
 const MOST_WALLETS = 400
+const KEPT_FOR_USER = 100
 /** New ones have to prove themselves. A wallet that is known only gets the other source added. */
 function addWallets(wallets: { address: string; label: string }[], source: string) {
   for (const { address, label } of wallets) {
     const known = store.wallets().get(address)
     if (known && !known.sources.includes(source))
       store.saveWallet({ ...known, sources: [...known.sources, source] })
-    if (known || store.wallets().size >= MOST_WALLETS) continue
+    // The user's own list always finds a place.
+    const most = source === 'user' ? MOST_WALLETS : MOST_WALLETS - KEPT_FOR_USER
+    if (known || store.wallets().size >= most) continue
     store.saveWallet({
       ...{ address, label, sources: [source], status: 'candidate', note: 'Not checked yet' },
       ...{ trades30d: 0, split: {}, addedAt: Date.now(), readTo: 0 },
@@ -212,6 +215,7 @@ const terminal: Terminal = new Terminal({
 })
 const live = new LiveBroker({
   store,
+  maxSlippagePct: () => desk.settings.maxSlippagePct,
   openPaperIds: () => desk.positions.map((position) => position.id),
   announce: (good, text) => desk.say('broker', good ? 'good' : 'bad', text),
   mayNotCopy: ({ mint, launchpadId, entryMcapUsd }) =>
@@ -521,6 +525,7 @@ const settingsSchema: z.ZodType<Settings> = z
     walletChannels: z
       .array(z.string().regex(/^\w{4,40}$/, 'That is not the name of a Telegram channel.'))
       .max(5),
+    maxSlippagePct: num(0.1, 3),
     usageWarnPct: num(10, 97),
     usageStopPct: num(20, 98),
     grokDailyTokenBudget: num(10_000, 1e10),
@@ -599,7 +604,12 @@ const actions: Record<string, (body: Body) => unknown> = {
     desk.kill()
   },
   'desk/close': (body) => desk.closeOne(String(body['id'])),
-  'desk/buy': (body) => desk.buyAsUser(mintSchema.parse(body['mint'])),
+  'desk/buy': (body) => {
+    const { mint, seenPriceUsd } = z
+      .object({ mint: mintSchema, seenPriceUsd: z.number().positive() })
+      .parse(body)
+    return desk.buyAsUser(mint, seenPriceUsd)
+  },
   // Looking and saving change nothing the agents do, so they need no taking over.
   'coin/save': (body) => {
     const { isSaved, ...coin } = savedCoin.extend({ isSaved: z.boolean() }).parse(body)
@@ -714,7 +724,8 @@ async function walletRows(): Promise<{
     profit: walletWatch.profits.get(wallet.address) ?? walletProfit([], Date.now()),
     sources: wallet.sources,
   }))
-  return { rows, waiting: walletWatch.waiting, problem: walletWatch.problem }
+  const problem = walletWatch.problem ?? walletChannels.problem
+  return { rows, waiting: walletWatch.waiting, problem }
 }
 
 function sendUpdate() {

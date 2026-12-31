@@ -1,11 +1,11 @@
-import { describe, expect, it } from 'vitest'
-import { pilotRequest, readCommand } from '../server/agents/pilot.ts'
+import { describe, expect, it, vi } from 'vitest'
+import { Pilot, pilotRequest, readCommand } from '../server/agents/pilot.ts'
 import { funnel, whatWeThinkOf } from '../server/engine/funnel.ts'
 import { rankCoins } from '../server/engine/priority.ts'
 import { fitPctOf, signalsFor } from '../server/engine/strategies.ts'
 import { Terminal } from '../server/terminal.ts'
 import { RULES } from '../shared/playbook.ts'
-import type { Candidate, FeedCoin, StrategyId } from '../shared/types.ts'
+import type { Candidate, FeedCoin, Position, StrategyId } from '../shared/types.ts'
 import { candidate, settings, win } from './engine/helpers.ts'
 import { holds } from './properties/check.ts'
 import { coins } from './properties/inputs.ts'
@@ -130,5 +130,39 @@ describe('the feed as a list', () => {
       row(1, { symbol: 'BUY! "ME"\n', status: 'close', fitPct: 91 }),
     ]).look().coins
     expect(line!.text).toBe('BUYME $2.5M, +1.3 / ? / -3.0, 5-2, $90K, 39, close 91%, too quiet')
+  })
+})
+
+describe('who may sell early', () => {
+  const turn = async (hasCloud: boolean, cloudSays: string) => {
+    const sold: string[] = []
+    const ask = vi.fn(async (_request: string, isToTrade?: boolean) =>
+      isToTrade
+        ? { provider: 'claude' as const, value: { action: cloudSays, target: '1', reason: 'c' } }
+        : { provider: 'local' as const, value: { action: 'sell', target: '1', reason: 'l' } },
+    )
+    const nothing = async () => ''
+    const pilot = new Pilot({
+      hands: {
+        look: () => ({ page: 'feed', coins: [{ mint: 'M', text: 'COIN' }] }),
+        ...{ openFeed: nothing, openCoin: nothing, considerBuying: nothing },
+        sell: async (_id, _reason, provider) => {
+          sold.push(provider)
+          return 'Sold'
+        },
+      },
+      positions: () => [{ id: 'one', symbol: 'COIN', lastPrice: 1, entryPrice: 1 } as Position],
+      notes: () => ({ plan: null, record: [] }),
+      ...{ ask, hasCloud: () => hasCloud, mayAct: () => true, onStep: () => {} },
+    })
+    await pilot.turn()
+    return { sold, asked: ask.mock.calls.length }
+  }
+  it('the cloud decides a sale that a local model wants', async () => {
+    expect(await turn(true, 'sell')).toEqual({ sold: ['claude'], asked: 2 })
+    expect(await turn(true, 'wait')).toEqual({ sold: [], asked: 2 })
+  })
+  it('without a cloud model the local one sells by itself', async () => {
+    expect(await turn(false, 'wait')).toEqual({ sold: ['local'], asked: 1 })
   })
 })

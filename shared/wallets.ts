@@ -20,6 +20,8 @@ export interface TrackedWallet {
   addedAt: number
   /** Up to when all its transactions were read. */
   readTo: number
+  /** When the app stopped watching for longer than the server remembers. */
+  gaps?: number[]
 }
 /** Signed by the wallet itself, with money against it. Gifts and transfers never count. */
 export interface WalletTrade {

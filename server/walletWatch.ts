@@ -14,6 +14,9 @@ const LOOK_EVERY_MS = MINUTE
 const READ_EVERY_MS = 1_000
 const AT_ONCE = 6
 const MOST_TRIES = 5
+/** The free server forgets what is older. */
+const REMEMBERS_MS = 2 * DAY
+const MOST_GAPS = 20
 /** After a refusal the server is left alone for this long. */
 const REFUSED_MS = MINUTE
 const JUDGE_EVERY_MS = 5 * MINUTE
@@ -161,6 +164,7 @@ export class WalletWatch {
     this.#answeredAt.set(wallet.address, now)
     const signed = readSignatures(answer)
     const oldest = signed.at(-1)
+    this.#noteGap(wallet, now, signed.length >= MOST_SIGNATURES ? (oldest?.at ?? now) : null)
     const perDay = oldest ? (signed.length / Math.max(now - oldest.at, 1)) * DAY : 0
     if (signed.length > MOST_SIGNATURES / 2 && perDay > MOST_PER_DAY)
       return this.#deps.store.saveWallet({
@@ -175,6 +179,15 @@ export class WalletWatch {
       this.#seen.add(`${signature}:${wallet.address}`)
       this.#waiting.push({ wallet: wallet.address, signature, at, turn, tries: 0 })
     }
+  }
+
+  /** Sales while nobody watched are unknown, which is not the same as never sold. */
+  #noteGap(wallet: TrackedWallet, now: number, seenBackTo: number | null) {
+    const { readTo, gaps = [] } = wallet
+    const isForgotten = now - readTo > REMEMBERS_MS
+    const isTooMany = seenBackTo !== null && seenBackTo > readTo
+    if (!readTo || !(isForgotten || isTooMany) || gaps.includes(readTo)) return
+    this.#deps.store.saveWallet({ ...wallet, gaps: [...gaps, readTo].slice(-MOST_GAPS) })
   }
 
   async #readNext(now: number) {
@@ -227,7 +240,12 @@ export class WalletWatch {
     const { launchpads } = settings()
     const byWallet = Map.groupBy(trades, ({ wallet }) => wallet)
     const isOn = (id: string) => launchpads[id] === 'full'
-    this.profits = new Map([...byWallet].map(([address, own]) => [address, walletProfit(own, now)]))
+    this.profits = new Map(
+      [...byWallet].map(([address, own]) => [
+        address,
+        walletProfit(own, now, store.wallets().get(address)?.gaps),
+      ]),
+    )
     const stillWaiting = new Set(this.#waiting.map(({ wallet }) => wallet))
     for (const wallet of store.wallets().values()) {
       const own = byWallet.get(wallet.address) ?? []

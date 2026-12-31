@@ -212,6 +212,7 @@ export async function readHistory(db: Database, callsSince: number): Promise<His
         split: (row.launchpad_split ?? {}) as TrackedWallet['split'],
       },
       ...{ addedAt: row.added_at.getTime(), readTo: row.checked_at?.getTime() ?? 0 },
+      gaps: (row.gaps as number[] | null) ?? [],
     })),
     walletTrades: walletTrades.flatMap((row) =>
       row.price_usd === null || row.amount_usd === null
@@ -265,6 +266,7 @@ export async function readHistory(db: Database, callsSince: number): Promise<His
       endedAt: row.ended_at?.getTime() ?? null,
       strategySince: row.strategy_since!.getTime(),
       strategyStartUsd: number(row.strategy_start_usd!),
+      byHandAtStartUsd: number(row.strategy_start_by_hand_usd),
     })),
     switches: switches.map((row) => ({
       id: row.id,

@@ -62,6 +62,7 @@ export const pool = (over: Partial<Pool> = {}): Pool => {
   return {
     number: 1,
     strategy: 'scalp',
+    byHandAtStartUsd: 0,
     startUsd: usd,
     cashUsd: usd,
     equityUsd: usd,

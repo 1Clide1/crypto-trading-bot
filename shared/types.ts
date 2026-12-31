@@ -270,6 +270,8 @@ export interface Pool {
   /** When the strategy in charge took over, and what the pool was worth then. */
   strategySince: number
   strategyStartUsd: number
+  /** What the user had won or lost by hand in this pool by then. */
+  byHandAtStartUsd?: number
 }
 /** What a pool came to, and what each strategy did to it. */
 export interface PoolSummary extends Pick<Pool, 'number' | 'startUsd' | 'startedAt' | 'endedAt'> {
@@ -427,6 +429,8 @@ export interface Settings {
   savedCoins: SavedCoin[]
   /** Public Telegram channels that name the wallets of traders. */
   walletChannels: string[]
+  /** The most a buy may cost more than the price that was seen. */
+  maxSlippagePct: number
   usageWarnPct: number
   usageStopPct: number
   grokDailyTokenBudget: number
@@ -473,6 +477,7 @@ export const DEFAULT_SETTINGS: Settings = {
   localModelAuto: true,
   savedCoins: [],
   walletChannels: ['KOLWalletAlert'],
+  maxSlippagePct: 1,
   usageWarnPct: 95,
   usageStopPct: 98,
   grokDailyTokenBudget: 2_000_000,

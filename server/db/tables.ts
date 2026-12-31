@@ -177,6 +177,7 @@ export interface Tables {
     added_at: Generated<Date>
     checked_at: Date | null
     note: string | null
+    gaps: ColumnType<unknown, string | undefined, string>
   }
   wallet_trades: {
     signature: string
@@ -219,6 +220,7 @@ export interface Tables {
     active_version_id: string | null
     strategy_since: Date | null
     strategy_start_usd: MaybeExact
+    strategy_start_by_hand_usd: ColumnType<string, number | undefined, number>
     peak_usd: MaybeExact
   }
   strategy_switches: {

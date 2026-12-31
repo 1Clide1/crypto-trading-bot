@@ -31,7 +31,7 @@ import type {
   Trade,
   Tuning,
 } from '../shared/types.ts'
-import { transferCostPct } from './engine/fills.ts'
+import { buyFillPrice, transferCostPct } from './engine/fills.ts'
 import {
   describeLoss,
   describeRating,
@@ -41,6 +41,7 @@ import {
   nextStrategies,
   summariesOf,
   usualBuyUsd,
+  byHandSoFar,
   whySwitch,
 } from './engine/pool.ts'
 import { accessOf, atPrice, whyHidden, whyNotBuyable } from '../shared/coinRules.ts'
@@ -196,7 +197,9 @@ export class Desk {
       hands: this.#hands(),
       positions: () => this.positions,
       notes: () => ({ plan: this.#feedPlan(), record: this.#record() }),
-      ask: (request) => this.#deps.judges.steer(request, this.settings),
+      ask: (request, isToTrade) => this.#deps.judges.steer(request, this.settings, isToTrade),
+      hasCloud: () =>
+        this.#deps.usage.routing(this.settings).active.some((provider) => provider !== 'local'),
       mayAct: () => this.#mayPilot(),
       onStep: () => this.#deps.onChange?.(),
     })
@@ -251,6 +254,7 @@ export class Desk {
       endedAt: null,
       strategySince: now,
       strategyStartUsd: startUsd,
+      byHandAtStartUsd: 0,
     }
     // Balances that could not be read yet are not replaced by new ones.
     if (!this.#knowsPool()) return pool
@@ -352,6 +356,7 @@ export class Desk {
         strategy: to,
         strategySince: now,
         strategyStartUsd: pool.equityUsd,
+        byHandAtStartUsd: byHandSoFar(pool, this.#deps.store.trades(), this.#openByHandUsd()),
       }))
       this.#saveSwitch(this.pool, { from, to, trigger, reason: `${reason} ${why}`, chosenBy })
     })
@@ -470,7 +475,7 @@ export class Desk {
    * A paper buy the user chose. Every safety rule and limit of the agents holds here as well: only
    * the opinion of the models and the wish of the strategy are left out. Never copied with real money.
    */
-  async buyAsUser(mint: string): Promise<void> {
+  async buyAsUser(mint: string, seenPriceUsd?: number): Promise<void> {
     if (this.control !== 'user') throw new Error('Press Take over first.')
     const { engine, coins, costPct } = this.#deps
     const [listed] = await coins.byMint([mint])
@@ -486,10 +491,18 @@ export class Desk {
     // The user may have given the screen back while this was being checked.
     if (this.#isAgentsTurn()) throw new Error('The agents are in control again.')
     if (problem) throw new Error(`Not bought: ${problem}`)
+    // The user decided on the price on screen, so that is what the buy is held to.
+    const morePct = seenPriceUsd ? (coin.priceUsd / seenPriceUsd - 1) * 100 : 0
+    if (morePct > this.settings.maxSlippagePct)
+      throw new Error(
+        `Not bought. The price is ${morePct.toFixed(2)}% higher than the one you saw, more than your limit of ${this.settings.maxSlippagePct}%. Look at the new price and press again.`,
+      )
     const refused = this.#whyNotNow(coin)
     if (refused) throw new Error(refused)
     const verdict = this.#sizeFor(coin, 1, false, 0)
     if (!verdict.ok) throw new Error(`Not bought: ${verdict.detail}.`)
+    const slippage = this.#slippageProblem(coin, verdict.sizeUsd)
+    if (slippage) throw new Error(`Not bought. ${slippage}`)
     this.#buy(this.pool.strategy, coin, verdict.sizeUsd, null, {
       pickedBy: 'user',
       isPractice: true,
@@ -1141,10 +1154,20 @@ export class Desk {
       this.say('risk', 'warn', `${coin.symbol}: ${verdict.detail}`, coin.mint)
       return verdict.detail
     }
+    const slippage = this.#slippageProblem(coin, verdict.sizeUsd)
+    if (slippage) return `Not bought. ${slippage}`
     const pickedBy = !byRule ? 'agents' : byAgents ? 'both' : 'rule'
     const fitPct = fitPctOf(scored, this.#searchSettings(), strategy)
     this.#buy(strategy, coin, verdict.sizeUsd, decision, { pickedBy, isPractice, fitPct })
     return null
+  }
+  /** How much more than the price on screen this buy would pay, because it moves the price itself. */
+  #slippageProblem(coin: Candidate, sizeUsd: number): string | null {
+    const { impactPct: slippagePct } = buyFillPrice(coin.priceUsd, sizeUsd, coin.liquidityUsd)
+    const { maxSlippagePct } = this.settings
+    return slippagePct > maxSlippagePct
+      ? `Slippage would be ${slippagePct.toFixed(2)}%, more than your limit of ${maxSlippagePct}%.`
+      : null
   }
   #sizeFor(coin: Candidate, confidence: number, isProven: boolean, minConfidence: number) {
     return this.#deps.engine.risk({

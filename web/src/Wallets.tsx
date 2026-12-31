@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { nameOfLaunchpad } from '../../shared/launchpads.ts'
 import { WALLET_RULES } from '../../shared/wallets.ts'
 import type { WalletRow, WalletStatus } from '../../shared/wallets.ts'
+import type { DeskSnapshot } from '../../shared/types.ts'
 import { Button, Problem, get, post, signed, useAction, when } from './lib.tsx'
 
 const STATUS: Record<WalletStatus, { name: string; look: string }> = {
@@ -80,10 +81,11 @@ function Row({ row, onChange }: { row: WalletRow; onChange: () => void }) {
 }
 
 /** Wallets of well-known traders: who counts, what they trade, and whether following them would pay. */
-export function Wallets() {
+export function Wallets({ desk }: { desk: DeskSnapshot }) {
   const [answer, setAnswer] = useState<Answer | null>(null)
   const [list, setList] = useState('')
   const [turn, setTurn] = useState(0)
+  const [channels, setChannels] = useState(desk.settings.walletChannels.join(', '))
   const { error, busy, run } = useAction()
   const again = () => setTurn((before) => before + 1)
   useEffect(() => {
@@ -156,6 +158,29 @@ export function Wallets() {
         </Button>
         <Problem>{error}</Problem>
       </details>
+      <form
+        className="flex flex-wrap items-end gap-2"
+        onSubmit={(event) => {
+          event.preventDefault()
+          const names = channels
+            .split(/[\s,]+/)
+            .map((name) => name.replace(/^.*t\.me\/(?:s\/)?/, ''))
+          void run(() => post('settings', { walletChannels: names.filter(Boolean) }))
+        }}
+      >
+        <label className="min-w-64 flex-1 text-soft">
+          Public Telegram channels that name traders. Empty: none is read.
+          <input
+            id="wallet-channels"
+            value={channels}
+            onChange={(event) => setChannels(event.target.value)}
+            className="mt-1 block min-h-10 w-full rounded-xl bg-well px-3 text-ink"
+          />
+        </label>
+        <Button type="submit" disabled={busy}>
+          Save
+        </Button>
+      </form>
       <ul>
         {ORDER.flatMap((status) =>
           rows

@@ -22,11 +22,23 @@ export interface WalletProfit {
   verdict: 'confirmed' | 'unknown' | 'losing'
 }
 
-/** What one coin brought. null: still open, or bought before the app watched. */
+/** Whether it still had the coin when the app stopped watching. Then a sale may have been missed. */
+function heldAt(trades: WalletTrade[], at: number): boolean {
+  const total = (side: WalletTrade['side']) =>
+    trades
+      .filter((trade) => trade.side === side && trade.at <= at)
+      .reduce((sum, { tokens }) => sum + tokens, 0)
+  const bought = total('buy')
+  return bought > 0 && total('sell') < bought * (1 - DUST)
+}
+
+/** What one coin brought. null: still open, bought before the app watched, or not known. */
 function resultOf(
   trades: WalletTrade[],
   now: number,
+  gaps: number[],
 ): { netUsd: number; isForgotten: boolean } | null {
+  if (gaps.some((gap) => heldAt(trades, gap))) return null
   const end = trades
     .toSorted((left, right) => left.at - right.at)
     .reduce(
@@ -56,9 +68,13 @@ function resultOf(
 }
 
 /** Whether a wallet really makes money, only from trades that are confirmed on Solana. */
-export function walletProfit(trades: WalletTrade[], now: number): WalletProfit {
+export function walletProfit(
+  trades: WalletTrade[],
+  now: number,
+  gaps: number[] = [],
+): WalletProfit {
   const results = [...Map.groupBy(trades, ({ mint }) => mint).values()].flatMap(
-    (own) => resultOf(own, now) ?? [],
+    (own) => resultOf(own, now, gaps) ?? [],
   )
   const won = results.filter(({ netUsd }) => netUsd > 0).length
   const netUsd = results.reduce((total, result) => total + result.netUsd, 0)

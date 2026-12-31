@@ -31,6 +31,8 @@ const FRACTION_UNITS = 1_000_000n
 
 interface LiveDeps {
   store: Store
+  /** The most a buy may cost more than its quote. */
+  maxSlippagePct?: () => number
   /** Paper trades that are still open. A real coin without one has to be sold. */
   openPaperIds: () => string[]
   announce: (good: boolean, text: string) => void
@@ -77,8 +79,10 @@ interface Swap {
 
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0)
 const inSol = (lamports: bigint) => Number(lamports) / LAMPORTS
-/** A swap may bring at most 3% less than its quote. */
-const leastOf = (quoted: bigint) => (quoted * 97n) / 100n
+/** A sale may bring at most 3% less than its quote. A buy is held to the user's own limit. */
+const SALE_SLIPPAGE_PCT = 3
+const leastOf = (quoted: bigint, slippagePct: number) =>
+  (quoted * BigInt(Math.round((100 - slippagePct) * 100))) / 10_000n
 
 /**
  * Repeats one strategy's paper trades with real money, inside limits only the user can set.
@@ -106,6 +110,9 @@ export class LiveBroker {
   }
   #now = () => (this.#deps.now ?? Date.now)()
 
+  get #buySlippagePct() {
+    return Math.min(SALE_SLIPPAGE_PCT, this.#deps.maxSlippagePct?.() ?? SALE_SLIPPAGE_PCT)
+  }
   /** Whether real money is in this trade, or on its way into it. */
   hasCopy(positionId: string): boolean {
     const { holdings, buying } = this.#ledger
@@ -276,7 +283,10 @@ export class LiveBroker {
     const { from, to, amount, order, coinBefore, isWanted, onSend } = swap
     const wallet = this.#wallet
     if (!wallet) throw new Error('The wallet is not connected.')
-    const atLeast = leastOf(order.outAmount)
+    const atLeast = leastOf(
+      order.outAmount,
+      from === SOL ? this.#buySlippagePct : SALE_SLIPPAGE_PCT,
+    )
     if (order.inAmount !== amount)
       throw new Error('Jupiter changed the amount, so the swap was refused.')
     if (!order.transaction) throw new Error(order.problem ?? 'Jupiter could not make this swap.')
@@ -347,7 +357,7 @@ export class LiveBroker {
     if (!wallet) return false
     const amount = BigInt(Math.floor(spendSol * LAMPORTS))
     const [order, balanceBefore, coinBefore] = await Promise.all([
-      this.#service.order(SOL, mint, amount, wallet.address),
+      this.#service.order(SOL, mint, amount, wallet.address, false, this.#buySlippagePct),
       wallet.lamports(),
       wallet.tokens(mint),
     ])

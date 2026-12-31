@@ -102,6 +102,11 @@ export function judgeLocal(score: TrialScore | undefined): Pick<LocalModel, 'ver
     sharedError !== null &&
     rivalError !== null &&
     sharedError > rivalError + MARGIN
+  if (isGuessing && shared < LOCAL_GRADED)
+    return {
+      verdict: 'testing',
+      why: `no better than guessing so far, compared with the cloud on ${shared} of ${LOCAL_GRADED} questions`,
+    }
   if (isGuessing && isWorse)
     return { verdict: 'refused', why: 'no better than guessing, and worse than the cloud model' }
   return {

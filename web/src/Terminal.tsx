@@ -623,7 +623,9 @@ function CoinPage({
           type="button"
           data-target="buy"
           disabled={!isMine || busy || held.length > 0}
-          onClick={() => void run(() => post('desk/buy', { mint }))}
+          onClick={() =>
+            void run(() => post('desk/buy', { mint, seenPriceUsd: newest ?? details.priceUsd }))
+          }
           className="rounded-full bg-mint px-5 py-2 font-semibold text-on-fill"
         >
           Paper buy

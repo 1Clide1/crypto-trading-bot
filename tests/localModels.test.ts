@@ -452,6 +452,16 @@ describe('who does what', () => {
     // It gives the second opinion that Grok would give.
     expect(local).toHaveBeenCalledTimes(2)
   })
+  it('leaves a sale to the cloud while that is there, and decides alone without it', async () => {
+    const both = setup({ claude: true, local: true }, works())
+    expect(await both.judges.steer('sell?', both.settings, true)).toMatchObject({
+      provider: 'claude',
+    })
+    const alone = setup({ local: true }, works())
+    expect(await alone.judges.steer('sell?', alone.settings, true)).toMatchObject({
+      provider: 'local',
+    })
+  })
   it('the cloud takes over when the local model fails', async () => {
     const { judges, settings } = setup({ claude: true, local: true }, () =>
       Promise.reject(new Error('no')),

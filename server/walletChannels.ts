@@ -7,6 +7,8 @@ const EVERY_MS = 10 * MINUTE
 /** Older messages are read once, a page at a time, to know more wallets from the start. */
 const OLDER_PAGES = 15
 const NEXT_PAGE_MS = 20_000
+/** After each refusal it waits twice as long, up to this. */
+const LONGEST_MS = 6 * 60 * MINUTE
 const TIMEOUT_MS = 15_000
 const LONGEST_NAME = 40
 
@@ -74,6 +76,9 @@ export class WalletChannels {
   /** For each channel: how many older pages were read, and where the next one begins. */
   #older = new Map<string, { pages: number; before: number | null }>()
   #isBusy = false
+  #refusals = 0
+  /** Why nothing can be read now, or null. */
+  problem: string | null = null
   constructor(deps: ChannelDeps) {
     this.#deps = deps
   }
@@ -98,6 +103,13 @@ export class WalletChannels {
         this.#older.set(channel, { pages, before: oldest ?? past.before })
         if (oldest !== null && pages < OLDER_PAGES) this.#nextAt = now + NEXT_PAGE_MS
       }
+      this.#refusals = 0
+      this.problem = null
+    } catch (error) {
+      this.#refusals++
+      const waitMs = Math.min(LONGEST_MS, EVERY_MS * 2 ** this.#refusals)
+      this.#nextAt = now + waitMs
+      this.problem = `The channel ${channel} could not be read (${(error as Error).message}). The app tries again in ${Math.round(waitMs / MINUTE)} minutes.`
     } finally {
       this.#isBusy = false
     }

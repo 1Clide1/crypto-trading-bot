@@ -215,6 +215,7 @@ export const SCHEMAS: { [Name in Kind]: z.ZodType<Records[Name]> } = {
     endedAt: time.nullable(),
     strategySince: time,
     strategyStartUsd: amount,
+    byHandAtStartUsd: z.number().optional(),
   }),
   strategySwitch: z
     .strictObject({
@@ -414,6 +415,7 @@ export const SCHEMAS: { [Name in Kind]: z.ZodType<Records[Name]> } = {
     status: z.enum(['candidate', 'on', 'off', 'dropped']),
     ...{ note: text, trades30d: amount.int(), split: z.record(text, percent) },
     ...{ addedAt: time, readTo: z.number().nonnegative() },
+    gaps: z.array(time).optional(),
   }),
   walletTrade: z.strictObject({
     ...{ signature: text.min(1), wallet: text.min(32), mint: text.min(1), at: time, seenAt: time },
@@ -616,6 +618,7 @@ export const WRITERS: { [Name in Kind]: (trx: Write, record: Records[Name]) => P
       active_version_id: versionOf(record.strategy),
       strategy_since: on(record.strategySince),
       strategy_start_usd: record.strategyStartUsd,
+      strategy_start_by_hand_usd: record.byHandAtStartUsd ?? 0,
       status: record.endedAt === null ? 'open' : 'closed',
       ended_at: maybeOn(record.endedAt),
       end_reason: record.endedAt === null ? null : 'empty',
@@ -983,6 +986,7 @@ export const WRITERS: { [Name in Kind]: (trx: Write, record: Records[Name]) => P
       ...{ label: wallet.label, sources: wallet.sources, status: wallet.status, note: wallet.note },
       ...{ trades_30d: wallet.trades30d, launchpad_split: json(wallet.split) },
       checked_at: on(wallet.readTo),
+      gaps: JSON.stringify(wallet.gaps ?? []),
     }
     await trx
       .insertInto('tracked_wallets')

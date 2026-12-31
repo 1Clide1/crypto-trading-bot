@@ -161,7 +161,12 @@ interface PilotDeps {
   hands: PilotHands
   positions: () => Position[]
   notes: () => FeedNotes
-  ask: (request: string) => Promise<{ provider: ProviderId; value: unknown } | null>
+  ask: (
+    request: string,
+    isToTrade?: boolean,
+  ) => Promise<{ provider: ProviderId; value: unknown } | null>
+  /** Whether a cloud model could decide right now. */
+  hasCloud?: () => boolean
   /** False as soon as the user takes over or stops the desk. */
   mayAct: () => boolean
   onStep: () => void
@@ -189,7 +194,14 @@ export class Pilot {
     // Nothing to choose from yet, so it is not worth a question.
     const isEmpty = seen.view.page === 'feed' && !seen.view.coins.length
     if (isEmpty && !seen.positions.length) return
-    const answer = await ask(pilotRequest(seen, this.#deps.notes()))
+    const request = pilotRequest(seen, this.#deps.notes())
+    const first = await ask(request)
+    // A local model may look around, but a sale is decided by the cloud while that is there.
+    const isSaleByLocal =
+      first?.provider === 'local' &&
+      (first.value as { action?: unknown } | null)?.action === 'sell' &&
+      !!this.#deps.hasCloud?.()
+    const answer = isSaleByLocal && mayAct() ? await ask(request, true) : first
     // The page and the positions may have changed while the agent was thinking.
     if (!answer || !mayAct()) return
     const { reason } = (answer.value ?? {}) as { reason?: unknown }

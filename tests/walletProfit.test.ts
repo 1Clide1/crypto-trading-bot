@@ -144,10 +144,18 @@ describe('channels that name wallets', () => {
       ...{ add: vi.fn(), fetchPage, now: () => clock.now, store: { hasReadHistory: true } },
       settings: () => ({ walletChannels: ['SomeChannel'] }),
     })
-    await expect(channels.work()).rejects.toThrow('429')
-    clock.now += 9 * 60_000
     await channels.work()
-    expect(fetchPage).toHaveBeenCalledTimes(1)
+    expect(channels.problem).toMatch(/SomeChannel could not be read.*429.*20 minutes/)
+    // Half a day, looked at every minute: each wait is longer than the one before.
+    for (const minute of Array(12 * 60).keys()) {
+      clock.now = NOW + minute * 60_000
+      await channels.work()
+    }
+    expect(fetchPage.mock.calls.length).toBeLessThan(7)
+    fetchPage.mockResolvedValueOnce('' as never)
+    clock.now += 7 * 60 * 60_000
+    await channels.work()
+    expect(channels.problem).toBeNull()
   })
 })
 

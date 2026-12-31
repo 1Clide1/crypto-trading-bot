@@ -28,6 +28,8 @@ export interface SwapService {
     amount: bigint,
     taker?: string,
     isUrgent?: boolean,
+    /** The most the swap may bring less than its quote. Missing: Jupiter chooses. */
+    maxSlippagePct?: number,
   ) => Promise<Order>
   execute: (signedTransaction: string, requestId: string) => Promise<SwapResult>
 }
@@ -41,6 +43,7 @@ async function order(
   amount: bigint,
   taker?: string,
   isUrgent = false,
+  maxSlippagePct?: number,
 ): Promise<Order> {
   const query = new URLSearchParams({
     inputMint: from,
@@ -49,6 +52,9 @@ async function order(
     // Its program is not on the list that checkSwap allows.
     excludeRouters: 'okx',
     ...(taker ? { taker } : {}),
+    ...(maxSlippagePct === undefined
+      ? {}
+      : { slippageBps: String(Math.floor(maxSlippagePct * 100)) }),
   })
   const reply = asRecord(
     await fetchJson(`${API}/order?${query.toString()}`, {

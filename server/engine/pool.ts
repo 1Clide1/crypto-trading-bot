@@ -59,6 +59,12 @@ export function failureRate(pool: Pool, trades: Trade[]): { pct: number | null; 
   return { pct: last.length ? (failed / last.length) * 100 : null, trades: last.length }
 }
 
+/** What the user made or lost by hand in this pool, also in trades that are still open. */
+export const byHandSoFar = (pool: Pick<Pool, 'number'>, trades: Trade[], openUsd: number): number =>
+  trades
+    .filter((trade) => !isDeskTrade(trade) && trade.pool === pool.number)
+    .reduce((total, { pnlUsd }) => total + pnlUsd, openUsd)
+
 /** Why the strategy in charge has to go, or null while it may stay. */
 export function whySwitch(
   pool: Pool,
@@ -68,13 +74,9 @@ export function whySwitch(
   /** What open trades of the user have made or lost so far. */
   openByHandUsd = 0,
 ): { trigger: SwitchTrigger; reason: string } | null {
-  // What the user won or lost by hand since then is not the strategy's doing.
-  const byHandUsd = trades
-    .filter(
-      (trade) =>
-        !isDeskTrade(trade) && trade.pool === pool.number && trade.closedAt >= pool.strategySince,
-    )
-    .reduce((total, { pnlUsd }) => total + pnlUsd, openByHandUsd)
+  // What the user won or lost by hand since then is not the strategy's doing. What was there before
+  // is a part of what it started with.
+  const byHandUsd = byHandSoFar(pool, trades, openByHandUsd) - (pool.byHandAtStartUsd ?? 0)
   const ownUsd = pool.equityUsd - byHandUsd
   const lostPct = (1 - ownUsd / pool.strategyStartUsd) * 100
   if (ownUsd <= pool.strategyStartUsd * (1 - RULES.switchAfterDropPct / 100))

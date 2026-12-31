@@ -441,10 +441,13 @@ export class Judges {
   async steer(
     request: string,
     settings: Settings,
+    /** For selling: a cloud model that has usage left decides, and the local one only without it. */
+    isToTrade = false,
   ): Promise<{ provider: ProviderId; value: unknown } | null> {
     const { active } = this.#usage.routing(settings)
     const question = { system: pilotPrompt(settings), prompt: request, schema: PILOT_SCHEMA }
-    return workersOf(active, leadOf(active)).reduce<
+    const lead = leadOf(active)
+    return (isToTrade ? workersOf([], lead) : workersOf(active, lead)).reduce<
       Promise<{ provider: ProviderId; value: unknown } | null>
     >(async (before, provider) => {
       const known = await before

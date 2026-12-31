@@ -78,6 +78,23 @@ describe('trading by hand', () => {
     expect(desk.positions).toEqual([])
   })
 
+  it('is held to the price the user saw', async () => {
+    const { desk } = setup()
+    desk.takeOver()
+    await expect(desk.buyAsUser('M', 0.98)).rejects.toThrow('2.04% higher than the one you saw')
+    expect(desk.positions).toEqual([])
+    // Cheaper than expected is no problem.
+    await desk.buyAsUser('M', 1.2)
+    expect(desk.positions).toHaveLength(1)
+  })
+  it('is refused when the buy itself would push the price up too far', async () => {
+    const { desk } = setup()
+    desk.takeOver()
+    desk.updateSettings({ ...desk.settings, maxSlippagePct: 0.001 })
+    await expect(desk.buyAsUser('M', 1)).rejects.toThrow(/Slippage would be 0\.\d+%/)
+    expect(desk.positions).toEqual([])
+  })
+
   it('is refused by the safety report, and without a price', async () => {
     const { desk, market } = setup()
     desk.takeOver()
