@@ -292,10 +292,12 @@ export function Feed({ desk }: { desk: DeskSnapshot }) {
         {desk.feed.map((event) => (
           <li
             key={event.id}
-            className="grid grid-cols-[4.75rem_3.75rem_minmax(0,1fr)] gap-x-2 px-4 py-1"
+            className="grid grid-cols-[4.75rem_5.5rem_minmax(0,1fr)] gap-x-2 px-4 py-1"
           >
             <time className="text-soft">{time(event.at)}</time>
-            <b className={WHO_TONE[event.who] ?? ''}>{WHO[event.who]}</b>
+            <b className={`truncate ${WHO_TONE[event.who] ?? ''}`} title={event.model}>
+              {event.model ? modelName(event.model) : WHO[event.who]}
+            </b>
             <span className={LEVEL[event.level]}>{event.text}</span>
           </li>
         ))}

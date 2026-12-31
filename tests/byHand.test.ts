@@ -128,6 +128,19 @@ describe('trading by hand', () => {
     expect(store.trades()).toMatchObject([{ exitReason: 'stop' }])
   })
 
+  it('the activity keeps the name of the local model that was in use then', () => {
+    const { desk } = setup()
+    desk.updateSettings({ ...desk.settings, localModel: 'Qwen3.5-4B-Q4_K_M' })
+    desk.say('local', 'info', 'first')
+    desk.updateSettings({ ...desk.settings, localModel: 'gemma-3-12b-it' })
+    desk.say('local', 'info', 'second')
+    desk.say('claude', 'info', 'third')
+    const named = desk.snapshot().feed.map(({ text, model }) => [text, model])
+    expect(named).toContainEqual(['first', 'Qwen3.5-4B-Q4_K_M'])
+    expect(named).toContainEqual(['second', 'gemma-3-12b-it'])
+    expect(named).toContainEqual(['third', undefined])
+  })
+
   it('says nothing about the strategy', async () => {
     const { desk, store, market } = setup()
     desk.takeOver()

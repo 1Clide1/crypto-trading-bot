@@ -96,15 +96,13 @@ export class SignIns {
         return announce(
           provider,
           false,
-          provider === 'local'
-            ? `Local AI stopped. ${error ?? ''}`
-            : `${NAME[provider]} was signed out.`,
+          provider === 'local' ? `Stopped. ${error ?? ''}` : `${NAME[provider]} was signed out.`,
         )
       }
       announce(
         provider,
         true,
-        provider === 'local' ? 'Local AI is ready.' : `${NAME[provider]} is signed in.`,
+        provider === 'local' ? 'Ready on this computer.' : `${NAME[provider]} is signed in.`,
       )
     }
     // A model that is switched off is not asked anything, until it is switched on.

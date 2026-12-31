@@ -71,6 +71,8 @@ What was asked for, and where it stands. The plan itself is in [LEARNING_LOOP.md
 | Squarer buttons and switches, each corner a little different               | Built                                                                                                                 |
 | Top row of the screen lined up                                             | Built                                                                                                                 |
 | Feed prices stay fresh while a trade is open                               | Built: every 8 seconds, was up to 70                                                                                  |
+| Coin pictures in the feed, on the coin's page and in open trades           | Built. Only pictures kept by Jupiter are loaded                                                                       |
+| The activity names the local model that was in use                         | Built                                                                                                                 |
 | Splash screen and guided first start with a character                      | Not started. Comes last                                                                                               |
 | Hourly, daily, monthly, yearly and all-time tests: back, blind and future  | Results per period, backtests and blind test at three lengths built, v0.8.0. The future test for longer trades is not |
 | More strategies with evidence that they work                               | Not started, step 6                                                                                                   |

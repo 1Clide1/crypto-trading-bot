@@ -10,6 +10,7 @@ import {
 } from '../../shared/coinRules.ts'
 import type { CapGroup } from '../../shared/coinRules.ts'
 import { CHART_RANGES, RANGE_NAMES } from '../../shared/chartRanges.ts'
+import { CoinIcon } from './CoinIcon.tsx'
 import { LaunchpadIcon } from './LaunchpadIcon.tsx'
 import { nameOfLaunchpad } from '../../shared/launchpads.ts'
 import { paysHolders, rewardYearPct } from '../../shared/market.ts'
@@ -129,69 +130,72 @@ function Row({ coin, act }: { coin: FeedCoin; act: Act }) {
         >
           {Math.round(coin.priority)}
         </b>
-        <span className="min-w-0">
-          <span className="flex flex-wrap items-center gap-x-2">
-            {coin.launchpadId && <LaunchpadIcon id={coin.launchpadId} isTest={coin.isTest} />}
-            <b className="max-w-full truncate text-[15px] leading-tight" title={coin.name}>
-              {coin.symbol}
-            </b>
-            {coin.status === 'ready' && (
-              <b className="rounded-full bg-mint px-2 text-[13px] leading-tight text-on-fill">
-                Ready
+        <span className="flex min-w-0 items-center gap-3">
+          <CoinIcon icon={coin.icon} symbol={coin.symbol} />
+          <span className="min-w-0 flex-1">
+            <span className="flex flex-wrap items-center gap-x-2">
+              {coin.launchpadId && <LaunchpadIcon id={coin.launchpadId} isTest={coin.isTest} />}
+              <b className="max-w-full truncate text-[15px] leading-tight" title={coin.name}>
+                {coin.symbol}
               </b>
-            )}
-            {coin.isTest && (
-              <b
-                className="rounded-full bg-sky px-2 text-[13px] leading-tight text-on-fill"
-                title="Its launchpad is set to Test. The coin is shown and measured, and never bought."
-              >
-                Watch only
-              </b>
-            )}
-            {coin.mcapUsd < MIN_MCAP_USD && (
-              <b className="rounded-full bg-well px-2 text-[13px] leading-tight">Under $1M</b>
-            )}
-            {!!coin.wallets?.bought && (
-              <b
-                className="shrink-0 rounded-full bg-well px-2 text-[13px] leading-tight"
-                title={`${coin.wallets.bought} tracked traders bought it in 24 hours, ${coin.wallets.holding} still hold it (${coin.wallets.confirmed} of them proven to make money), ${coin.wallets.selling} sold in the last hour`}
-              >
-                {coin.wallets.bought} {coin.wallets.bought === 1 ? 'trader' : 'traders'}
-              </b>
-            )}
-            {paysHolders(coin) && (
-              <b
-                className="shrink-0 rounded-full bg-mint px-2 text-[13px] leading-tight text-on-fill"
-                title={`${coin.earnings!.name}: ${describeEarnings(coin.earnings, coin.mcapUsd)}`}
-              >
-                Pays holders back
-              </b>
-            )}
-            {coin.earlyRise === 'unchecked' && coin.status !== 'small' && (
-              <b className="shrink-0 rounded-full bg-well px-2 text-[13px] leading-tight">
-                <span className="max-md:hidden">Early rise not checked</span>
-                <span className="md:hidden">Not checked</span>
-              </b>
-            )}
-            {coin.status === 'close' && (
-              <b
-                className="rounded-full bg-violet px-2 text-[13px] leading-tight text-on-fill"
-                title="It nearly meets the rules. The agents may buy it on paper, to learn from."
-              >
-                {coin.fitPct}% match
-              </b>
-            )}
-          </span>
-          <span className="block truncate text-[13px] leading-tight text-soft" title={coin.why}>
-            {coin.why}
-          </span>
-          <span className="block truncate text-[13px] leading-tight text-soft max-md:hidden">
-            {coin.aboutCostPct === null
-              ? 'Cost unknown'
-              : `About ${share(coin.aboutCostPct)} to buy and sell`}
-            , {coin.holderCount?.toLocaleString() ?? 'unknown'} holders, top 10 own{' '}
-            {share(coin.topHoldersPct)}, {describeListings(coin.listings)},{' '}
-            {describeLinked(coin.bundlers)}
+              {coin.status === 'ready' && (
+                <b className="rounded-full bg-mint px-2 text-[13px] leading-tight text-on-fill">
+                  Ready
+                </b>
+              )}
+              {coin.isTest && (
+                <b
+                  className="rounded-full bg-sky px-2 text-[13px] leading-tight text-on-fill"
+                  title="Its launchpad is set to Test. The coin is shown and measured, and never bought."
+                >
+                  Watch only
+                </b>
+              )}
+              {coin.mcapUsd < MIN_MCAP_USD && (
+                <b className="rounded-full bg-well px-2 text-[13px] leading-tight">Under $1M</b>
+              )}
+              {!!coin.wallets?.bought && (
+                <b
+                  className="shrink-0 rounded-full bg-well px-2 text-[13px] leading-tight"
+                  title={`${coin.wallets.bought} tracked traders bought it in 24 hours, ${coin.wallets.holding} still hold it (${coin.wallets.confirmed} of them proven to make money), ${coin.wallets.selling} sold in the last hour`}
+                >
+                  {coin.wallets.bought} {coin.wallets.bought === 1 ? 'trader' : 'traders'}
+                </b>
+              )}
+              {paysHolders(coin) && (
+                <b
+                  className="shrink-0 rounded-full bg-mint px-2 text-[13px] leading-tight text-on-fill"
+                  title={`${coin.earnings!.name}: ${describeEarnings(coin.earnings, coin.mcapUsd)}`}
+                >
+                  Pays holders back
+                </b>
+              )}
+              {coin.earlyRise === 'unchecked' && coin.status !== 'small' && (
+                <b className="shrink-0 rounded-full bg-well px-2 text-[13px] leading-tight">
+                  <span className="max-md:hidden">Early rise not checked</span>
+                  <span className="md:hidden">Not checked</span>
+                </b>
+              )}
+              {coin.status === 'close' && (
+                <b
+                  className="rounded-full bg-violet px-2 text-[13px] leading-tight text-on-fill"
+                  title="It nearly meets the rules. The agents may buy it on paper, to learn from."
+                >
+                  {coin.fitPct}% match
+                </b>
+              )}
+            </span>
+            <span className="block truncate text-[13px] leading-tight text-soft" title={coin.why}>
+              {coin.why}
+            </span>
+            <span className="block truncate text-[13px] leading-tight text-soft max-md:hidden">
+              {coin.aboutCostPct === null
+                ? 'Cost unknown'
+                : `About ${share(coin.aboutCostPct)} to buy and sell`}
+              , {coin.holderCount?.toLocaleString() ?? 'unknown'} holders, top 10 own{' '}
+              {share(coin.topHoldersPct)}, {describeListings(coin.listings)},{' '}
+              {describeLinked(coin.bundlers)}
+            </span>
           </span>
         </span>
         <span className="text-right">
@@ -261,14 +265,15 @@ function Saved({ desk, act }: { desk: DeskSnapshot; act: Act }) {
     <div className="px-5 pt-3">
       <h3 className="text-[13px] font-semibold">Your saved coins</h3>
       <ul className="mt-1 flex flex-wrap gap-2">
-        {desk.saved.map(({ mint, symbol, name, priceUsd, change24hPct }) => (
+        {desk.saved.map(({ mint, symbol, name, icon, priceUsd, change24hPct }) => (
           <li key={mint}>
             <button
               type="button"
               title={name}
               onClick={() => act('open', mint)}
-              className="min-h-9 rounded-full bg-well px-3 text-[14px]"
+              className="flex min-h-9 items-center gap-2 bg-well px-3 text-[14px]"
             >
+              <CoinIcon icon={icon} symbol={symbol} className="size-6" />
               <b>{symbol}</b> {priceUsd === null ? 'no price' : price(priceUsd)}{' '}
               <span className={tone(change24hPct ?? 0)}>{pct(change24hPct)}</span>
             </button>
@@ -556,7 +561,10 @@ function CoinPage({
   return (
     <div className="px-5 pb-4">
       <div className="flex flex-wrap items-baseline gap-x-4 pt-3">
-        <h2 className="text-3xl leading-none font-semibold">{details.symbol}</h2>
+        <span className="flex items-center gap-3 self-center">
+          <CoinIcon icon={details.icon} symbol={symbol} className="size-10" />
+          <h2 className="text-3xl leading-none font-semibold">{symbol}</h2>
+        </span>
         <b className="text-xl leading-none">{price(newest ?? details.priceUsd)}</b>
         <b className={tone(details.m5.priceChangePct ?? 0)}>
           {pct(details.m5.priceChangePct)} in 5 minutes

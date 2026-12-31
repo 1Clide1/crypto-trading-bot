@@ -8,7 +8,7 @@ import { CloudModels } from './CloudModels.tsx'
 import { Launchpads } from './Launchpads.tsx'
 import { RealMoney } from './RealMoney.tsx'
 import { Wallets } from './Wallets.tsx'
-import { Button, MODEL, Problem, STRATEGY, post, useAction } from './lib.tsx'
+import { Button, Problem, STRATEGY, nameOf, post, useAction } from './lib.tsx'
 
 type NumberKey = { [Key in keyof Values]: Values[Key] extends number ? Key : never }[keyof Values]
 interface Field {
@@ -283,7 +283,7 @@ function AgentPilot({ desk }: { desk: DeskSnapshot }) {
           {desk.pilotSteps.map((step) => (
             <li key={step.at}>
               <b>
-                {MODEL[step.provider]}: {step.text}.
+                {nameOf(step.provider, desk)}: {step.text}.
               </b>{' '}
               {step.reason} <span className="text-soft">{step.result}.</span>
             </li>
@@ -360,7 +360,7 @@ function AgentTuning({ desk }: { desk: DeskSnapshot }) {
       {tuning && (
         <div className="mt-3 rounded-2xl bg-well p-4">
           <p>
-            <b>{MODEL[tuning.provider]}:</b> {tuning.reason}
+            <b>{nameOf(tuning.provider, desk)}:</b> {tuning.reason}
           </p>
           <ul className="mt-2">
             <li>

@@ -71,6 +71,7 @@ const feedCoin: FeedCoin = {
   mint: 'M',
   symbol: 'COIN',
   name: 'Coin',
+  icon: null,
   priceUsd: 1,
   tickPct: null,
   change5mPct: 5,

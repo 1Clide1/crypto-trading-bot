@@ -1,5 +1,6 @@
 import { nameOfLaunchpad } from '../../shared/launchpads.ts'
 import type { DeskSnapshot, PickedBy, Position, StrategyInfo } from '../../shared/types.ts'
+import { CoinIcon } from './CoinIcon.tsx'
 import {
   Button,
   Problem,
@@ -106,6 +107,11 @@ function Held({ position, desk }: { position: Position; desk: DeskSnapshot }) {
     <li className="border-t border-line px-4 py-3">
       <div className="flex items-baseline justify-between gap-3">
         <span className="min-w-0">
+          <CoinIcon
+            icon={position.icon}
+            symbol={position.symbol}
+            className="mr-2 inline-grid size-6 align-middle"
+          />
           <b className="text-base">{position.symbol}</b>{' '}
           <b className="rounded-full bg-violet px-2 text-[13px] text-on-fill">
             {STRATEGY[position.strategy]}

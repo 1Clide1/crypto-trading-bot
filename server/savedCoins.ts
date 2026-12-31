@@ -31,6 +31,7 @@ export class SavedCoins {
       const latest = this.#known.get(coin.mint)
       return {
         ...coin,
+        icon: latest?.icon ?? null,
         priceUsd: latest?.priceUsd ?? null,
         mcapUsd: latest?.mcapUsd ?? null,
         change24hPct: latest?.h24.priceChangePct ?? null,

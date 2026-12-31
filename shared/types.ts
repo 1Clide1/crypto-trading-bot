@@ -621,6 +621,7 @@ export interface FeedCoin {
   mint: string
   symbol: string
   name: string
+  icon: string | null
   priceUsd: number
   /** Change since the previous refresh. */
   tickPct: number | null
@@ -836,6 +837,7 @@ export interface PickResult {
 export type SavedCoin = Pick<Candidate, 'mint' | 'symbol' | 'name'>
 /** null: not read yet, or not listed any more. */
 export interface SavedCoinRow extends SavedCoin {
+  icon: string | null
   priceUsd: number | null
   mcapUsd: number | null
   change24hPct: number | null
@@ -981,6 +983,8 @@ export interface FeedEvent {
   id: number
   at: number
   who: 'desk' | ProviderId | 'risk' | 'broker'
+  /** Which model on this computer it was at that moment. */
+  model?: string
   level: 'info' | 'good' | 'bad' | 'warn'
   text: string
   mint?: string

@@ -425,6 +425,7 @@ export class Desk {
       who,
       level,
       text,
+      ...(who === 'local' && this.settings.localModel ? { model: this.settings.localModel } : {}),
       ...(mint ? { mint } : {}),
     })
     this.#feed.length = Math.min(this.#feed.length, 200)

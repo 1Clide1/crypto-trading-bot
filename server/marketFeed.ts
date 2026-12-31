@@ -101,6 +101,7 @@ export class LiveMarketFeed {
           mint: coin.mint,
           symbol: coin.symbol,
           name: coin.name,
+          icon: coin.icon,
           priceUsd: coin.priceUsd,
           tickPct: before.has(coin.mint)
             ? (coin.priceUsd / before.get(coin.mint)! - 1) * 100
