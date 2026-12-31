@@ -238,6 +238,73 @@ describe.skipIf(!config)('the database', () => {
     expect((await issues())[0]!.reason).toMatch(/database refused it.*test_refusal/)
   })
 
+  it('keeps a good record when the database fails for a moment', async () => {
+    const store = await newStore()
+    store.saveAccount(account())
+    await store.settle()
+    // Every fault that is not about the record itself: a restart, a deadlock, a full disk, a timeout.
+    const FAULTS = ['57P01', '40P01', '53100', '57014', '08006']
+    const failWith = (code: string) =>
+      sql
+        .raw(
+          `create or replace function fault() returns trigger language plpgsql as
+           $$ begin raise exception 'fault' using errcode = '${code}'; end $$`,
+        )
+        .execute(world.db)
+    try {
+      for (const [index, code] of FAULTS.entries()) {
+        await failWith(code)
+        await sql`create or replace trigger fault before insert on feed_picks
+          for each row execute function fault()`.execute(world.db)
+        const faulty = await newStore()
+        faulty.savePick({ ...pick, at: NOON + index })
+        await faulty.settle()
+        expect(faulty.picks()).toHaveLength(1)
+        expect(faulty.health).toMatchObject({ waiting: 1, issues: 0, isUp: false })
+      }
+    } finally {
+      await sql`drop function fault cascade`.execute(world.db)
+    }
+    await Promise.all(open.map((faulty) => faulty.settle()))
+    expect(await world.db.selectFrom('feed_picks').selectAll().execute()).toHaveLength(5)
+    expect(await issues()).toEqual([])
+  })
+
+  it('never writes new balances over real ones it could not read', async () => {
+    const first = await newStore()
+    first.saveAccount(account({ cashUsd: 40, equityUsd: 40 }))
+    first.saveSettings({ ...DEFAULT_SETTINGS, minScore: 71 })
+    first.saveLiveLedger({ address: 'wallet', buying: null, holdings: [], trades: [] })
+    await first.settle()
+    const away = new Store(newFile(), { database: connect(1), strategies: engine.strategies })
+    await away.open()
+    expect(away.knowsBalances).toBe(false)
+    await away.close()
+    const back = await newStore()
+    expect(back.knowsBalances).toBe(true)
+    expect(back.accounts()[0]!.cashUsd).toBe(40)
+    expect(back.settings().minScore).toBe(71)
+    expect(back.liveLedger().address).toBe('wallet')
+  })
+
+  it('saves what each buy and sale cost', async () => {
+    const store = await newStore()
+    store.saveAccount(account())
+    store.savePosition(position())
+    const cost = { tradeId: 'p1', at: NOON, feeUsd: 0.1, impactPct: 0.2, isEstimate: false }
+    store.saveCost({ ...cost, side: 'buy' })
+    store.saveCost({ ...cost, side: 'sell', at: NOON + MIN })
+    await store.settle()
+    expect(await world.db.selectFrom('trade_costs').selectAll().execute()).toHaveLength(2)
+    expect(store.health.issues).toBe(0)
+  })
+
+  it('buys nothing when it was started without any database', () => {
+    const store = new Store(newFile(), { needsDatabase: true })
+    open.push(store)
+    expect(store.canBuy).toBe(false)
+  })
+
   it('sets one bad record aside and saves everything behind it', async () => {
     const store = await newStore()
     store.saveAccount(account())
