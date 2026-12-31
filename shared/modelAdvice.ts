@@ -25,6 +25,12 @@ export const ENOUGH_SHARED = 50
 /** The difference has to be this many of its own errors, which makes it 95% sure. */
 const CLEARLY = 1.64
 
+const luckOf = ({ spread, shared }: ModelPair) => (CLEARLY * spread) / Math.sqrt(shared)
+const isClearlyBetter = (pair: ModelPair) => {
+  const better = pair.cheaperError - pair.dearerError
+  return better > 0 && better > luckOf(pair)
+}
+
 /**
  * Whether each dearer model earns its price. It has to be clearly better on the same questions: as
  * good is not enough, because the cheaper one then does the same for less.
@@ -33,14 +39,12 @@ export function adviseModels(pairs: ModelPair[], prices: ModelPrice[]): ModelAdv
   const priceOf = (model: string) => prices.find((own) => own.model === model)?.costUsd
   return pairs.map((pair) => {
     const [low, high] = [priceOf(pair.cheaper), priceOf(pair.dearer)]
-    const better = pair.cheaperError - pair.dearerError
-    const isClear = better > (CLEARLY * pair.spread) / Math.sqrt(pair.shared)
     return {
       ...pair,
       verdict:
         pair.shared < ENOUGH_SHARED
           ? 'too early'
-          : better > 0 && isClear
+          : isClearlyBetter(pair)
             ? 'worth it'
             : 'not worth it',
       timesThePrice: low && high ? high / low : null,
@@ -60,4 +64,53 @@ export function bestValue(advice: ModelAdvice[], prices: ModelPrice[]): string |
         ) && !advice.some(({ cheaper, verdict }) => cheaper === model && verdict === 'worth it'),
     )?.model ?? null
   )
+}
+
+/** From the cheapest to the dearest. */
+export const CLAUDE_SIZES = ['haiku', 'sonnet', 'opus'] as const
+export type ClaudeSize = (typeof CLAUDE_SIZES)[number]
+const isSize = (model: string): model is ClaudeSize => CLAUDE_SIZES.some((size) => size === model)
+
+/** A cheaper model may be wrong by this much more and still counts as equal. Guessing scores 0.25. */
+const AS_GOOD = 0.01
+/** That nothing was found is no proof of being equal: even with bad luck, little may be lost. */
+const isAsGood = (pair: ModelPair) =>
+  !isClearlyBetter(pair) && pair.cheaperError - pair.dearerError + luckOf(pair) <= AS_GOOD
+
+/** The two sizes on the same questions. Results of a version that was replaced no longer count. */
+const newestPair = (pairs: ModelPair[], cheaper: ClaudeSize, dearer: ClaudeSize) =>
+  pairs
+    .filter(
+      (pair) =>
+        pair.cheaper.startsWith(`claude-${cheaper}-`) &&
+        pair.dearer.startsWith(`claude-${dearer}-`),
+    )
+    .toSorted((one, two) =>
+      `${two.dearer} ${two.cheaper}`.localeCompare(`${one.dearer} ${one.cheaper}`, 'en', {
+        numeric: true,
+      }),
+    )[0]
+
+/**
+ * Which Claude judges from now on: one step up when the dearer one is clearly better, one step down
+ * when the cheaper one is proven to be as good. In between it stays, so it never goes to and fro.
+ */
+export function nextJudge(now: string, pairs: ModelPair[]): string {
+  if (!isSize(now)) return now
+  const index = CLAUDE_SIZES.indexOf(now)
+  const [cheaper, dearer] = [CLAUDE_SIZES[index - 1], CLAUDE_SIZES[index + 1]]
+  const up = dearer && newestPair(pairs, now, dearer)
+  if (up && up.shared >= ENOUGH_SHARED && isClearlyBetter(up)) return dearer
+  const down = cheaper && newestPair(pairs, cheaper, now)
+  return down && down.shared >= ENOUGH_SHARED && isAsGood(down) ? cheaper : now
+}
+
+export const sizeName = (size: string) => size.charAt(0).toUpperCase() + size.slice(1)
+export function describeMove(from: string, to: string): string {
+  const placeOf = (model: string) => CLAUDE_SIZES.findIndex((size) => size === model)
+  const why =
+    placeOf(to) > placeOf(from)
+      ? `it was clearly right more often than ${sizeName(from)} on the same coins`
+      : `on the same coins it was as good as ${sizeName(from)}, for less`
+  return `${sizeName(to)} judges coins from now on: ${why}.`
 }

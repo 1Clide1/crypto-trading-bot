@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import type { DeskSnapshot, ProviderUsage, Settings, SignIn } from '../../shared/types.ts'
+import { CLAUDE_SIZES, sizeName } from '../../shared/modelAdvice.ts'
 import { ModelIcon } from './ModelIcon.tsx'
 import { Picker } from './Picker.tsx'
 import { Limits, Switch, status } from './Usage.tsx'
@@ -82,12 +83,13 @@ function Account({ usage, signIn }: { usage: ProviderUsage; signIn: SignIn }) {
   )
 }
 
-const MODEL_SIZES = ['haiku', 'sonnet', 'opus'] as const
+/** The app takes the size that its own results call worth the price. */
+const AUTO = 'auto'
 const CLAUDE_CHOICES = [
   {
     key: 'claudeJudgeModel',
     title: 'Model for coins and strategies',
-    help: 'Judges every buy and early sale.',
+    help: 'Judges every buy and early sale. Automatic takes a dearer one only when it is clearly right more often on the same coins, and a cheaper one once it is proven as good.',
     options: { haiku: 'Haiku, least usage', sonnet: 'Sonnet, stronger', opus: 'Opus, most usage' },
   },
   {
@@ -106,11 +108,32 @@ function ClaudeModels({ settings }: { settings: Settings }) {
         <Row key={key} title={title} help={help}>
           <Picker
             title={title}
-            value={settings[key]}
+            value={key === 'claudeJudgeModel' && settings.claudeJudgeAuto ? AUTO : settings[key]}
             disabled={busy}
             className="w-56"
-            options={MODEL_SIZES.map((size) => ({ value: size, label: options[size] }))}
-            onPick={(picked) => void run(() => post('settings', { [key]: picked }))}
+            options={[
+              ...(key === 'claudeJudgeModel'
+                ? [
+                    {
+                      value: AUTO,
+                      label: `Automatic, now ${sizeName(settings[key])}`,
+                    },
+                  ]
+                : []),
+              ...CLAUDE_SIZES.map((size) => ({ value: size, label: options[size] })),
+            ]}
+            onPick={(picked) =>
+              void run(() =>
+                post(
+                  'settings',
+                  key === 'claudeModel'
+                    ? { [key]: picked }
+                    : picked === AUTO
+                      ? { claudeJudgeAuto: true }
+                      : { [key]: picked, claudeJudgeAuto: false },
+                ),
+              )
+            }
           />
         </Row>
       ))}

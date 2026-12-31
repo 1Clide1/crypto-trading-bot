@@ -437,6 +437,8 @@ export interface Settings {
   claudeModel: string
   /** For judging coins and choosing strategies. */
   claudeJudgeModel: string
+  /** The app moves to the size that is worth its price. Off as soon as the user chooses one. */
+  claudeJudgeAuto: boolean
   grokModel: string
   /** The program that runs models on this computer. Empty: not set. */
   localEngine: string
@@ -490,6 +492,7 @@ export const DEFAULT_SETTINGS: Settings = {
   claudeModel: 'haiku',
   // Stronger, and used until the comparison proves that a smaller one is as good and as fast.
   claudeJudgeModel: 'sonnet',
+  claudeJudgeAuto: true,
   grokModel: 'grok-4.6',
   localEngine: '',
   localFolders: [],

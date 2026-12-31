@@ -12,6 +12,8 @@ import { CAPACITY } from '../shared/capacity.ts'
 import { nameOfLaunchpad } from '../shared/launchpads.ts'
 import { LOOK_REASONS, describeLooks } from '../shared/looks.ts'
 import type { LookReason } from '../shared/looks.ts'
+import { describeMove, nextJudge } from '../shared/modelAdvice.ts'
+import type { ModelPair } from '../shared/modelAdvice.ts'
 import { DEFAULT_SETTINGS, isByTheRules } from '../shared/types.ts'
 import type { Candidate, DeskSnapshot, ProviderId, Settings } from '../shared/types.ts'
 import { notProven } from './engine/analytics.ts'
@@ -333,6 +335,14 @@ const marketFeed: LiveMarketFeed = new LiveMarketFeed({
     return provider ? CAPACITY[provider].coins : 0
   },
 })
+/** Moves the judging to another size of Claude once the results prove that it is worth it. */
+function chooseJudge(pairs: ModelPair[]) {
+  const { claudeJudgeAuto, claudeJudgeModel: now } = desk.settings
+  const next = claudeJudgeAuto ? nextJudge(now, pairs) : now
+  if (next === now) return
+  desk.updateSettings({ ...desk.settings, claudeJudgeModel: next })
+  desk.say('desk', 'info', describeMove(now, next))
+}
 const candleLog = new CandleLog({ store })
 const looks = new CoinLooks({ store, settings: () => desk.settings })
 const trials = new ModelTrials({
@@ -344,6 +354,7 @@ const trials = new ModelTrials({
       return coin ? [{ coin, status }] : []
     }),
   ask: (coin, onAsked) => desk.compareModels(coin, onAsked),
+  onPairs: chooseJudge,
   exam: {
     models: () => (usage.routing(desk.settings).active.includes('local') ? locals.candidates : []),
     ask: (model, prompt) => judges.answerLater(model, prompt),
@@ -600,6 +611,7 @@ const settingsSchema: z.ZodType<Settings> = z
     agentsPerProvider: z.number().int().min(0).max(3),
     claudeModel: model,
     claudeJudgeModel: model,
+    claudeJudgeAuto: z.boolean(),
     grokModel: model,
     // Whether they are there is checked when they change, in whyNotPaths.
     localEngine: z.string().max(400),

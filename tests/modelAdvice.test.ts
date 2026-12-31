@@ -1,6 +1,13 @@
 import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { ENOUGH_SHARED, adviseModels, bestValue } from '../shared/modelAdvice.ts'
+import {
+  CLAUDE_SIZES,
+  ENOUGH_SHARED,
+  adviseModels,
+  bestValue,
+  describeMove,
+  nextJudge,
+} from '../shared/modelAdvice.ts'
 import type { ModelPair } from '../shared/modelAdvice.ts'
 import { between, holds } from './properties/check.ts'
 
@@ -53,5 +60,57 @@ describe('whether a dearer model earns its price', () => {
     expect(best([localToSmall, localToLarge, pair(same)])).toBe('small')
     expect(best([localToSmall, localToLarge, pair()])).toBe('large')
     expect(best([pair({ shared: 3 })])).toBeNull()
+  })
+})
+
+describe('which Claude judges', () => {
+  const [HAIKU, SONNET, OPUS] = ['claude-haiku-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6']
+  const small = (over: Partial<ModelPair> = {}) =>
+    pair({ cheaper: HAIKU, dearer: SONNET, cheaperError: 0.2, spread: 0.02, ...over })
+  const large = (over: Partial<ModelPair> = {}) => small({ cheaper: SONNET, dearer: OPUS, ...over })
+
+  it('moves down only once the cheaper one is proven to be as good', () => {
+    expect(nextJudge('sonnet', [small()])).toBe('haiku')
+    expect(nextJudge('sonnet', [small({ shared: ENOUGH_SHARED - 1 })])).toBe('sonnet')
+    // The same average, but the answers differ so much that nobody can know yet.
+    expect(nextJudge('sonnet', [small({ spread: 0.3 })])).toBe('sonnet')
+    expect(nextJudge('sonnet', [])).toBe('sonnet')
+  })
+  it('moves up only when the dearer one is clearly better', () => {
+    expect(nextJudge('sonnet', [large({ dearerError: 0.15 }), small()])).toBe('opus')
+    expect(nextJudge('haiku', [small({ dearerError: 0.15 })])).toBe('sonnet')
+    expect(nextJudge('sonnet', [large({ dearerError: 0.15, shared: 20 })])).toBe('sonnet')
+    expect(nextJudge('haiku', [small({ dearerError: 0.15, spread: 1 })])).toBe('haiku')
+  })
+  it('forgets what a replaced version did, and leaves another model alone', () => {
+    const old = small({ dearer: 'claude-sonnet-5-2' })
+    expect(nextJudge('sonnet', [old, small({ shared: 3 })])).toBe('sonnet')
+    expect(nextJudge('claude-special', [small(), large()])).toBe('claude-special')
+  })
+  it('settles: with the same results it never goes to and fro', async () => {
+    const results = fc.record({
+      ...{ cheaperError: between(0, 0.5), dearerError: between(0, 0.5), spread: between(0, 0.3) },
+      shared: fc.integer({ min: 1, max: 2_000 }),
+    })
+    const moves = { up: 0, down: 0 }
+    await holds(
+      fc.record({ first: results, second: results, start: fc.constantFrom(...CLAUDE_SIZES) }),
+      ({ first, second, start }) => {
+        const pairs = [small(first), large(second)]
+        const next = nextJudge(start, pairs)
+        const [from, to] = [start, next].map((size) =>
+          CLAUDE_SIZES.findIndex((own) => own === size),
+        )
+        if (to! > from!) moves.up++
+        if (to! < from!) moves.down++
+        expect(Math.abs(to! - from!)).toBeLessThanOrEqual(1)
+        if (next !== start) expect(nextJudge(next, pairs)).not.toBe(start)
+      },
+    )
+    expect(Math.min(moves.up, moves.down)).toBeGreaterThan(5)
+  })
+  it('says why it moved', () => {
+    expect(describeMove('sonnet', 'haiku')).toContain('as good as Sonnet, for less')
+    expect(describeMove('sonnet', 'opus')).toContain('clearly right more often than Sonnet')
   })
 })

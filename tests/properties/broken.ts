@@ -307,8 +307,8 @@ export const BROKEN: Broken[] = [
   broken(
     'A dearer model is not advised while it may be luck',
     'shared/modelAdvice.ts',
-    `better > 0 && isClear`,
-    `better > 0`,
+    'return better > 0 && better > luckOf(pair)',
+    'return better > 0',
     'tests/modelAdvice',
   ),
   broken(
@@ -1383,6 +1383,13 @@ export const BROKEN: Broken[] = [
     'if (Math.abs(shown.pnlUsd - saved.pnlUsd) > CENT)',
     'if (Math.abs(shown.pnlUsd - saved.pnlUsd) > 1e9)',
     'tests/systemCheck',
+  ),
+  broken(
+    'a cheaper Claude only judges once it is proven to be as good',
+    'shared/modelAdvice.ts',
+    '+ luckOf(pair) <= AS_GOOD',
+    '<= AS_GOOD',
+    'tests/modelAdvice',
   ),
 ]
 

@@ -1,3 +1,4 @@
+import type { ModelPair } from '../shared/modelAdvice.ts'
 import type { BriefingScore, TrialScore } from '../shared/types.ts'
 import type { TrialAnswer, TrialQuestion } from './agents/judges.ts'
 import type { CoinLooks } from './coinLooks.ts'
@@ -23,13 +24,21 @@ interface Exam {
 interface TrialDeps {
   store: Pick<
     Store,
-    'saveTrial' | 'saveQuestion' | 'openQuestions' | 'trialScores' | 'briefingScore' | 'health'
+    | 'saveTrial'
+    | 'saveQuestion'
+    | 'openQuestions'
+    | 'trialScores'
+    | 'briefingScore'
+    | 'modelPairs'
+    | 'health'
   >
   looks: Pick<CoinLooks, 'startTrial'>
   /** What is on the feed now, best first. */
   coins: () => Pick<RankedCoin, 'coin' | 'status'>[]
   /** The same question to every model that takes part. Empty when usage is short. */
   ask: (coin: Candidate, onAsked: (prompt: string) => void) => Promise<TrialAnswer[]>
+  /** How every two models did on the same questions, each time it is read again. */
+  onPairs?: (pairs: ModelPair[]) => void
   exam?: Exam
   isOn: () => boolean
   now?: () => number
@@ -63,6 +72,7 @@ export class ModelTrials {
         this.#readAt = now
         this.scores = await store.trialScores()
         this.briefing = await store.briefingScore()
+        if (this.#deps.onPairs) this.#deps.onPairs((await store.modelPairs()).pairs)
       } else if (isOn()) {
         if (now - this.#askedAt >= EVERY_MS && (await this.#ask(now))) return
         if (now - this.#examAt >= EXAM_EVERY_MS) await this.#sitExam(now)

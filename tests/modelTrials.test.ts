@@ -167,8 +167,9 @@ describe('grading models', () => {
     const queue = [...rounds]
     const sat: string[] = []
     const free = { is: true }
+    const onPairs = vi.fn()
     const trials = new ModelTrials({
-      ...{ store, looks, now: () => clock.now, isOn: () => true },
+      ...{ store, looks, onPairs, now: () => clock.now, isOn: () => true },
       coins: () => queue.map(({ mint }) => ({ coin: candidate({ mint }), status: 'waiting' })),
       ask: async (coin, onAsked) => {
         onAsked(`about ${coin.mint}`)
@@ -186,6 +187,7 @@ describe('grading models', () => {
     })
     await looks.work()
     await trials.work()
+    expect(onPairs).toHaveBeenCalledWith([])
     const round = async (left: number): Promise<void> => {
       if (!left) return
       await trials.work()
