@@ -16,7 +16,7 @@ import { APP_DATABASE } from './db/setup.ts'
 import type { CandleBar } from './engine/candles.ts'
 import { judge, randomFrom, replay, stagesOf } from './engine/lab.ts'
 import type { Entry, Judgement, LabStrategy, Series } from './engine/lab.ts'
-import { IDEA_STRATEGIES } from './labIdeas.ts'
+import { IDEA_STRATEGIES, stretchOf } from './labIdeas.ts'
 import { STRATEGIES, signalsFor } from './engine/strategies.ts'
 
 const MINUTE = 60_000
@@ -117,10 +117,66 @@ export const SWING_STRATEGIES: LabStrategy[] = [
       return before.length > 0 && bars[index]!.c > Math.max(...before.map(({ h: high }) => high))
     },
   },
+  {
+    name: 'Range: a breakout after quiet days',
+    exit: {
+      stopPct: 12,
+      takeProfits: [],
+      trail: { armPct: 15, trailPct: 12 },
+      maxHoldMinutes: 30 * 24 * 60,
+    },
+    // For five days it stayed within a quarter, and now it closes above that with twice the trading.
+    wants: (bars, index) => {
+      const bar = bars[index]!
+      const quiet = stretchOf(bars, index, 5 * DAY)
+      return (
+        quiet !== null &&
+        quiet.volume > 0 &&
+        quiet.high <= quiet.low * 1.25 &&
+        bar.c > quiet.high &&
+        (bar.v ?? 0) > (2 * quiet.volume) / quiet.candles
+      )
+    },
+  },
+  {
+    name: 'Snapback: far below its average, and turning',
+    exit: { stopPct: 10, takeProfits: [], trail: null, maxHoldMinutes: 7 * 24 * 60 },
+    // Only while the month did not collapse: a coin that is dying does not come back.
+    wants: (bars, index) => {
+      const bar = bars[index]!
+      const [away, month] = [swingsAway(bars, index, 5), changePct(bars, index, 30 * DAY)]
+      return away !== null && away <= -2 && bar.c > bar.o && isBetween(month, -30, Infinity)
+    },
+    leaves: (bars, index) => (swingsAway(bars, index, 5) ?? -1) >= 0,
+  },
 ]
+
+/** How far a price is from its own average of some days, in usual swings. null: not enough history. */
+function swingsAway(bars: readonly CandleBar[], index: number, days: number): number | null {
+  const average = averageClose(bars, index, days)
+  if (average === null) return null
+  const own = bars.slice(startOf(bars, index, bars[index]!.t - days * DAY), index + 1)
+  const spread = Math.sqrt(
+    own.reduce((total, bar) => total + (bar.c - average) ** 2, 0) / own.length,
+  )
+  return spread > 0 ? (bars[index]!.c - average) / spread : null
+}
 
 /** On daily candles, for as long as the trend is up. */
 export const HOLD_STRATEGIES: LabStrategy[] = [
+  {
+    name: 'Fifty: above a rising average of 50 days',
+    exit: { stopPct: 30, takeProfits: [], trail: null, maxHoldMinutes: 365 * 24 * 60 },
+    wants: (bars, index) => {
+      const average = averageClose(bars, index, 50)
+      const before = index >= 5 ? averageClose(bars, index - 5, 50) : null
+      return average !== null && before !== null && average > before && bars[index]!.c > average
+    },
+    leaves: (bars, index) => {
+      const average = averageClose(bars, index, 50)
+      return average !== null && bars[index]!.c < average
+    },
+  },
   {
     name: 'Hold: above the average of 20 days',
     exit: { stopPct: 30, takeProfits: [], trail: null, maxHoldMinutes: 365 * 24 * 60 },

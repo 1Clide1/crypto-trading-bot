@@ -298,6 +298,20 @@ export const BROKEN: Broken[] = [
     'tests/downtime',
   ),
   broken(
+    'A longer strategy is not called profitable while it may be luck',
+    'shared/profit.ts',
+    `(confidenceProfitablePct ?? 0) >= SURE_PCT`,
+    `(confidenceProfitablePct ?? 0) >= 0`,
+    'tests/profit',
+  ),
+  broken(
+    'A longer strategy needs its tests before real money',
+    'server/engine/analytics.ts',
+    `passed: passedTests.includes(stats.strategy)`,
+    `passed: true`,
+    'tests/engine/analytics',
+  ),
+  broken(
     'Too few similar coins say nothing',
     'server/tradeProjection.ts',
     `coins.length >= RULES.enoughCoins)`,

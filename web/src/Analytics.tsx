@@ -530,12 +530,17 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
       </Section>
       <Section
         title="Does it make money?"
-        note={`Profitable means that at least ${WIN_RATE.profitable}% of its trades win and that it makes money after costs. The goal is ${WIN_RATE.goal}% or more. Real money is only recommended from ${WIN_RATE.realMoney}%, when the other checks below pass as well.`}
+        note={`Profitable means that at least ${WIN_RATE.profitable}% of its trades win and that it makes money after costs. The goal is ${WIN_RATE.goal}% or more. Real money is only recommended from ${WIN_RATE.realMoney}%, when the other checks below pass as well. Strategies that hold for days or longer win rarely and earn from a few large trades. They are judged on profit after costs instead, and have to beat random buying, Bitcoin and Solana.`}
       >
         <ul className="mt-2">
           {report.strategies.map((stats) => (
             <li key={stats.strategy} className="border-t border-line py-1.5">
-              <b>{STRATEGY[stats.strategy]}</b> {describeProfit(stats)}.
+              <b>{STRATEGY[stats.strategy]}</b>{' '}
+              {describeProfit(
+                stats,
+                desk.strategies.find(({ id }) => id === stats.strategy)?.style ?? 'day',
+              )}
+              .
             </li>
           ))}
         </ul>

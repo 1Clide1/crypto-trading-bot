@@ -11,6 +11,7 @@ import type {
 export const STRATEGIES: StrategyInfo[] = [
   {
     id: 'scalp',
+    style: 'day',
     name: 'Scalp',
     summary: 'Short hold on a fast 5-minute rise with buy-side flow. Bank most of the move early.',
     exit: {
@@ -25,6 +26,7 @@ export const STRATEGIES: StrategyInfo[] = [
   },
   {
     id: 'pullback',
+    style: 'day',
     name: 'Pullback',
     summary: 'Buy a dip inside an uptrend: 1h still up, 5m pulled back, 6h not collapsing.',
     exit: {
@@ -40,6 +42,7 @@ export const STRATEGIES: StrategyInfo[] = [
   },
   {
     id: 'runner',
+    style: 'day',
     name: 'Runner',
     summary: 'Hold momentum for the user rule: clip at +50%, +75%, and +100%.',
     exit: {
@@ -55,6 +58,7 @@ export const STRATEGIES: StrategyInfo[] = [
   },
   {
     id: 'rebound',
+    style: 'day',
     name: 'Rebound',
     summary:
       'Buy a sharp fall in a sound coin and sell into the bounce: 1h down 15% or 5m down 5%.',

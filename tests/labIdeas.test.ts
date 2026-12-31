@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { CandleBar } from '../server/engine/candles.ts'
 import { looksAhead, replay } from '../server/engine/lab.ts'
 import { IDEA_STRATEGIES, stretchOf } from '../server/labIdeas.ts'
-import { sampleCoins, versionOf } from '../server/lab.ts'
+import { HOLD_STRATEGIES, SWING_STRATEGIES, sampleCoins, versionOf } from '../server/lab.ts'
 
 const FIVE = 5 * 60_000
 type Shape = [open: number, close: number, volume?: number]
@@ -77,5 +77,84 @@ describe('ideas in the lab', () => {
       )
       expect(found.average!).toBeCloseTo(traded / volume, 8)
     }
+  })
+})
+
+describe('ideas for days and weeks', () => {
+  const HOUR = 60 * 60_000
+  const DAY = 24 * HOUR
+  const longOnes = [
+    ...SWING_STRATEGIES.map((idea) => ({ idea, minutes: 60 })),
+    ...HOLD_STRATEGIES.map((idea) => ({ idea, minutes: 1_440 })),
+  ]
+  const wants = (name: string, bars: CandleBar[]) =>
+    longOnes.find(({ idea }) => idea.name.startsWith(name))!.idea.wants(bars, bars.length - 1)
+  const leaves = (name: string, bars: CandleBar[]) =>
+    longOnes.find(({ idea }) => idea.name.startsWith(name))!.idea.leaves!(bars, bars.length - 1)
+  const row = (closes: number[], stepMs: number, volumes: number[] = []): CandleBar[] =>
+    closes.map((close, index) => {
+      const open = closes[index - 1] ?? close
+      return {
+        ...{ t: index * stepMs, o: open, c: close, v: volumes[index] ?? 100 },
+        ...{ h: Math.max(open, close), l: Math.min(open, close) },
+      }
+    })
+
+  it.each(longOnes)(
+    '$idea.name does not know the future, and really trades',
+    ({ idea, minutes }) => {
+      const coins = sampleCoins(minutes)
+      expect(looksAhead(idea, coins)).toBe(false)
+      const trades = replay(idea, coins, { costPct: 1.6, isOnce: false })
+      // Quiet days are rare in the made-up coins, and three trades still show every change of a rule.
+      expect(trades.length).toBeGreaterThan(2)
+    },
+  )
+  it('a small change of an exit or a rule gives a new version, also with few trades', () => {
+    const terms = { minutes: 60, lowestUsd: 0, days: 0, isOnce: false }
+    const range = SWING_STRATEGIES.find(({ name }) => name.startsWith('Range'))!
+    const now = versionOf('range', range, terms)
+    const tighter = { ...range, exit: { ...range.exit, stopPct: 11 } }
+    const pickier: typeof range = {
+      ...range,
+      wants: (bars, index) => range.wants(bars, index) && bars[index]!.c > bars[index]!.o * 1.05,
+    }
+    expect(versionOf('range', range, terms)).toBe(now)
+    expect(versionOf('range', tighter, terms)).not.toBe(now)
+    expect(versionOf('range', pickier, terms)).not.toBe(now)
+  })
+  it('each has a version of its own', () => {
+    const versions = longOnes.map(({ idea, minutes }) =>
+      versionOf('same', idea, { minutes, lowestUsd: 0, days: 0, isOnce: false }),
+    )
+    expect(new Set(versions).size).toBe(longOnes.length)
+  })
+  it('Fifty wants a price above a rising average, and leaves under it', () => {
+    const rising = Array.from({ length: 70 }, (_, day) => 100 + day)
+    expect(wants('Fifty', row(rising, DAY))).toBe(true)
+    expect(wants('Fifty', row(rising.slice(0, 50), DAY))).toBe(false)
+    const falling = rising.toReversed()
+    // Above its average for a day, while the average still falls.
+    expect(wants('Fifty', row([...falling, 200], DAY))).toBe(false)
+    expect(leaves('Fifty', row([...rising, 100], DAY))).toBe(true)
+    expect(leaves('Fifty', row(rising, DAY))).toBe(false)
+  })
+  it('Range wants quiet days, a close above them, and twice the trading', () => {
+    const quiet = Array.from({ length: 200 }, (_, hour) => (hour % 2 ? 100 : 115))
+    const loud = [...quiet.map(() => 100), 250]
+    expect(wants('Range', row([...quiet, 118], HOUR, loud))).toBe(true)
+    expect(wants('Range', row([...quiet, 118], HOUR, [...loud.slice(0, -1), 190]))).toBe(false)
+    expect(wants('Range', row([...quiet, 114], HOUR, loud))).toBe(false)
+    const wild = quiet.map((price, hour) => (hour === 150 ? 70 : price))
+    expect(wants('Range', row([...wild, 118], HOUR, loud))).toBe(false)
+  })
+  it('Snapback wants a deep dip that turns, and never a coin that collapsed', () => {
+    const calm = Array.from({ length: 31 * 24 }, (_, hour) => (hour % 2 ? 100 : 101))
+    expect(wants('Snapback', row([...calm, 90, 91], HOUR))).toBe(true)
+    expect(wants('Snapback', row([...calm, 91, 90], HOUR))).toBe(false)
+    const collapsed = calm.map((price, hour) => (hour < 700 ? price * 2 : price))
+    expect(wants('Snapback', row([...collapsed, 90, 91], HOUR))).toBe(false)
+    expect(leaves('Snapback', row([...calm, 90, 91, 102], HOUR))).toBe(true)
+    expect(leaves('Snapback', row([...calm, 90, 91], HOUR))).toBe(false)
   })
 })

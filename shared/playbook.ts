@@ -119,7 +119,7 @@ export function playbook(settings: Settings): { title: string; rules: string[] }
     {
       title: 'What success means',
       rules: [
-        `A strategy is profitable when at least ${WIN_RATE.profitable}% of its trades win and it makes money after costs. Aim for ${WIN_RATE.goal}% or more.`,
+        `A strategy is profitable when at least ${WIN_RATE.profitable}% of its trades win and it makes money after costs. Aim for ${WIN_RATE.goal}% or more. Strategies that hold for days or longer are judged on profit after costs instead, and have to beat random buying, Bitcoin and Solana.`,
         'Never reach a win rate by taking tiny profits, holding losing trades longer or loosening a stop.',
       ],
     },

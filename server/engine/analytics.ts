@@ -18,7 +18,9 @@ import type {
   StrategyId,
   StrategyStats,
   Trade,
+  TradeStyle,
 } from '../../shared/types.ts'
+import { strategyById } from './strategies.ts'
 
 const STRATEGIES: StrategyId[] = ['scalp', 'pullback', 'runner', 'rebound']
 const NAME: Record<ProviderId, string> = { claude: 'Claude', grok: 'Grok', local: 'Local AI' }
@@ -261,6 +263,9 @@ function readinessFor(
   trades: Trade[],
   judges: JudgeStats[],
   pools: PoolSummary[],
+  /** Strategies that beat random buying, Bitcoin and Solana in every test. */
+  passedTests: StrategyId[],
+  styleOf: (strategy: StrategyId) => TradeStyle,
 ): Readiness {
   const rows = stats ? trades.filter((stat) => stat.strategy === stats.strategy) : trades
   const calibrated = judges.some(
@@ -271,6 +276,7 @@ function readinessFor(
     Math.max(0, pools.length - 1),
     current ? current.valueUsd - current.startUsd : 0,
   ]
+  const isLong = stats !== null && styleOf(stats.strategy) !== 'day'
   const checks: ReadinessCheck[] = [
     {
       key: 'trades',
@@ -278,16 +284,24 @@ function readinessFor(
       passed: (stats?.trades ?? 0) >= 200,
       detail: `${stats?.trades ?? 0} so far`,
     },
-    {
-      key: 'won',
-      label: `At least ${WIN_RATE.realMoney}% of its trades made money`,
-      passed:
-        (stats?.trades ?? 0) >= ENOUGH_TRADES && (stats?.winRatePct ?? 0) >= WIN_RATE.realMoney,
-      detail:
-        stats?.winRatePct == null
-          ? 'No finished trades yet'
-          : `${stats.winRatePct.toFixed(0)}% of ${stats.trades} so far`,
-    },
+    // Longer trades win rarely and earn from a few large ones, so the win rate does not judge them.
+    isLong
+      ? {
+          key: 'beats',
+          label: 'Better than random buying, Bitcoin and Solana in every test',
+          passed: passedTests.includes(stats.strategy),
+          detail: 'Shown by the backtests, the blind test and the future test',
+        }
+      : {
+          key: 'won',
+          label: `At least ${WIN_RATE.realMoney}% of its trades made money`,
+          passed:
+            (stats?.trades ?? 0) >= ENOUGH_TRADES && (stats?.winRatePct ?? 0) >= WIN_RATE.realMoney,
+          detail:
+            stats?.winRatePct == null
+              ? 'No finished trades yet'
+              : `${stats.winRatePct.toFixed(0)}% of ${stats.trades} so far`,
+        },
     {
       key: 'grew',
       label: 'The pool grew without a refill',
@@ -377,12 +391,16 @@ export function checkForecasts(trades: Trade[]): ForecastCheck {
   }
 }
 
+const styleInUse = (strategy: StrategyId) => strategyById(strategy).style
+
 export function analytics(left: {
   trades: Trade[]
   decisions: Decision[]
   equity: EquityPoint[]
   settings: Settings
   pools?: PoolSummary[]
+  passedTests?: StrategyId[]
+  styleOf?: (strategy: StrategyId) => TradeStyle
   now: number
 }): AnalyticsReport {
   const strategies = STRATEGIES.map((id) =>
@@ -408,7 +426,14 @@ export function analytics(left: {
     best,
     judges,
     equity: left.equity,
-    readiness: readinessFor(testedStats, tested, judges, left.pools ?? []),
+    readiness: readinessFor(
+      testedStats,
+      tested,
+      judges,
+      left.pools ?? [],
+      left.passedTests ?? [],
+      left.styleOf ?? styleInUse,
+    ),
     capBands: capBandsFromTrades(left.trades.filter(isByTheRules)),
     forecasts: checkForecasts(left.trades.filter(isByTheRules)),
   }

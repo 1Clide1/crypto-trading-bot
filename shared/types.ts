@@ -121,8 +121,11 @@ export interface ExitPlan {
   maxHoldMinutes: number
 }
 
+/** How long a trade is meant to last: within a day, some days or weeks, or as long as the trend is up. */
+export type TradeStyle = 'day' | 'swing' | 'hold'
 export interface StrategyInfo {
   id: StrategyId
+  style: TradeStyle
   name: string
   summary: string
   exit: ExitPlan
