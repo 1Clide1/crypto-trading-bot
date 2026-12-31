@@ -12,6 +12,8 @@ The user's message of 30 December 2026, as sent. What they changed afterwards co
 - A strategy needs at least 10 finished day trades before its failure rate can switch it.
 - The old timed test rounds are dropped. The PDF report is emailed on day 14 of the trial.
 - The PC's sleep settings are left alone, so time asleep counts as downtime.
+- **More strategies.** Any strategy with provable or historic evidence that it works is added and tried under the same tests. The source of the evidence is saved with it.
+- **The worst stay out.** Strategies with the worst profitability rating are not in the active rotation. They keep running in the background and can return with better results.
 - A separate code reviewer thread writes property tests and reports problems.
 
 ## The message

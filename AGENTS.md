@@ -22,6 +22,16 @@
 - Profits are sold in several slices (clipping). A stop-loss sells everything at once.
 - `null` means unknown. Never turn it into zero, and never show an estimate as a measurement.
 
+## How this project is built
+
+- The plan is `docs/LEARNING_LOOP.md`. Its "Changed since" list wins over the rest.
+- Claude leads in the main thread. Grok builds separate parts at the same time, in its own copy of the code, so the two never edit the same files. Claude checks and runs Grok's work before using it.
+- The code reviewer thread watches every commit and the running app, and tests rules with made-up cases (`tests/properties`).
+- Nothing is pushed to GitHub until the code reviewer has approved that exact commit. What it finds is fixed first, with a test that failed before the fix.
+- Work happens on `learning-loop`. A finished, approved step goes to `main` with a version number and a tag.
+- Commits are small: one file, or the few files that only work together.
+- The repository is private and GitHub Actions stays switched off.
+
 ## Design sources
 
 The three X posts the user linked are inspiration, not requirements. The Jev model is not used.
