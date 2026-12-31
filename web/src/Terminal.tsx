@@ -104,8 +104,10 @@ function Row({ coin, act }: { coin: FeedCoin; act: Act }) {
             {coin.why}
           </span>
           <span className="block truncate text-[13px] leading-tight text-soft max-md:hidden">
-            Costs about {share(coin.aboutCostPct)},{' '}
-            {coin.holderCount?.toLocaleString() ?? 'unknown'} holders, top 10 own{' '}
+            {coin.aboutCostPct === null
+              ? 'Cost unknown'
+              : `Costs about ${share(coin.aboutCostPct)}`}
+            , {coin.holderCount?.toLocaleString() ?? 'unknown'} holders, top 10 own{' '}
             {share(coin.topHoldersPct)}, linked wallets {share(coin.bundledPct)}
           </span>
         </span>
