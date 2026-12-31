@@ -3,7 +3,7 @@
 ## Usage tracking is mandatory
 
 - Every call the app makes to Claude or Grok goes through `server/agents`, and is recorded by the usage tracker there. No side-channel model calls.
-- The UI always shows a usage visualizer for both models.
+- The UI always shows a usage visualizer for both models. The user can switch a model off: then it is never asked, and its agents leave the screen. Out of usage is not the same: then they stay, dimmed.
 - At 90% used (`usageStopPct`) the user is told, with the time usage resets.
 - When one model runs out, the desk moves to the one with more usage left and says so. Only when neither is available does it close every open position and pause until the earliest reset.
 
@@ -12,13 +12,16 @@
 - Real money goes only through `server/live`. It is off at every launch, and only the user can turn it on, in the app, with a typed confirmation and their own limits. Agents have no command that reaches it, and no one turns it on for the user. The switch stays locked until every readiness check passes on paper (`notProven`).
 - The wallet key comes from the app's Real money tab or from the user's own `.env` file, which git ignores. Only `server/live/savedKey.ts` reads that file. Never put the key in code, comments, tests, `process.env`, logs, the database, a reply or a prompt, and never ask for it in a chat.
 - Claude decides every buy and early sale. Grok runs the feed and can block a coin, but never holds Claude up for more than `RULES.secondOpinionSeconds`. Each does the other’s job when it is stuck or out of usage.
-- Real money copies a trade only when both models checked it and it was not a practice trade.
+- Real money copies a trade only when both models checked it and the strategy is proven (`isProven`).
+- There is one paper pool of $100, traded by one strategy at a time. The rules are in `server/engine/pool.ts` and `RULES`. Code decides when a strategy has to go and when the pool is empty; a model only chooses among the strategies code allows.
+- The pool is refilled only when it is empty and nothing is open. Every refill is counted, and is never shown as profit.
+- An unproven strategy trades at half size. All others follow the same coins without money.
 - The rules live in `shared/playbook.ts`. The page, the prompts and the code all read them from there. Change a rule there, not in a prompt.
 - Stops, sizing and limits are code. No model can widen a stop, raise a size or skip a veto.
 - Never try to get past a bot check: no hiding automation, no solving checks. The app uses public data and official APIs, and does not control other sites. When a site refuses, the app stops and says so.
 - Agents work the app's own trading screen (`server/terminal.ts`) through the typed commands in `server/agents/pilot.ts`. Anything that is not a known command on something they can see is refused.
 - Agents may adjust only the order of the feed and the search filters, in `server/agents/tuning.ts`. Safety filters can get stricter than the user set them, never looser.
-- A coin is bought once, by one strategy, and never again, whatever the result. Clearing paper results starts a new record.
+- A coin is bought once, by one strategy, and never again, whatever the result. That also goes for the next pool. Only when the user starts again does a new record begin.
 - Profits are sold in several slices (clipping). A stop-loss sells everything at once.
 - `null` means unknown. Never turn it into zero, and never show an estimate as a measurement.
 
