@@ -130,6 +130,11 @@ price shows who was right, so the choice between them rests on mistakes, time an
 
 ![What each model costs and how well it works](docs/models.png)
 
+**What a model reads first.** Before it judges a coin, it gets a short summary of what the app has measured: how
+coins from that launchpad did, coins like it, coins tracked traders bought, and how often the model itself was right.
+With fewer than 20 results it says "not enough data yet". The app also asks the same question without the summary,
+and stops using it if it makes answers worse. **What it read first** under a decision shows the exact text.
+
 ### Models on your own computer
 
 ![Models on this computer](docs/local.png)
@@ -188,6 +193,8 @@ Each coin has a priority from 0 to 100 and the reason for it:
   with real money.
 - **Waiting, up to 50:** within the limits, but no strategy wants it yet.
 - **Bottom of the list:** already traded, recently turned down, or worth less than $1M.
+
+Prices in the feed refresh about every 8 seconds, also while a trade is open.
 
 The feed also keeps score of itself. It records what every listed coin would have made an hour later, after
 costs, whether or not it was bought. If "Ready" does not beat the rest, the order is not worth following.
@@ -345,7 +352,7 @@ shared/          types shared by server, engine and web
 shared/playbook.ts  the rules, for the page, the agents and the code
 shared/coinRules.ts  which coins may be shown and bought
 server/engine/   market data, scoring, strategies, limits, paper fills, analytics
-server/agents/   Claude, Grok, usage tracking
+server/agents/   Claude, Grok, usage tracking, what they read before a question
 server/local/    models on this computer
 server/live/     real trades through Jupiter, off by default
 server/terminal.ts  the trading screen the agents work
