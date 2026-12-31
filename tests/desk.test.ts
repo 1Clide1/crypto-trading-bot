@@ -199,6 +199,33 @@ describe('desk', () => {
     expect(store.decisions()[0]!.action).toBe('skip')
     expect(store.benched(NOON).has('M')).toBe(true)
   })
+  it('buys nothing while the database is away, and still runs stops', async () => {
+    const { desk, store, market } = await bought()
+    vi.spyOn(store, 'canBuy', 'get').mockReturnValue(false)
+    market.now += 3000
+    market.price = 0.85
+    await desk.priceTick()
+    expect(store.trades()[0]!.exitReason).toBe('stop')
+
+    const other = setup()
+    vi.spyOn(other.store, 'canBuy', 'get').mockReturnValue(false)
+    other.desk.start()
+    await other.desk.scan()
+    expect(other.desk.positions).toEqual([])
+    expect(other.desk.snapshot().modeDetail).toMatch(/Waiting for the database/)
+
+    // It goes away while the judges are thinking.
+    const late = setup()
+    const canBuy = vi.spyOn(late.store, 'canBuy', 'get').mockReturnValue(true)
+    late.judge.mockImplementationOnce(async () => {
+      canBuy.mockReturnValue(false)
+      return { answers: [answer('claude', 0.9), answer('grok', 0.9)], failures: [] }
+    })
+    late.desk.start()
+    await late.desk.scan()
+    expect(late.judge).toHaveBeenCalledTimes(1)
+    expect(late.desk.positions).toEqual([])
+  })
   it('runs stops without asking a model', async () => {
     const { desk, market, judge } = await bought()
     market.now += 5000
