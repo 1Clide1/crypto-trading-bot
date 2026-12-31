@@ -16,6 +16,7 @@
     "db:setup": "node server/db/setup.ts",
     "test:broken": "node tests/properties/broken.ts",
     "backtest": "node server/engine/backtest.ts",
+    "lab": "node server/lab.ts",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
