@@ -1,6 +1,6 @@
 import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { buy, exit, mark, sell } from '../../server/engine/paper.ts'
+import { STALE_MS, WRITE_OFF_MS, buy, exit, mark, sell } from '../../server/engine/paper.ts'
 import { STRATEGIES, cappedStopPct } from '../../server/engine/strategies.ts'
 import type { ExitReason, Position, PriceTick, Settings } from '../../shared/types.ts'
 import { candidate } from '../engine/helpers.ts'
@@ -8,7 +8,6 @@ import { between, holds } from './check.ts'
 import { START, orders } from './inputs.ts'
 
 const EVERY_MS = 3_000
-const STALE_MS = 60_000
 type Reading = { ratio: number; lateMs: number } | null
 /** A price relative to the entry, or nothing. Prices can come late, repeated or out of order. */
 const readings: fc.Arbitrary<Reading[]> = fc.array(
@@ -99,8 +98,10 @@ describe('exits', () => {
     holds(walks, (input) => {
       const { steps, settings, position } = walk(input)
       const stopPrice = stopPriceOf(position, settings)
-      for (const { tick, before, closed, marked } of steps) {
+      for (const { tick, before, closed, marked, now } of steps) {
         if (!tick || tick.at < before.lastPriceAt || tick.priceUsd > stopPrice) continue
+        // A price that is a minute old on arrival is not one it could still sell at.
+        if (now - tick.at >= STALE_MS) continue
         expect(closed).toBe(true)
         expect(marked.tokensRemaining).toBe(0)
       }
@@ -122,16 +123,28 @@ describe('exits', () => {
       for (const { before, marked, reason } of walk(input).steps)
         expect(marked.takeProfitsHit - before.takeProfitsHit).toBe(reason === 'take-profit' ? 1 : 0)
     }))
-  it('never stays open past its time limit or a minute without a price', () =>
+  it('never stays open past its time limit while it has a price', () =>
     holds(walks, (input) => {
       const { steps, position } = walk(input)
       const { maxHoldMinutes } = STRATEGIES.find(({ id }) => id === position.strategy)!.exit
       for (const { marked, now, closed, reason } of steps) {
-        if (closed) continue
-        expect(now - marked.lastPriceAt).toBeLessThan(STALE_MS)
+        if (closed || now - marked.lastPriceAt >= STALE_MS) continue
         // A target that is hit at that moment sells its slice first; the rest goes 3 seconds later.
         if (reason === null) expect(now - marked.openedAt).toBeLessThan(maxHoldMinutes * 60_000)
       }
+    }))
+  it('never sells at a price older than a minute, and writes a coin off only after a day', () =>
+    holds(walks, (input) => {
+      const { steps, settings } = walk(input)
+      for (const { marked, now, reason } of steps)
+        if (reason !== null) expect(now - marked.lastPriceAt).toBeLessThan(STALE_MS)
+      const last = steps.at(-1)!
+      if (last.closed) return
+      const silentFor = (ms: number) => exit(last.marked, settings, last.marked.lastPriceAt + ms)
+      expect(silentFor(STALE_MS)).toBeNull()
+      expect(silentFor(WRITE_OFF_MS - 1)).toBeNull()
+      const end = silentFor(WRITE_OFF_MS)!
+      expect(sell(last.marked, end, settings, last.now).fill.netUsd).toBe(0)
     }))
   it('a closed position is never sold again', () =>
     holds(walks, (input) => {

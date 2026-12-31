@@ -79,8 +79,7 @@ function step(model: Model, action: Action): Model | null {
       const [answered, ...asked] = model.asked
       if (!answered) return null
       if (answered === 'stale') return { ...model, asked }
-      // Open finding: an approval still buys while the desk is paused. See findings.test.ts.
-      if (model.paused) return null
+      if (model.paused) return { ...model, asked }
       return { ...model, asked, coin: action === 'approve' ? 'held' : 'refused' }
     }
     case 'steadyPrice':
@@ -162,7 +161,7 @@ describe('every state the desk can reach', () => {
         await act(world, action)
         const route = [...path, action]
         expect(seen(world), route.join(' > ')).toEqual(expected(next))
-        world.store.close()
+        await world.store.close()
         visits.steps++
         const nextKey = JSON.stringify(next)
         if (!paths.has(nextKey)) paths.set(nextKey, route)

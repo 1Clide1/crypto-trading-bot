@@ -1,6 +1,7 @@
 import * as fc from 'fast-check'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cappedStopPct } from '../../server/engine/strategies.ts'
+import { STALE_MS } from '../../server/engine/paper.ts'
 import { RULES } from '../../shared/playbook.ts'
 import { DeskWorld, MINTS, answer } from './deskWorld.ts'
 import { between, holds } from './check.ts'
@@ -133,6 +134,9 @@ async function play(list: Event[]) {
     const before = {
       bought: world.store.trades().length + world.desk.positions.length,
       mayBuy: world.desk.running && world.desk.control === 'agents',
+      unpriced: world.desk.positions.filter(
+        ({ lastPriceAt }) => world.now - lastPriceAt >= STALE_MS,
+      ).length,
     }
     await apply(world, event)
     const { desk, store } = world
@@ -146,19 +150,22 @@ async function play(list: Event[]) {
         expect(event.pManipulated).toBeLessThanOrEqual(RULES.maxManipulated)
       if ('pUp' in event) expect(event.pUp).toBeGreaterThanOrEqual(RULES.practiceConfidence)
     }
-    if (event.do === 'kill' || event.do === 'restart') expect(desk.positions).toHaveLength(0)
+    // Without a usable price a trade cannot be sold. It stays open, and goes at the next price.
+    const priced = () =>
+      desk.positions.filter(({ lastPriceAt }) => world.now - lastPriceAt < STALE_MS)
+    if (event.do === 'kill') expect(priced()).toHaveLength(0)
+    if (event.do === 'restart') expect(desk.positions.length).toBeLessThanOrEqual(before.unpriced)
     if (event.do === 'tick') {
       for (const position of desk.positions) {
         const price = world.prices.get(position.mint) ?? null
         const stopPct = cappedStopPct(position.strategy, desk.settings)
-        expect(world.now - position.lastPriceAt).toBeLessThan(60_000)
         if (price !== null) expect(price).toBeGreaterThan(position.entryPrice * (1 - stopPct / 100))
       }
-      if (!world.usage.routing(desk.settings).active.length) expect(desk.positions).toHaveLength(0)
+      if (!world.usage.routing(desk.settings).active.length) expect(priced()).toHaveLength(0)
       seen.stops += Number(store.trades().at(-1)?.exitReason === 'stop')
     }
   }
-  world.store.close()
+  await world.store.close()
   return seen
 }
 
