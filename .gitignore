@@ -34,6 +34,7 @@ secrets*.json
 auth.json
 .npmrc
 wallet*.json
+database.local.json
 keypair*.json
 
 # Browser profiles
