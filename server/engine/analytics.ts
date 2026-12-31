@@ -241,10 +241,24 @@ function judgeStats(decisions: Decision[]): JudgeStats[] {
       const chance = chanceOdds(denom.question ?? USUAL_QUESTION)
       return denom.answers
         .filter((left) => left.provider === provider)
-        .map((left) => ({ p: left.pUpFirst, y, chance }))
+        .map((left) => ({ p: left.pUpFirst, y, chance, kind: JSON.stringify(denom.question) }))
     })
     const brier = preds.length ? mean(preds.map((point) => (point.p - point.y) ** 2)) : null
-    const guessing = preds.length ? mean(preds.map((point) => (point.chance - point.y) ** 2)) : null
+    // Whoever only knows how often each target came true so far also knows nothing about a coin.
+    const shareOf = new Map(
+      [...Map.groupBy(preds, ({ kind }) => kind)].map(([kind, own]) => [
+        kind,
+        mean(own.map(({ y }) => y)),
+      ]),
+    )
+    const errorOf = (guess: (point: (typeof preds)[number]) => number) =>
+      mean(preds.map((point) => (guess(point) - point.y) ** 2))
+    const guessing = preds.length
+      ? Math.min(
+          errorOf(({ chance }) => chance),
+          errorOf(({ kind }) => shareOf.get(kind)!),
+        )
+      : null
     return { provider, resolved: preds.length, brier, guessing, buckets: calibrationBuckets(preds) }
   })
 }

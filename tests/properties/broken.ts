@@ -305,6 +305,20 @@ export const BROKEN: Broken[] = [
     'fifteenthReview',
   ),
   broken(
+    'A dearer model is not advised while it may be luck',
+    'shared/modelAdvice.ts',
+    `better > 0 && isClear`,
+    `better > 0`,
+    'tests/modelAdvice',
+  ),
+  broken(
+    'Naming what usually happens is no skill',
+    'server/engine/analytics.ts',
+    `errorOf(({ kind }) => shareOf.get(kind)!),`,
+    `1,`,
+    'fifteenthReview',
+  ),
+  broken(
     'Longer trades need more wins than day trades',
     'shared/profit.ts',
     `style === 'day' ? WIN_RATE : LONG_WIN_RATE`,

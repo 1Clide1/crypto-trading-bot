@@ -586,7 +586,10 @@ export interface JudgeStats {
   provider: ProviderId
   resolved: number
   brier: number | null
-  /** What naming the odds of pure chance would have scored on the same questions. */
+  /**
+   * What the better of two guesses would have scored on the same questions: the odds of pure chance,
+   * or the share that really came true.
+   */
   guessing: number | null
   buckets: CalibrationBucket[]
 }

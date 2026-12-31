@@ -119,10 +119,29 @@ describe('grading models', () => {
     expect(score.graded).toBe(2)
     expect(score.withError).toBeCloseTo(0.01)
     expect(score.withoutError).toBeCloseTo(0.25)
+    // The same questions for a dearer one, which was right about both.
+    const dearer = (mint: string, pUpFirst: number) =>
+      store.saveTrial({
+        ...{ mint, at: NOON, provider: 'claude', model: 'claude-opus-9', pUpFirst },
+        ...{ latencyMs: 1, costUsd: 0.02, error: null, isLater: false },
+      })
+    dearer('Up', 0.9)
+    dearer('Down', 0.1)
+    store.saveTrial({
+      ...{ mint: 'Up', at: NOON, provider: 'local', model: 'Qwen3.5-4B', pUpFirst: 0.6 },
+      ...{ latencyMs: 1, costUsd: null, error: null, isLater: false },
+    })
+    await store.settle()
+    // Sonnet has no known price here, so it is compared with nobody. A local one is free.
+    const { pairs, prices } = await store.modelPairs()
+    expect(prices).toHaveLength(2)
+    expect(pairs).toMatchObject([{ cheaper: 'Qwen3.5-4B', dearer: 'claude-opus-9', shared: 1 }])
+    expect(pairs[0]!.cheaperError).toBeCloseTo(0.16)
+    expect(pairs[0]!.dearerError).toBeCloseTo(0.01)
     // It is no model of its own, and a failure still gets the name of the plain model.
-    expect((await store.trialScores()).map(({ model, asked }) => [model, asked])).toEqual([
-      ['claude-sonnet-9', 4],
-    ])
+    const plain = (await store.trialScores()).map(({ model, asked }) => [model, asked])
+    expect(plain).toContainEqual(['claude-sonnet-9', 4])
+    expect(plain).toHaveLength(3)
     await store.close()
     await postgres.run('truncate coin_looks, model_trials cascade')
   })

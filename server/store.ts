@@ -36,7 +36,7 @@ import type { CandleRecord, HistoryNeed } from './db/candles.ts'
 import { testResults, testedAt } from './db/labResults.ts'
 import { periodResults } from './db/periods.ts'
 import type { PeriodResult } from '../shared/periods.ts'
-import { briefingScore, modelScores, openQuestions, trialScores } from './db/models.ts'
+import { briefingScore, modelPairs, modelScores, openQuestions, trialScores } from './db/models.ts'
 import type { TrialQuestion } from './agents/judges.ts'
 import { lookResults, settleLooks } from './db/looks.ts'
 import { LocalQueue } from './db/localQueue.ts'
@@ -694,6 +694,9 @@ export class Store {
   }
   async briefingScore(): Promise<BriefingScore | null> {
     return this.#database ? briefingScore(this.#database) : null
+  }
+  async modelPairs(): Promise<Awaited<ReturnType<typeof modelPairs>>> {
+    return this.#database ? modelPairs(this.#database) : { pairs: [], prices: [] }
   }
   async strategiesTestedAt(): Promise<number | null> {
     return this.#database ? testedAt(this.#database) : null

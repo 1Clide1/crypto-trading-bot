@@ -33,3 +33,17 @@ it('nor does one that always says 50% to the usual question', () => {
   const usual = { targetPct: 10, stopPct: 10, minutes: 60 }
   expect(beatsGuessing(guesses(usual, 0.5))).toBe(false)
 })
+it('nor does one that only names how often the target really came', () => {
+  // Coins that reach the target less often than chance says: one in four instead of 40%.
+  const question = { targetPct: 12, stopPct: 8, minutes: 90 }
+  const isEveryFourth = (index: number) => index % 4 === 0
+  const says = (odds: (index: number) => number) =>
+    guesses(question, 0).map((decision, index) => ({
+      ...decision,
+      outcome: isEveryFourth(index),
+      answers: [{ provider: 'claude', pUpFirst: odds(index) } as JudgeAnswer],
+    }))
+  expect(beatsGuessing(says(() => 0.25))).toBe(false)
+  // One that tells the coins apart does.
+  expect(beatsGuessing(says((index) => (isEveryFourth(index) ? 0.4 : 0.2)))).toBe(true)
+})

@@ -7,6 +7,9 @@ import { LOOK_REASONS, ENOUGH_LOOKS, resultsOf, upShareOf } from '../../shared/l
 import type { LookResult } from '../../shared/looks.ts'
 import { isByTheRules, isDeskTrade } from '../../shared/types.ts'
 import { ModelLabel } from './ModelIcon.tsx'
+import { ENOUGH_SHARED, adviseModels, bestValue } from '../../shared/modelAdvice.ts'
+import type { ModelPair, ModelPrice } from '../../shared/modelAdvice.ts'
+import { modelTitle } from '../../shared/modelNames.ts'
 import { LONG_WIN_RATE, SURE_PCT, WIN_RATE, describeProfit } from '../../shared/profit.ts'
 import type {
   DeskReport,
@@ -237,6 +240,50 @@ const JOBS: Record<ModelJob, string> = {
   test: 'Connection test',
   trial: 'Compared with others',
 }
+interface ModelPairs {
+  pairs: ModelPair[]
+  prices: ModelPrice[]
+}
+const VERDICT = {
+  'worth it': 'Worth it',
+  'not worth it': 'Not worth it',
+  'too early': 'Too early',
+} as const
+/** Whether a more expensive model is right so much more often that it earns its price. */
+function Worth({ pairs: { pairs, prices } }: { pairs: ModelPairs }) {
+  if (!pairs.length) return null
+  const advice = adviseModels(pairs, prices)
+  const best = bestValue(advice, prices)
+  return (
+    <div className="mt-5">
+      <h4 className="font-semibold">Is a more expensive model worth it?</h4>
+      <p className="mb-1 max-w-prose text-[13px] text-soft">
+        Two models at a time, on exactly the same real coins. The dearer one is only worth it when
+        it is clearly right more often, over at least {ENOUGH_SHARED} coins.{' '}
+        {best
+          ? `Best value so far: ${modelTitle(best)}.`
+          : 'There are not enough results yet to name the best value.'}
+      </p>
+      <Table
+        head={['Dearer', 'Cheaper', 'Price', 'Same coins', 'Mistakes', 'Verdict']}
+        rows={advice.map((own) => ({
+          key: `${own.cheaper}:${own.dearer}`,
+          cells: [
+            <ModelLabel key="dearer" model={own.dearer} />,
+            modelTitle(own.cheaper),
+            own.timesThePrice === null
+              ? 'paid against free'
+              : `${own.timesThePrice.toFixed(1)} times`,
+            `${own.shared} of ${ENOUGH_SHARED}`,
+            `${own.dearerError.toFixed(3)} against ${own.cheaperError.toFixed(3)}`,
+            VERDICT[own.verdict],
+          ],
+        }))}
+      />
+    </div>
+  )
+}
+
 /** Whether it helps a model to read the desk's own results before a question. */
 function describeBriefing({ score, isUsed }: DeskSnapshot['briefing']): string {
   const about = 'Before each question a model reads what this desk has measured so far.'
@@ -464,6 +511,7 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
   const [report, setReport] = useState<DeskReport | null>(null)
   const [test, setTest] = useState<Backtest | null>(null)
   const [models, setModels] = useState<ModelScore[]>([])
+  const [pairs, setPairs] = useState<ModelPairs>({ pairs: [], prices: [] })
   const localModels = new Set([
     ...desk.local.models.map(({ id }) => id),
     ...models.flatMap(({ provider, model }) => (provider === 'local' ? model : [])),
@@ -481,6 +529,7 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
   useEffect(() => {
     void get<TestResult[]>('tests').then(setTests, () => null)
     void get<ModelScore[]>('models').then(setModels, () => null)
+    void get<ModelPairs>('model-pairs').then(setPairs, () => null)
     void get<Backtest | null>('backtest').then(setTest, () => null)
   }, [])
 
@@ -807,7 +856,7 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
       </Section>
       <Section
         title="How accurate each agent is"
-        note="When an agent says 70%, it should be right about 70% of the time. Error runs from 0 (perfect) to 1. Guessing is what naming the odds of pure chance would have scored on the same questions, so an error above that is worse than guessing."
+        note="When an agent says 70%, it should be right about 70% of the time. Error runs from 0 (perfect) to 1. Guessing is the better of two: naming the odds of pure chance, or the share that really came true. So an error above that is worse than guessing."
       >
         <Table
           head={['Agent', 'Graded calls', 'Error', 'Said, then what happened']}
@@ -870,11 +919,12 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
         ) : (
           <p className="text-soft">Appears after the first comparison.</p>
         )}
+        <Worth pairs={pairs} />
         <p className="mt-3 max-w-prose text-[13px] text-soft">{describeBriefing(desk.briefing)}</p>
       </Section>
       <Section
         title="What each model costs, and how well it works"
-        note="Cloud models and models on this computer are listed apart. Error works as above, with guessing on the same questions next to it."
+        note="Cloud models and models on this computer are listed apart. Error works as above, with that of pure chance on the same questions next to it."
       >
         {models.length ? (
           MODEL_GROUPS.map(({ isLocal, title, head, note }) => {
@@ -896,7 +946,7 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
                   <Table
                     head={[
                       ...['Model', 'Job', 'Asked', 'Failed', 'Usual time', '9 in 10 within'],
-                      ...[...head, 'Error (guessing)'],
+                      ...[...head, 'Error (pure chance)'],
                     ]}
                     rows={byModel(own).map(modelRow)}
                   />

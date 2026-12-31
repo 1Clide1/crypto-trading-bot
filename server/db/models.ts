@@ -1,4 +1,5 @@
 import { sql } from 'kysely'
+import type { ModelPair, ModelPrice } from '../../shared/modelAdvice.ts'
 import { BRIEFED } from '../../shared/modelNames.ts'
 import type { BriefingScore, ModelScore, TrialScore } from '../../shared/types.ts'
 import type { TrialQuestion } from '../agents/judges.ts'
@@ -132,6 +133,50 @@ export async function briefingScore(database: Database): Promise<BriefingScore> 
       and look.reason = 'trial' and look.outcome in ('up', 'down')
     where briefed.error is null and plain.error is null`.execute(database)
   return rows[0]!
+}
+
+/** Every two models on the questions both answered, the cheaper one first. Local ones cost nothing. */
+export async function modelPairs(
+  database: Database,
+): Promise<{ pairs: ModelPair[]; prices: ModelPrice[] }> {
+  const { rows: prices } = await sql<ModelPrice>`
+    with ${named('model_trials')}
+    select full_model as model,
+      case when provider = 'local' then 0 else avg(cost_usd)::float8 end as "costUsd"
+    from named where error is null and full_model not like ${`%${BRIEFED}`}
+    group by full_model, provider
+    having provider = 'local' or avg(cost_usd) is not null`.execute(database)
+  const { rows: pairs } = await sql<ModelPair & { left: string; right: string }>`
+    with ${named('model_trials')}, graded as (
+      select named.mint, named.at, full_model,
+        power(p_up_first - (coin_looks.outcome = 'up')::int, 2)::float8 as error
+      from named join coin_looks on coin_looks.mint = named.mint and coin_looks.at = named.at
+        and coin_looks.reason = 'trial' and coin_looks.outcome in ('up', 'down')
+      where named.error is null and full_model not like ${`%${BRIEFED}`}
+    )
+    select one.full_model as "left", two.full_model as "right", count(*)::int as shared,
+      avg(one.error)::float8 as "cheaperError", avg(two.error)::float8 as "dearerError",
+      coalesce(stddev_samp(one.error - two.error), 0)::float8 as spread
+    from graded as one join graded as two using (mint, at)
+    where one.full_model < two.full_model
+    group by one.full_model, two.full_model`.execute(database)
+  const priceOf = (model: string) => prices.find((own) => own.model === model)?.costUsd
+  return {
+    prices,
+    pairs: pairs.flatMap(({ left, right, shared, cheaperError, dearerError, spread }) => {
+      const [first, second] = [priceOf(left), priceOf(right)]
+      // Without a price nobody knows which one is dearer, and two free ones need no advice.
+      if (first === undefined || second === undefined || first === second) return []
+      return first < second
+        ? [{ cheaper: left, dearer: right, shared, cheaperError, dearerError, spread }]
+        : [
+            {
+              ...{ cheaper: right, dearer: left, shared, spread },
+              ...{ cheaperError: dearerError, dearerError: cheaperError },
+            },
+          ]
+    }),
+  }
 }
 
 /** Questions whose answer is known by now and that this model was never asked, the newest first. */

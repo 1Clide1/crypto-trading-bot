@@ -858,6 +858,8 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     if (req.method === 'GET' && name === 'periods')
       return json(res, 200, await store.periodResults())
     if (req.method === 'GET' && name === 'models') return json(res, 200, await store.modelScores())
+    if (req.method === 'GET' && name === 'model-pairs')
+      return json(res, 200, await store.modelPairs())
     if (req.method === 'GET' && name === 'backtest')
       return json(
         res,
