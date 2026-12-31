@@ -42,47 +42,43 @@ const saved = async () =>
   (await postgres.count('candles')) + (await postgres.count('blind.candles'))
 
 describe('a candle that is not finished is never saved', () => {
-  it.fails(
-    'when a history is brought up to date over several turns',
-    async () => {
-      const store = await open()
-      await postgres.run(`
+  it('when a history is brought up to date over several turns', async () => {
+    const store = await open()
+    await postgres.run(`
       insert into launchpads (id, name, access) values ('pad', 'Pad', 'full') on conflict do nothing;
       insert into coins (mint, launchpad_id) values ('Coin', 'pad');
       insert into prices (mint, at, source, price_usd, mcap_usd)
         values ('Coin', now(), 'jupiter', 1, 2000000)`)
-      const clock = { now: START }
-      const born = START - 2 * DAY
-      const log = new CandleLog({
-        store,
-        now: () => clock.now,
-        benchmark: () => Promise.reject(new Error('off')),
-        pool: async () => POOL,
-        page: async (_pool, size, before) => {
-          const last = Math.ceil(Math.min(before, clock.now) / BAR_MS[size]) - 1
-          return Array.from({ length: PAGE }, (_, back) => (last - back) * BAR_MS[size])
-            .filter((at) => at >= born && at < before)
-            .map((at) => [at / 1_000, 1, 2, 0.5, closeAt(at, size, clock.now), 10])
-        },
-      })
-      const work = async (turns: number) => {
-        const from = clock.now
-        for (const turn of Array.from({ length: turns }, (_, index) => index + 1)) {
-          await log.work().catch(() => {})
-          clock.now = from + turn * MIN
-        }
+    const clock = { now: START }
+    const born = START - 2 * DAY
+    const log = new CandleLog({
+      store,
+      now: () => clock.now,
+      benchmark: () => Promise.reject(new Error('off')),
+      pool: async () => POOL,
+      page: async (_pool, size, before) => {
+        const last = Math.ceil(Math.min(before, clock.now) / BAR_MS[size]) - 1
+        return Array.from({ length: PAGE }, (_, back) => (last - back) * BAR_MS[size])
+          .filter((at) => at >= born && at < before)
+          .map((at) => [at / 1_000, 1, 2, 0.5, closeAt(at, size, clock.now), 10])
+      },
+    })
+    const work = async (turns: number) => {
+      const from = clock.now
+      for (const turn of Array.from({ length: turns }, (_, index) => index + 1)) {
+        await log.work().catch(() => {})
+        clock.now = from + turn * MIN
       }
-      await work(20)
-      expect(await unfinished()).toBe(0)
-      expect(await saved()).toBeGreaterThan(500)
-      clock.now = START + 8 * DAY
-      await work(20)
-      expect(await saved()).toBeGreaterThan(2_500)
-      expect(await unfinished()).toBe(0)
-    },
-    60_000,
-  )
-  it.fails('when reading Bitcoin takes a few minutes', async () => {
+    }
+    await work(20)
+    expect(await unfinished()).toBe(0)
+    expect(await saved()).toBeGreaterThan(500)
+    clock.now = START + 8 * DAY
+    await work(20)
+    expect(await saved()).toBeGreaterThan(2_500)
+    expect(await unfinished()).toBe(0)
+  }, 60_000)
+  it('when reading Bitcoin takes a few minutes', async () => {
     const store = await open()
     const clock = { now: START }
     const { sizes } = await benchmarkHistory('BTC', { sizes: [], now: START })
@@ -112,22 +108,18 @@ describe('the scores of the models', () => {
     postgres.run(`insert into usage_calls (id, at, provider, tokens, latency_ms, is_ok, model, job)
       select 'call' || number, now() - make_interval(secs => number), 'claude', 1, 1, true,
         'claude-sonnet-9', 'judge' from generate_series(1, ${calls}) number`)
-  it.fails(
-    'take about as much longer as there are more questions',
-    async () => {
-      const store = await open()
-      const timed = async (calls: number) => {
-        await postgres.run('truncate usage_calls')
-        await add(calls)
-        const startedAt = performance.now()
-        await store.modelScores()
-        return performance.now() - startedAt
-      }
-      await timed(500)
-      const [few, many] = [await timed(500), await timed(2_000)]
-      // Four times the calls: about four times the work, or sixteen when each looks at all others.
-      expect(many / few).toBeLessThan(8)
-    },
-    30_000,
-  )
+  it('take about as much longer as there are more questions', async () => {
+    const store = await open()
+    const timed = async (calls: number) => {
+      await postgres.run('truncate usage_calls')
+      await add(calls)
+      const startedAt = performance.now()
+      await store.modelScores()
+      return performance.now() - startedAt
+    }
+    await timed(500)
+    const [few, many] = [await timed(500), await timed(2_000)]
+    // Four times the calls: about four times the work, or sixteen when each looks at all others.
+    expect(many / few).toBeLessThan(8)
+  }, 30_000)
 })

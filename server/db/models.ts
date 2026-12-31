@@ -6,12 +6,18 @@ import type { Database } from './connect.ts'
  * A failure is saved with the short name that was asked for, such as "haiku", and an answer with the
  * full one. This gives a failure the full name of the model that last answered to it.
  */
-const fullName = (table: string) =>
-  sql.raw(`coalesce((
-    select answered.model from ${table} as answered
-    where answered.provider = own.provider and answered.model like '%-' || own.model || '-%'
-    order by answered.at desc limit 1
-  ), own.model)`)
+const named = (table: string) =>
+  sql.raw(`names as (
+    select asked.provider, asked.model, (
+      select answered.model from ${table} as answered
+      where answered.provider = asked.provider and answered.model like '%-' || asked.model || '-%'
+      order by answered.at desc limit 1
+    ) as full_model
+    from (select distinct provider, model from ${table}) as asked
+  ), named as (
+    select own.*, coalesce(names.full_model, own.model) as full_model
+    from ${table} as own left join names using (provider, model)
+  )`)
 
 /** What each model costs for each job, how fast it is, and how often it was right. */
 export async function modelScores(database: Database): Promise<ModelScore[]> {
@@ -34,16 +40,14 @@ export async function modelScores(database: Database): Promise<ModelScore[]> {
       from model_answers join decisions on decisions.id = decision_id
       where outcome is not null and p_up_first is not null
       group by provider, model
-    ), calls as (
-      select own.*, ${fullName('usage_calls')} as full_model from usage_calls as own
-    ), work as (
+    ), ${named('usage_calls')}, work as (
       select provider, full_model as model, job, count(*)::int as calls,
         count(*) filter (where not is_ok)::int as failed,
         percentile_cont(0.5) within group (order by latency_ms) filter (where is_ok) as usual_ms,
         percentile_cont(0.9) within group (order by latency_ms) filter (where is_ok) as slow_ms,
         (avg(tokens) filter (where is_ok))::float8 as tokens,
         avg(cost_usd)::float8 as cost_usd
-      from calls where model is not null and job is not null
+      from named where model is not null and job is not null
       group by provider, full_model, job
     )
     select work.*, coalesce(graded, 0) as graded, error
@@ -71,9 +75,7 @@ export async function modelScores(database: Database): Promise<ModelScore[]> {
  */
 export async function trialScores(database: Database): Promise<TrialScore[]> {
   const { rows } = await sql<TrialScore>`
-    with trials as (
-      select own.*, ${fullName('model_trials')} as full_model from model_trials as own
-    ), whole as (
+    with ${named('model_trials')}, whole as (
       select model_trials.mint, model_trials.at, coin_looks.outcome from model_trials
       join coin_looks on coin_looks.mint = model_trials.mint and coin_looks.at = model_trials.at
         and coin_looks.reason = 'trial' and coin_looks.outcome in ('up', 'down')
@@ -90,7 +92,7 @@ export async function trialScores(database: Database): Promise<TrialScore[]> {
       count(whole.outcome)::int as graded,
       (avg(power(p_up_first - (whole.outcome = 'up')::int, 2))
         filter (where whole.outcome is not null))::float8 as error
-    from trials left join whole using (mint, at)
+    from named left join whole using (mint, at)
     group by full_model order by full_model`.execute(database)
   return rows
 }

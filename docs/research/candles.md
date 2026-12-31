@@ -7,7 +7,7 @@
 ## What it does
 
 - Asks for up to 183 days. Each size reports `from`, `to`, `reachedWantedFrom` and `stoppedBecause`, so a short history is visible.
-- Only the deepest pool of a coin is read. What came before it was on the bonding curve, far below $1M.
+- Only the deepest pool of a coin is read. What came before it was usually on the bonding curve, under $1M. A coin can also move its main pool later; that part is then missing.
 - `checkSeries` drops bars that are missing, non-positive, inverted, in the future, or duplicated. It reports gaps and jumps. It does not fill a gap.
 - `aggregateBars` builds a larger bar only when every smaller bar in that bucket is present. An incomplete bucket is reported, not treated as finished.
 - `replayGap` walks bars after a trade opened. A stop wins if the stop and a target share a bar. If the bar opens beyond a level, the fill is the open. Missing bars are reported.

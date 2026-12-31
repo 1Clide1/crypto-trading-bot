@@ -147,7 +147,8 @@ const inPercent = (value: number | null) => (value === null ? 'unknown' : `${val
 if (import.meta.main) {
   const config = databaseConfig()
   if (!config) throw new Error('database.local.json is missing.')
-  const database = openDatabase(config, 'app', APP_DATABASE)
+  // The agents' login, because the database itself then refuses the prices of the blind test.
+  const database = openDatabase(config, 'agents', APP_DATABASE)
   const now = Date.now()
   const { first, second } = stagesOf(now - 183 * DAY, now)
   for (const { title, strategies, minutes, lowestUsd, days, isOnce, needed } of [
@@ -191,5 +192,8 @@ if (import.meta.main) {
         )
       }
   }
+  console.info(
+    '\nCandles do not say who bought and who sold, so day strategies use a guess: 60% on the side the price went.',
+  )
   await database.destroy()
 }

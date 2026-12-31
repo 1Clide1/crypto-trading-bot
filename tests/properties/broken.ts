@@ -819,9 +819,9 @@ export const BROKEN: Broken[] = [
   broken(
     'A candle that is not finished is not saved',
     'server/candleLog.ts',
-    `startedAt + BAR_MS[size] <= this.#now()`,
-    `startedAt <= this.#now()`,
-    'tests/candleLog',
+    `startedAt + BAR_MS[size] <= askedAt`,
+    `startedAt <= askedAt`,
+    'eighthReview',
   ),
   broken(
     'A history counts as read only when it was read to the start',

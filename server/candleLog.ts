@@ -35,6 +35,13 @@ interface CandleDeps {
 }
 
 /**
+ * The candle of the moment it was asked for still changes, and what is saved is never replaced. By
+ * the time it is saved that candle may be over, but what was read of it is not.
+ */
+const finishedBy = (askedAt: number, bars: CandleBar[], size: BarSize) =>
+  bars.filter(({ t: startedAt }) => startedAt + BAR_MS[size] <= askedAt)
+
+/**
  * Reads up to six months of candles, one page at a time and only when nothing else needs the free
  * source. Every page is saved at once, so after a restart it goes on where it was. Coins that failed
  * since are read as well, because leaving them out makes any test look too good.
@@ -99,7 +106,7 @@ export class CandleLog {
     for (const size of KEPT_SIZES) {
       const { bars, stoppedBecause } = sizes[size]
       // Coinbase counts coins, not dollars.
-      const inCoins = bars.map((bar) => ({ ...bar, v: null }))
+      const inCoins = finishedBy(now, bars, size).map((bar) => ({ ...bar, v: null }))
       const series = { mint: null, benchmark: asset, source: 'coinbase' } as const
       this.#save(series, size, inCoins, isWhole ? stoppedBecause : null)
     }
@@ -119,11 +126,14 @@ export class CandleLog {
     const gathered = this.#newer.get(key) ?? []
     const isUpdate = readAt !== null && newest !== null
     const before = (isUpdate ? gathered[0]?.t : oldest) ?? this.#now()
+    const askedAt = this.#now()
     const rows = await (this.#deps.page ?? candlePage)(pool, size, before)
     this.#troubles.delete(mint)
     const wantedFrom = isUpdate ? newest : this.#now() - LOOKBACK_MS
     const { bars } = checkSeries(rows, size, this.#now())
-    const own = bars.filter(({ t: at }) => at >= wantedFrom && at < before)
+    const own = finishedBy(askedAt, bars, size).filter(
+      ({ t: at }) => at >= wantedFrom && at < before,
+    )
     // A page without anything older would be asked for again and again.
     const isLast = rows.length < PAGE || !own.length || bars[0]!.t <= wantedFrom
     if (!isUpdate) return this.#save(series, size, own, isLast ? 'read to the start' : null)
@@ -139,11 +149,9 @@ export class CandleLog {
     bars: CandleBar[],
     note: string | null,
   ) {
-    // The candle of this moment still changes, and what is saved is never replaced.
-    const finished = bars.filter(({ t: startedAt }) => startedAt + BAR_MS[size] <= this.#now())
     const parts = Array.from(
-      { length: Math.max(1, Math.ceil(finished.length / PER_RECORD)) },
-      (_, part) => finished.slice(part * PER_RECORD, (part + 1) * PER_RECORD),
+      { length: Math.max(1, Math.ceil(bars.length / PER_RECORD)) },
+      (_, part) => bars.slice(part * PER_RECORD, (part + 1) * PER_RECORD),
     )
     for (const [index, part] of parts.entries()) {
       const isRead = note !== null && index === parts.length - 1
