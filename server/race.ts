@@ -241,6 +241,8 @@ if (import.meta.main) {
   const run = async (ask: (request: Ask) => Promise<Reply>, model: string, size: Size) => {
     const result = await race(ask, model, size)
     save(result)
+    // After every size, so that a run which is stopped halfway is not left out of the day.
+    await saveCalls(calls.splice(0))
     console.info(describe(result))
   }
   if (kind === 'cloud') {
@@ -266,6 +268,5 @@ if (import.meta.main) {
     }
     await engine.stop()
   }
-  await saveCalls(calls)
   process.exit(0)
 }

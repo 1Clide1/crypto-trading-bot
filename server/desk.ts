@@ -667,7 +667,12 @@ export class Desk {
     const hasRoom = this.positions.length < this.settings.maxOpenCoins
     if (hasRoom && this.checkUsage()) {
       const outcome = await this.#consider(coin, signal, true)
-      this.say('desk', 'info', `${coin.symbol}, the pick of the feed: ${outcome}.`, coin.mint)
+      this.say(
+        'desk',
+        'info',
+        `${coin.symbol}, the pick of the feed: ${outcome.replace(/\.$/, '')}.`,
+        coin.mint,
+      )
     }
   }
   #mayPick = () =>
