@@ -225,7 +225,13 @@ const trials = new ModelTrials({
       const coin = marketFeed.candidateOf(mint)
       return coin ? [{ coin, status }] : []
     }),
-  ask: (coin) => desk.compareModels(coin),
+  ask: (coin, onAsked) => desk.compareModels(coin, onAsked),
+  exam: {
+    models: () => (usage.routing(desk.settings).active.includes('local') ? locals.candidates : []),
+    ask: (model, prompt) => judges.answerLater(model, prompt),
+    isFree: () => judges.activity.every(({ thinkingAbout }) => !thinkingAbout.length),
+    done: () => locals.prepare(),
+  },
   isOn: () => desk.running,
 })
 const priceLog = new PriceLog({

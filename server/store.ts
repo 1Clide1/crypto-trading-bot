@@ -33,7 +33,8 @@ import type { CandleRecord, HistoryNeed } from './db/candles.ts'
 import { testResults, testedAt } from './db/labResults.ts'
 import { periodResults } from './db/periods.ts'
 import type { PeriodResult } from '../shared/periods.ts'
-import { modelScores, trialScores } from './db/models.ts'
+import { modelScores, openQuestions, trialScores } from './db/models.ts'
+import type { TrialQuestion } from './agents/judges.ts'
 import { lookResults, settleLooks } from './db/looks.ts'
 import { LocalQueue } from './db/localQueue.ts'
 import type { Waiting } from './db/localQueue.ts'
@@ -100,6 +101,7 @@ const emptyMemory = (): Kept => ({
   look: new Map(),
   mood: new Map(),
   trial: new Map(),
+  question: new Map(),
   earnings: new Map(),
   candles: new Map(),
   price: new Map(),
@@ -657,6 +659,13 @@ export class Store {
   saveTrial(trial: Records['trial']) {
     this.#save('trial', trial)
     this.#memory.trial.clear()
+  }
+  saveQuestion(question: Records['question']) {
+    this.#save('question', question)
+    this.#memory.question.clear()
+  }
+  async openQuestions(model: string, most: number): Promise<TrialQuestion[]> {
+    return this.#database ? openQuestions(this.#database, model, most) : []
   }
   async trialScores(): Promise<TrialScore[]> {
     return this.#database ? trialScores(this.#database) : []

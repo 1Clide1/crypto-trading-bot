@@ -1,12 +1,13 @@
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import type { Ask, Reply } from '../agents/judges.ts'
-import { judgeLocal } from '../../shared/localModels.ts'
+import { bestLocal, judgeLocal } from '../../shared/localModels.ts'
 import type { FoundModel, LocalModel, LocalState } from '../../shared/localModels.ts'
 import type { Settings, TrialScore } from '../../shared/types.ts'
 import { LocalEngine, ROOM_BYTES, fitsCard, readCard, seatsFor } from './engine.ts'
 import type { Card } from './engine.ts'
 import { Downloads, lookUpFile, searchHub } from './hub.ts'
+import { hasRamFor } from './cost.ts'
 import { findLocalModels } from './library.ts'
 import type { LocalFile } from './library.ts'
 
@@ -22,6 +23,8 @@ interface LocalDeps {
   onChange: () => void
   engine?: LocalEngine
   card?: () => Promise<Card | null>
+  /** Whether there is enough RAM next to everything else that runs. */
+  hasRam?: () => boolean
   files?: (folders: string[]) => Promise<LocalFile[]>
 }
 
@@ -37,7 +40,7 @@ export class Locals {
   #turn = 0
   constructor(deps: LocalDeps) {
     this.#deps = deps
-    this.#engine = deps.engine ?? new LocalEngine({ ...(deps.card ? { card: deps.card } : {}) })
+    this.#engine = deps.engine ?? new LocalEngine()
   }
 
   get #models(): LocalModel[] {
@@ -49,8 +52,10 @@ export class Locals {
     }))
   }
   get state(): LocalState {
+    const models = this.#models
     return {
-      ...{ problem: this.#problem(), models: this.#models, download: this.downloads.status },
+      ...{ problem: this.#problem(), models, download: this.downloads.status },
+      ...{ cost: this.#engine.cost, best: bestLocal(models, this.#deps.scores()) },
       ...{ loaded: this.#engine.loaded, loading: this.#engine.loading },
     }
   }
@@ -67,6 +72,8 @@ export class Locals {
     if (!this.#card) return 'No graphics card was found.'
     if (!model.fitsCard) return `${localModel} is too large for the graphics card.`
     if (this.#engine.loaded || this.#engine.loading) return null
+    if (!(this.#deps.hasRam ?? hasRamFor)())
+      return 'Too little RAM is free. The model waits, so that nothing else gets slow.'
     const freeGb = this.#card.freeBytes / GIB
     const neededGb = (model.bytes + ROOM_BYTES) / GIB
     return freeGb >= neededGb
@@ -85,6 +92,7 @@ export class Locals {
     this.#files = await read([OWN_FOLDER, ...localFolders])
     this.#card = await (this.#deps.card ?? readCard)()
     await this.#engine.rest()
+    await this.#engine.measure()
     this.#deps.onChange()
   }
   async isReady(): Promise<{ ok: boolean; error: string | null }> {
@@ -116,6 +124,22 @@ export class Locals {
     const reply = this.#engine.ask(this.#deps.settings().localEngine, file, model.seats, request)
     this.#deps.onChange()
     return reply.finally(this.#deps.onChange)
+  }
+
+  /** Every model that can still prove itself, with the chosen one last. */
+  get candidates(): string[] {
+    const { localModel } = this.#deps.settings()
+    const able = this.#models.filter(({ fitsCard: fits, verdict }) => fits && verdict !== 'refused')
+    return able
+      .map(({ id }) => id)
+      .toSorted((left, right) => Number(left === localModel) - Number(right === localModel))
+  }
+  /** Loads the chosen model again after others had their turn. */
+  async prepare(): Promise<void> {
+    const { localEngine, localModel, providers } = this.#deps.settings()
+    const file = this.#files.find(({ id }) => id === localModel)
+    if (file && providers.local && this.#problem() === null)
+      await this.#engine.prepare(localEngine, file, this.seats)
   }
 
   /** What may be chosen. Refused models stay in the list, with the reason, and cannot be. */

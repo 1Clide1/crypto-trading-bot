@@ -268,10 +268,10 @@ export class Desk {
     return nextStrategies(from, engine.strategies, this.#record(), store.strategySwitches())
   }
   /** The same question to several models. Nothing is traded on it. */
-  async compareModels(coin: Candidate) {
+  async compareModels(coin: Candidate, onAsked: (prompt: string) => void) {
     const mood = this.#deps.mood?.() ?? null
     const background = { wantedBy: [], record: this.#record(), mood }
-    return (await this.#deps.compare?.(coin, this.settings, background)) ?? []
+    return (await this.#deps.compare?.(coin, this.settings, background, onAsked)) ?? []
   }
   #whyNext(name: string, id: StrategyId) {
     return describeRating(

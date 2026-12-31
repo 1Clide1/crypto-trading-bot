@@ -1,5 +1,6 @@
 import { sql } from 'kysely'
 import type { ModelScore, TrialScore } from '../../shared/types.ts'
+import type { TrialQuestion } from '../agents/judges.ts'
 import type { Database } from './connect.ts'
 
 /**
@@ -106,4 +107,36 @@ export async function trialScores(database: Database): Promise<TrialScore[]> {
     from named left join grades on grades.full_model = named.full_model
     group by named.full_model order by named.full_model`.execute(database)
   return rows
+}
+
+/** Questions whose answer is known by now and that this model was never asked, the newest first. */
+export async function openQuestions(
+  database: Database,
+  model: string,
+  most: number,
+): Promise<TrialQuestion[]> {
+  const rows = await database
+    .selectFrom('model_questions as asked')
+    .innerJoin('coin_looks as look', (join) =>
+      join.onRef('look.mint', '=', 'asked.mint').onRef('look.at', '=', 'asked.at'),
+    )
+    .select(['asked.mint', 'asked.at', 'asked.prompt'])
+    .where('look.reason', '=', 'trial')
+    .where('look.outcome', 'in', ['up', 'down'])
+    .where((build) =>
+      build.not(
+        build.exists(
+          build
+            .selectFrom('model_trials as answer')
+            .select('answer.model')
+            .whereRef('answer.mint', '=', 'asked.mint')
+            .whereRef('answer.at', '=', 'asked.at')
+            .where('answer.model', '=', model),
+        ),
+      ),
+    )
+    .orderBy('asked.at', 'desc')
+    .limit(most)
+    .execute()
+  return rows.map(({ mint, at, prompt }) => ({ mint, at: at.getTime(), prompt }))
 }

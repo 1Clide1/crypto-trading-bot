@@ -28,16 +28,41 @@ export interface LocalModel {
   verdict: LocalVerdict
   why: string
 }
+/** What running the loaded model takes from this computer. null: not known yet. */
+export interface LocalCost {
+  /** The most one question may have, in tokens, and what the last and the longest one had. */
+  contextTokens: number
+  lastTokens: number | null
+  mostTokens: number | null
+  /** How much of the last question was still known from the one before, and not read again. */
+  knownPct: number | null
+  tokensPerSecond: number | null
+  questions: number
+  /** Questions that were too long and had to be shortened. */
+  compressed: number
+  /** How often the model wrote down what matters and began with an empty context. */
+  resets: number
+  cardBytes: number | null
+  cardTotalBytes: number
+  ramBytes: number | null
+  ramFreeBytes: number
+  ramTotalBytes: number
+  cpuPct: number | null
+}
 export interface LocalState {
   /** Why local models cannot be used now, or null. */
   problem: string | null
   models: LocalModel[]
   loaded: string | null
   loading: string | null
+  cost: LocalCost | null
+  /** The best model for this computer so far, and why. */
+  best: { id: string; why: string } | null
   download: ModelDownload | null
 }
 export const NO_LOCAL: LocalState = {
   ...{ problem: null, models: [], loaded: null, loading: null, download: null },
+  ...{ cost: null, best: null },
 }
 
 /** How many answers a judgement about a model needs. */
@@ -76,6 +101,33 @@ export function judgeLocal(score: TrialScore | undefined): Pick<LocalModel, 'ver
       ? 'as good as the cloud model so far, but neither beats guessing'
       : `reliable, error ${error.toFixed(3)}`,
   }
+}
+/**
+ * Which model to choose: the one with the fewest mistakes, and the quicker of two that are about
+ * equal. Until enough is known, the one that can be the most agents on this computer.
+ */
+export function bestLocal(
+  models: LocalModel[],
+  scores: TrialScore[],
+): { id: string; why: string } | null {
+  const usable = models.filter(({ fitsCard, verdict }) => fitsCard && verdict !== 'refused')
+  const known = usable.flatMap(({ id }) => {
+    const score = scores.find(({ model }) => model === id)
+    return score?.error != null && score.graded >= LOCAL_ASKED ? [{ id, ...score }] : []
+  })
+  const fewest = Math.min(...known.map(({ error }) => error ?? Infinity))
+  const [best] = known
+    .filter(({ error }) => (error ?? Infinity) <= fewest + MARGIN)
+    .toSorted((left, right) => (left.slowMs ?? Infinity) - (right.slowMs ?? Infinity))
+  if (best)
+    return {
+      id: best.id,
+      why: `fewest mistakes on ${best.graded} graded answers${best.slowMs === null ? '' : `, and quick: ${(best.slowMs / 1000).toFixed(1)} s`}`,
+    }
+  const [start] = usable.toSorted((left, right) => right.seats - left.seats)
+  return start
+    ? { id: start.id, why: `the best start for this computer: up to ${start.seats} agents at once` }
+    : null
 }
 const NOTHING: TrialScore = {
   ...{ model: '', asked: 0, failed: 0, usualMs: null, slowMs: null, costUsd: null },

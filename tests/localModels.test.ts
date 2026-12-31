@@ -7,14 +7,17 @@ import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { Judges } from '../server/agents/judges.ts'
 import type { Ask, AskFn } from '../server/agents/judges.ts'
 import { UsageTracker } from '../server/agents/usage.ts'
-import { BusyCard, LocalEngine, fitsCard, launchArgs, seatsFor } from '../server/local/engine.ts'
+import { BusyComputer, cpuPct, hasRamFor, keptRamBytes } from '../server/local/cost.ts'
+import { LocalEngine, fitsCard, launchArgs, seatsFor } from '../server/local/engine.ts'
 import { Downloads, lookUpFile, searchHub } from '../server/local/hub.ts'
 import type { HubFile } from '../server/local/hub.ts'
 import { findLocalModels } from '../server/local/library.ts'
 import type { LocalFile } from '../server/local/library.ts'
 import { Locals } from '../server/local/locals.ts'
+import { ContextNotes, MOST_COMPRESSED } from '../server/local/notes.ts'
+import { compress, explainForm, withShortTexts } from '../server/local/question.ts'
 import { Store } from '../server/store.ts'
-import { LOCAL_ASKED, LOCAL_GRADED, judgeLocal } from '../shared/localModels.ts'
+import { LOCAL_ASKED, LOCAL_GRADED, bestLocal, judgeLocal } from '../shared/localModels.ts'
 import { DEFAULT_SETTINGS } from '../shared/types.ts'
 import type { Settings, TrialScore } from '../shared/types.ts'
 import { candidate } from './engine/helpers.ts'
@@ -89,7 +92,9 @@ http.createServer((request, response) => {
     const { messages, response_format } = JSON.parse(body)
     const said = messages[1].content
     const answer = said === 'cut off' ? '{"model":' :
-      JSON.stringify({ model, said, isStrict: Boolean(response_format.json_schema.schema) })
+      JSON.stringify(messages[0].content.startsWith('You keep the notes')
+        ? { notes: 'runner made 4% on 30 coins' }
+        : { model, said, isStrict: Boolean(response_format.json_schema.schema) })
     setTimeout(() => response.end(JSON.stringify({
       choices: [{ message: { content: answer } }],
       usage: { prompt_tokens: 7, completion_tokens: 3 },
@@ -105,13 +110,27 @@ afterEach(async () => {
 const request = (prompt: string, timeoutMs = 5_000): Ask => ({
   ...{ system: 's', prompt, model: 'm', timeoutMs, schema: { type: 'object' } },
 })
-const engineWith = (free = 7.5 * GIB) => {
+interface Computer {
+  free?: number
+  hasRam?: boolean
+  freeRam?: number
+  notes?: ContextNotes
+}
+const engineWith = ({
+  free = 7.5 * GIB,
+  hasRam = true,
+  freeRam = 16 * GIB,
+  notes,
+}: Computer = {}) => {
   const script = join(folder, 'fake.cjs')
   writeFileSync(script, FAKE)
   const started: string[] = []
   const engine = new LocalEngine({
     card: () => Promise.resolve({ ...CARD, freeBytes: free }),
     help: () => Promise.resolve(''),
+    ...{ hasRam: () => hasRam, freeRam: () => freeRam },
+    notes: notes ?? new ContextNotes(join(folder, 'notes')),
+    process: () => Promise.resolve({ ramBytes: 1.5 * GIB, cpuSeconds: 3 }),
     launch: (_engine, args, env) => {
       started.push(args[args.indexOf('--model') + 1]!)
       return spawn(process.execPath, [script, ...args], {
@@ -130,6 +149,7 @@ describe('running a model', () => {
     const ask = (prompt: string) => engine.ask('x', file('small'), 3, request(prompt))
     const [first, second] = await Promise.all([ask('one'), ask('two')])
     expect(first).toEqual({
+      loadMs: expect.any(Number) as number,
       ...{ value: { model: 'small.gguf', said: 'one', isStrict: true }, model: 'small' },
       ...{ tokens: 10, tokensIn: 7, tokensOut: 3, costUsd: 0 },
     })
@@ -146,8 +166,8 @@ describe('running a model', () => {
     expect(started).toEqual(['small.gguf', 'other.gguf'])
   })
   it('waits when another program holds the graphics card, and starts nothing', async () => {
-    const { engine, started } = engineWith(0.6 * GIB)
-    await expect(engine.ask('x', file('small'), 1, request('hi'))).rejects.toThrow(BusyCard)
+    const { engine, started } = engineWith({ free: 0.6 * GIB })
+    await expect(engine.ask('x', file('small'), 1, request('hi'))).rejects.toThrow(BusyComputer)
     expect(started).toEqual([])
     expect(engine.loaded).toBeNull()
   })
@@ -159,6 +179,116 @@ describe('running a model', () => {
     await expect(ask('slow', 100)).rejects.toThrow('no answer within 0.1s')
     await expect(ask('cut off')).rejects.toThrow('did not finish')
     expect((await ask('again')).value).toMatchObject({ said: 'again' })
+  })
+})
+
+describe('what a model costs this computer', () => {
+  it('leaves as much RAM as keeps the computer stable', () => {
+    expect([8, 16, 32, 64].map((gb) => Math.round(keptRamBytes(gb * GIB) / GIB))).toEqual([
+      ...[2, 3, 5, 10],
+    ])
+    expect(hasRamFor(7.1 * GIB, 32 * GIB)).toBe(true)
+    expect(hasRamFor(6.9 * GIB, 32 * GIB)).toBe(false)
+  })
+  it('starts nothing when too little RAM is free, and makes room when it gets short', async () => {
+    const { engine, started } = engineWith({ hasRam: false })
+    await expect(engine.ask('x', file('small'), 1, request('hi'))).rejects.toThrow(BusyComputer)
+    expect(started).toEqual([])
+    const short = engineWith({ freeRam: 1 * GIB }).engine
+    await short.ask('x', file('small'), 1, request('hi'))
+    await short.measure()
+    expect(short.loaded).toBeNull()
+  })
+  it('shows what it takes, and nothing once it is stopped', async () => {
+    const { engine } = engineWith()
+    expect(engine.cost).toBeNull()
+    await engine.ask('x', file('small'), 1, request('hi'))
+    await engine.measure()
+    expect(engine.cost).toMatchObject({
+      ...{ contextTokens: 8_192, lastTokens: 7, questions: 1, compressed: 0, resets: 0 },
+      ...{ ramBytes: 1.5 * GIB, cpuPct: null, cardBytes: 0 },
+    })
+    await engine.stop()
+    expect(engine.cost).toBeNull()
+  })
+  it('works out the share of the processor, never outside 0 to 100', () => {
+    const used = (cpuSeconds: number) => ({ ramBytes: 1, cpuSeconds })
+    expect(cpuPct(used(1), used(1), 10)).toBe(0)
+    expect(cpuPct(used(5), used(1), 10)).toBe(0)
+    expect(cpuPct(used(0), used(99_999), 10)).toBe(100)
+  })
+})
+
+describe('questions for a small model', () => {
+  const form = {
+    type: 'object',
+    properties: {
+      chance: { type: 'number', description: 'From 0 to 1.' },
+      plan: { type: 'string', enum: ['a', 'b'] },
+      note: { type: 'string' },
+    },
+  }
+  it('explains each field, and puts an end to free text only', () => {
+    expect(explainForm(form)).toContain('- chance: From 0 to 1.\n- plan One of: a, b.\n- note')
+    expect(withShortTexts(form)).toMatchObject({
+      properties: { ...form.properties, note: { type: 'string', maxLength: 220 } },
+    })
+  })
+  it('always makes a question fit, with its beginning, its end and the notes', () => {
+    const long = `start${'x'.repeat(5_000)}end`
+    for (const tokens of [200, 500, 1_000]) {
+      const short = compress('rules', long, tokens, 'runner is best')!
+      expect(short.prompt.length + 'rules'.length).toBeLessThanOrEqual(tokens * 2.5)
+      expect(short.prompt).toMatch(/^start.*runner is best.*end$/s)
+      expect(long).toContain(short.left)
+    }
+    expect(compress('rules', 'short', 500)).toBeNull()
+  })
+  it('writes down what matters when it happens too often, and then begins again', async () => {
+    const notes = new ContextNotes(join(folder, 'too-long'))
+    const { engine, started } = engineWith({ notes })
+    const long = 'data '.repeat(6_000)
+    const ask = () => engine.ask('x', file('small'), 1, request(long))
+    for (const turn of Array.from({ length: MOST_COMPRESSED }, (_, index) => index + 1)) {
+      expect(notes.read('s')).toBeNull()
+      await ask()
+      if (turn < MOST_COMPRESSED) expect(engine.cost!.compressed).toBe(turn)
+    }
+    const next = await ask()
+    expect((next.value as { said: string }).said).toContain('runner made 4% on 30 coins')
+    expect(started).toHaveLength(2)
+    expect(engine.cost).toMatchObject({ resets: 1, compressed: 1 })
+    // Notes about one kind of question never reach another, and old ones are not used.
+    expect(notes.read('another kind')).toBeNull()
+    const later = Date.now() + 25 * 60 * 60_000
+    expect(new ContextNotes(join(folder, 'too-long'), () => later).read('s')).toBeNull()
+  })
+})
+
+describe('which model to recommend', () => {
+  const model = (
+    id: string,
+    seats: number,
+    verdict: 'testing' | 'useful' | 'refused' = 'useful',
+  ) => ({
+    ...{ id, bytes: GIB, fitsCard: true, seats, verdict, why: '' },
+  })
+  it('the most accurate, the quicker of two equals, and never a refused one', () => {
+    const models = [
+      model('quick', 3),
+      model('slow', 1),
+      model('wrong', 3),
+      model('bad', 3, 'refused'),
+    ]
+    const scores = [
+      score({ model: 'quick', error: 0.21, slowMs: 900 }),
+      score({ model: 'slow', error: 0.2, slowMs: 2_000 }),
+      score({ model: 'wrong', error: 0.3, slowMs: 100 }),
+      score({ model: 'bad', error: 0.01, slowMs: 1 }),
+    ]
+    expect(bestLocal(models, scores)!.id).toBe('quick')
+    expect(bestLocal(models, [])!.id).toBe('quick')
+    expect(bestLocal([model('bad', 3, 'refused')], scores)).toBeNull()
   })
 })
 
@@ -180,7 +310,7 @@ describe('whether a model is good enough', () => {
     const engine = join(folder, 'llama-server.exe')
     writeFileSync(engine, '')
     const locals = new Locals({
-      ...{ scores: () => scores, onChange: () => {}, card },
+      ...{ scores: () => scores, onChange: () => {}, card, hasRam: () => true },
       settings: () => ({
         ...{ localEngine: engine, localFolders: [], localModel: 'bad' },
         providers: { claude: true, grok: true, local: true },
@@ -205,7 +335,7 @@ it('gives the graphics card back at once when it is switched off', async () => {
   const { engine } = engineWith()
   const providers = { claude: true, grok: false, local: true }
   const locals = new Locals({
-    ...{ engine, scores: () => [], onChange: () => {}, card },
+    ...{ engine, scores: () => [], onChange: () => {}, card, hasRam: () => true },
     settings: () => ({ localEngine: 'x', localFolders: [], localModel: 'small', providers }),
     files: () => Promise.resolve([file('small')]),
   })
@@ -276,7 +406,7 @@ describe('who does what', () => {
     const { judges, settings } = setup({ claude: true, local: true }, works())
     const answers = await judges.compare(candidate(), settings)
     expect(answers.map(({ provider, model }) => `${provider} ${model}`)).toEqual([
-      ...['claude sonnet', 'claude haiku', 'local other', 'local small'],
+      ...['claude sonnet', 'claude haiku', 'claude opus', 'local other', 'local small'],
     ])
   })
 })

@@ -3,11 +3,17 @@ import type { ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { createServer } from 'node:net'
 import type { AddressInfo } from 'node:net'
-import { cpus } from 'node:os'
+import { constants, cpus, freemem, setPriority, totalmem } from 'node:os'
+import path from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { Ask, Reply } from '../agents/judges.ts'
 import { asRecord, num, str } from '../engine/http.ts'
+import type { LocalCost } from '../../shared/localModels.ts'
+import { BusyComputer, cpuPct, hasRamFor, keptRamBytes, readProcess } from './cost.ts'
+import type { ProcessCost } from './cost.ts'
 import type { LocalFile } from './library.ts'
+import { ContextNotes, NOTES_PROMPT, NOTES_SCHEMA } from './notes.ts'
+import { compress, explainForm, withShortTexts } from './question.ts'
 
 const GIB = 1024 ** 3
 /** Next to the model itself: the conversation, and what the engine and Windows take. */
@@ -78,7 +84,11 @@ export function launchArgs(
   const tight = isTight(file.bytes, card)
   const options: string[][] = [
     ['--batch-size', '2048'],
-    ['--ubatch-size', tight ? '512' : '2048'],
+    // Measured on this desk's questions: 0.3 GB less on the card, and three agents together need 3.6
+    // instead of 5.0 seconds.
+    ['--ubatch-size', '512'],
+    // Straight onto the card, without a copy in RAM: 1.5 GB instead of 3.8 for the rest of it.
+    ['--load-mode', 'none'],
     // Puts the whole model on the card. A larger reserve moved a few layers off, and it wrote 27
     // instead of 70 words a second.
     ['--fit', 'on'],
@@ -137,6 +147,15 @@ const freePort = () =>
     })
   })
 
+/** When less than this part of the reserve is left, the model makes room. */
+const LEAST_RESERVE = 0.5
+function giveWay(id: number) {
+  try {
+    setPriority(id, constants.priority.PRIORITY_BELOW_NORMAL)
+  } catch {
+    // It may have ended already, which is noticed elsewhere.
+  }
+}
 const launch = (engine: string, args: string[], env: NodeJS.ProcessEnv): ChildProcess =>
   spawn(engine, args, { env, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] })
 
@@ -145,12 +164,33 @@ interface Running {
   child: ChildProcess
   url: string
   key: string
+  cardTotalBytes: number
+  /** How much less of the card was free once it was loaded. */
+  cardBytes: number | null
 }
 interface EngineDeps {
   card?: () => Promise<Card | null>
   help?: (engine: string) => Promise<string>
   launch?: (engine: string, args: string[], env: NodeJS.ProcessEnv) => ChildProcess
+  /** Whether there is enough RAM next to everything else that runs. */
+  hasRam?: () => boolean
+  /** Bytes of RAM that are free now. */
+  freeRam?: () => number
+  /** What the model keeps in mind between questions that did not fit. */
+  notes?: ContextNotes
+  process?: (id: number) => Promise<ProcessCost | null>
   now?: () => number
+}
+/** The longest answer, which also has to fit. */
+const ANSWER_TOKENS = 400
+const NOTES_MS = 20_000
+
+const UNREAD = {
+  ...{ questions: 0, compressed: 0 },
+  lastTokens: null as number | null,
+  mostTokens: null as number | null,
+  knownPct: null as number | null,
+  tokensPerSecond: null as number | null,
 }
 
 /**
@@ -161,21 +201,30 @@ export class LocalEngine {
   loaded: string | null = null
   loading: string | null = null
   #deps: EngineDeps
+  #notes: ContextNotes
   #running: Running | null = null
   /** Loading happens one at a time, because two models would not fit. */
   #queue: Promise<unknown> = Promise.resolve()
   /** Questions the loaded model still answers. It is not replaced before they are done. */
   #open = new Set<Promise<unknown>>()
   #usedAt = 0
+  #read = { ...UNREAD }
+  /** Since the app started, because each one also starts the program again. */
+  #resets = 0
+  #looked: { at: number; cost: ProcessCost; cpuPct: number | null } | null = null
   constructor(deps: EngineDeps = {}) {
     this.#deps = deps
+    this.#notes = deps.notes ?? new ContextNotes(path.resolve('data/local-notes'))
   }
   #now = () => (this.#deps.now ?? Date.now)()
+  #hasRamLeft = () => (this.#deps.freeRam ?? freemem)() >= keptRamBytes() * LEAST_RESERVE
 
   async ask(engine: string, file: LocalFile, seats: number, request: Ask): Promise<Reply> {
     const answering = this.#queue.then(async () => {
+      const since = this.#now()
       const running = await this.#start(engine, file, seats)
-      const answer = this.#answer(running, file, request)
+      const loadMs = this.#now() - since
+      const answer = this.#answer(running, file, request).then((reply) => ({ ...reply, loadMs }))
       const done = answer.catch(() => {})
       this.#open.add(done)
       void done.then(() => this.#open.delete(done))
@@ -186,31 +235,113 @@ export class LocalEngine {
     return (await answering).answer
   }
 
-  async #answer({ url, key }: Running, file: LocalFile, request: Ask): Promise<Reply> {
+  async #answer(running: Running, file: LocalFile, request: Ask): Promise<Reply> {
     this.#usedAt = this.#now()
+    const { system: kind, schema, timeoutMs } = request
+    const system = kind + explainForm(schema)
+    const room = CONTEXT_TOKENS - ANSWER_TOKENS
+    const short = compress(system, request.prompt, room, this.#notes.read(kind))
+    this.#read.questions++
+    if (short !== null) {
+      this.#read.compressed++
+      if (this.#notes.isFull(kind)) this.#beginAgain(running, kind, short.left)
+    }
+    const prompt = short?.prompt ?? request.prompt
+    const answer = await this.#complete(running, { system, prompt, schema, timeoutMs })
+    this.#note(answer)
+    return readReply(answer, file.id)
+  }
+  async #complete(
+    { url, key }: Running,
+    { system, prompt, schema, timeoutMs }: Omit<Ask, 'model'>,
+  ): Promise<unknown> {
     const response = await fetch(`${url}/v1/chat/completions`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
-      signal: AbortSignal.timeout(request.timeoutMs),
+      signal: AbortSignal.timeout(timeoutMs),
       body: JSON.stringify({
         messages: [
-          { role: 'system', content: request.system },
-          { role: 'user', content: request.prompt },
+          { role: 'system', content: system },
+          { role: 'user', content: prompt },
         ],
         // The engine can then only write what fits the question.
-        response_format: { type: 'json_schema', json_schema: { schema: request.schema } },
+        response_format: { type: 'json_schema', json_schema: { schema: withShortTexts(schema) } },
         // Thinking first would take longer than the coin waits.
         chat_template_kwargs: { enable_thinking: false },
-        ...{ temperature: 0, max_tokens: 400 },
+        ...{ temperature: 0, max_tokens: ANSWER_TOKENS },
       }),
     }).catch((error: unknown) => {
       const isLate = error instanceof Error && error.name === 'TimeoutError'
-      throw isLate ? new Error(`no answer within ${request.timeoutMs / 1000}s`) : error
+      throw isLate ? new Error(`no answer within ${timeoutMs / 1000}s`) : error
     })
     if (!response.ok) throw new Error(`the local model answered with HTTP ${response.status}`)
-    return readReply(await response.json(), file.id)
+    return response.json()
+  }
+  /**
+   * Questions of this kind keep being too long. The model writes down what matters in the part that
+   * never fits, and starts again with an empty context. The next question waits for that.
+   */
+  #beginAgain(running: Running, kind: string, left: string) {
+    this.#queue = this.#queue.then(async () => {
+      const text = compress(NOTES_PROMPT, left, CONTEXT_TOKENS - ANSWER_TOKENS)?.prompt ?? left
+      const question = { system: NOTES_PROMPT, schema: NOTES_SCHEMA, prompt: text }
+      try {
+        const answer = await this.#complete(running, { ...question, timeoutMs: NOTES_MS })
+        const notes = str(asRecord(readReply(answer, running.model).value)?.['notes'])
+        if (notes === null) return
+        this.#notes.write(kind, notes)
+        await Promise.all(this.#open)
+        if (this.#running === running) await this.stop()
+        this.#resets++
+      } catch {
+        // Without notes, the middle is left out as before.
+      }
+    })
+  }
+  /** What the engine says about its own work. */
+  #note(answer: unknown) {
+    const record = asRecord(answer)
+    const tokens = num(asRecord(record?.['usage'])?.['prompt_tokens'])
+    const timings = asRecord(record?.['timings'])
+    const known = num(timings?.['cache_n'])
+    this.#read.lastTokens = tokens
+    this.#read.mostTokens = Math.max(this.#read.mostTokens ?? 0, tokens ?? 0) || null
+    this.#read.knownPct = tokens && known !== null ? (known / tokens) * 100 : null
+    this.#read.tokensPerSecond = num(timings?.['predicted_per_second'])
   }
 
+  /** What the loaded model takes. Nothing is loaded: null. */
+  get cost(): LocalCost | null {
+    if (!this.#running) return null
+    return {
+      ...{ contextTokens: CONTEXT_TOKENS, ...this.#read, resets: this.#resets },
+      ...{ cardBytes: this.#running.cardBytes, cardTotalBytes: this.#running.cardTotalBytes },
+      ...{ ramBytes: this.#looked?.cost.ramBytes ?? null, cpuPct: this.#looked?.cpuPct ?? null },
+      ...{ ramFreeBytes: freemem(), ramTotalBytes: totalmem() },
+    }
+  }
+  /** Reads what it takes now. When everything else needs the RAM, the model makes room. */
+  async measure(): Promise<void> {
+    const id = this.#running?.child.pid
+    if (id === undefined) return
+    const cost = await (this.#deps.process ?? readProcess)(id)
+    const before = this.#looked
+    const at = this.#now()
+    if (cost)
+      this.#looked = {
+        ...{ at, cost },
+        cpuPct:
+          before && at > before.at ? cpuPct(before.cost, cost, (at - before.at) / 1000) : null,
+      }
+    if (!this.#open.size && !this.#hasRamLeft()) await this.stop()
+  }
+
+  /** Loads a model ahead of time, so the next question does not wait for it. */
+  async prepare(engine: string, file: LocalFile, seats: number): Promise<void> {
+    const loading = this.#queue.then(() => this.#start(engine, file, seats))
+    this.#queue = loading.catch(() => {})
+    await this.#queue
+  }
   async #start(engine: string, file: LocalFile, seats: number): Promise<Running> {
     const { id, bytes } = file
     if (this.#running?.model === id && this.#running.child.exitCode === null) return this.#running
@@ -219,8 +350,12 @@ export class LocalEngine {
     const card = await (this.#deps.card ?? readCard)()
     if (!card) throw new Error('No graphics card was found for local models.')
     if (bytes + ROOM_BYTES > card.freeBytes)
-      throw new BusyCard(
+      throw new BusyComputer(
         `The graphics card has ${(card.freeBytes / GIB).toFixed(1)} GB free and ${id} needs ${((bytes + ROOM_BYTES) / GIB).toFixed(1)} GB. Another program uses it.`,
+      )
+    if (!(this.#deps.hasRam ?? hasRamFor)())
+      throw new BusyComputer(
+        'Too little RAM is free. The model waits, so that nothing else gets slow.',
       )
     this.loading = id
     try {
@@ -234,6 +369,8 @@ export class LocalEngine {
         ...process.env,
         LLAMA_API_KEY: key,
       })
+      // Everything else on this computer goes first.
+      if (child.pid !== undefined) giveWay(child.pid)
       const last = { words: '' }
       child.stderr?.setEncoding('utf8').on('data', (part: string) => {
         last.words = (last.words + part).slice(-400)
@@ -244,7 +381,10 @@ export class LocalEngine {
         failed.why ??= `it stopped (${code}): ${last.words.trim().split('\n').at(-1) ?? ''}`
         if (this.#running?.child === child) this.#forget()
       })
-      const running = { model: id, child, url: `http://127.0.0.1:${port}`, key }
+      const running: Running = {
+        ...{ model: id, child, url: `http://127.0.0.1:${port}`, key },
+        ...{ cardTotalBytes: card.totalBytes, cardBytes: null },
+      }
       const until = Date.now() + START_MS
       const wait = async (): Promise<void> => {
         if (failed.why !== null) throw new Error(`${id} did not start: ${failed.why}`)
@@ -260,7 +400,11 @@ export class LocalEngine {
         return wait()
       }
       await wait()
+      const after = await (this.#deps.card ?? readCard)()
+      running.cardBytes = after ? Math.max(0, card.freeBytes - after.freeBytes) : null
       this.#running = running
+      this.#read = { ...UNREAD }
+      this.#looked = null
       this.loaded = id
       return running
     } finally {
@@ -287,9 +431,6 @@ export class LocalEngine {
       await this.stop()
   }
 }
-
-/** The card is in use, which says nothing about the model. */
-export class BusyCard extends Error {}
 
 export function readReply(answer: unknown, model: string): Reply {
   const record = asRecord(answer)

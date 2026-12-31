@@ -22,7 +22,7 @@ import type { CoinEarnings, MarketMood } from '../../shared/market.ts'
 import { LOOK_REASONS } from '../../shared/looks.ts'
 import type { CoinLook, LookReason } from '../../shared/looks.ts'
 import { DEFAULT_SETTINGS } from '../../shared/types.ts'
-import type { TrialAnswer } from '../agents/judges.ts'
+import type { TrialAnswer, TrialQuestion } from '../agents/judges.ts'
 import type { LiveLedger } from '../live/broker.ts'
 import { writeCandles } from './candles.ts'
 import type { CandleRecord } from './candles.ts'
@@ -61,7 +61,8 @@ export interface Records {
   listing: CoinListings
   look: CoinLook
   mood: MarketMood
-  trial: TrialAnswer & { mint: string; at: number }
+  trial: TrialAnswer & { mint: string; at: number; isLater: boolean }
+  question: TrialQuestion
   earnings: CoinEarnings
   candles: CandleRecord
   price: {
@@ -377,7 +378,10 @@ export const SCHEMAS: { [Name in Kind]: z.ZodType<Records[Name]> } = {
   trial: z.strictObject({
     ...{ mint: text.min(1), at: time, provider, model: text.min(1), pUpFirst: chance.nullable() },
     ...{ latencyMs: amount, costUsd: amount.nullable(), error: text.nullable() },
+    // Missing in records from before there was an exam.
+    isLater: z.boolean().default(false),
   }),
+  question: z.strictObject({ mint: text.min(1), at: time, prompt: text.min(1) }),
   mood: z.strictObject({
     at: time,
     fearGreed: percent.int().nullable(),
@@ -491,6 +495,7 @@ export const idOf: { [Name in Kind]: (record: Records[Name]) => string } = {
   listing: (record) => record.mint,
   mood: (record) => String(record.at),
   trial: ({ mint, at, model }) => [mint, at, model].join(':'),
+  question: ({ mint, at }) => [mint, at].join(':'),
   earnings: (record) => record.mint,
   look: (record) => [record.reason, record.mint, record.at].join(':'),
   candles: ({ mint, benchmark, minutes, bars }) =>
@@ -912,7 +917,16 @@ export const WRITERS: { [Name in Kind]: (trx: Write, record: Records[Name]) => P
         ...{ mint: record.mint, at: on(record.at), provider: record.provider },
         ...{ model: record.model, p_up_first: record.pUpFirst, error: record.error },
         ...{ latency_ms: Math.round(record.latencyMs), cost_usd: record.costUsd },
+        is_later: record.isLater,
       })
+      .onConflict((conflict) => conflict.doNothing())
+      .execute()
+  },
+  question: async (trx, { mint, at, prompt }) => {
+    await knowCoin(trx, mint)
+    await trx
+      .insertInto('model_questions')
+      .values({ mint, at: on(at), prompt })
       .onConflict((conflict) => conflict.doNothing())
       .execute()
   },

@@ -143,7 +143,9 @@ export interface Tables {
     latency_ms: number
     cost_usd: MaybeExact
     error: string | null
+    is_later: Generated<boolean>
   }
+  model_questions: { mint: string; at: Date; prompt: string }
   coin_looks: {
     mint: string
     at: Date

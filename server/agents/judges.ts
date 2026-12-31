@@ -18,6 +18,7 @@ import type { UsageTracker } from './usage.ts'
 import { TUNING_PROMPT, TUNING_SCHEMA, readTuning, tuningRequest } from './tuning.ts'
 import type { FeedReview, SearchReview } from './tuning.ts'
 import { PILOT_SCHEMA, pilotPrompt, describeRecord } from './pilot.ts'
+import { BusyComputer } from '../local/cost.ts'
 import { askClaude, prepareClaude } from './claude.ts'
 import { askGrok } from './grok.ts'
 
@@ -67,6 +68,8 @@ const together = (first: Verdicts, second: Verdicts): Verdicts => ({
   answers: [...first.answers, ...second.answers],
   failures: [...first.failures, ...second.failures],
 })
+const answeredIn = (startedAt: number, { loadMs = 0 }: Reply) =>
+  Math.max(0, Date.now() - startedAt - loadMs)
 const sleep = (ms: number) => new Promise<null>((resolve) => setTimeout(() => resolve(null), ms))
 
 /** The model that runs the screen and decides on trades: Claude, which answers fastest. */
@@ -134,6 +137,8 @@ export interface Reply {
   tokensOut?: number
   /** At list price. Missing: the provider does not say. */
   costUsd?: number
+  /** How much of the wait was only for loading the model, which happens once. */
+  loadMs?: number
 }
 
 export function systemPrompt(focus: string) {
@@ -263,8 +268,17 @@ export interface TrialAnswer {
   costUsd: number | null
   error: string | null
 }
+export interface TrialQuestion {
+  mint: string
+  at: number
+  /** Exactly what the models were asked. */
+  prompt: string
+}
 /** Compared with the model that decides, so the choice between them rests on results. */
 const RIVALS: Record<ProviderId, string[]> = { claude: ['haiku', 'sonnet'], grok: [], local: [] }
+/** Costs several times as much, so it takes part in every fourth comparison. */
+const COSTLY_RIVAL = 'opus'
+const COSTLY_EVERY = 4
 
 /** Judging needs the stronger model; searching and sorting does not. */
 const DEMANDING: ReadonlySet<ModelJob> = new Set(['judge', 'check', 'strategy', 'trial'])
@@ -306,6 +320,7 @@ export class Judges {
   #usage: UsageTracker
   #ask: Record<ProviderId, AskFn>
   #local: LocalLimits
+  #compared = 0
   constructor(
     usage: UsageTracker,
     ask: Partial<Record<ProviderId, AskFn>> = {},
@@ -436,7 +451,7 @@ export class Judges {
         { ...question, model, timeoutMs: 30_000 },
         this.#usage,
       )
-      this.#usage.record(provider, { ...reply, job, latencyMs: Date.now() - startedAt })
+      this.#usage.record(provider, { ...reply, job, latencyMs: answeredIn(startedAt, reply) })
       return reply.value
     } catch (failure) {
       const error = (failure as Error).message.slice(0, 240)
@@ -503,20 +518,29 @@ export class Judges {
     coin: Candidate,
     settings: Settings,
     background: Background = NO_BACKGROUND,
+    /** Gets the question itself, which is kept. */
+    onAsked: (prompt: string) => void = () => {},
   ): Promise<TrialAnswer[]> {
     const ready = this.#usage
       .routing(settings)
       .active.filter((provider) => this.#usage.usage(provider, settings).level === 'ok')
     const clouds = ready.filter((provider) => provider !== 'local')
     const locals = ready.includes('local') ? this.#local.rivals() : []
+    const isCostlyTurn = this.#compared % COSTLY_EVERY === 0
     const models = clouds.flatMap((provider) => {
       const own = modelFor(provider, 'trial', settings)
-      return [...new Set([own, ...RIVALS[provider]])].map((model) => ({ provider, model }))
+      const costly = provider === 'claude' && isCostlyTurn ? [COSTLY_RIVAL] : []
+      return [...new Set([own, ...RIVALS[provider], ...costly])].map((model) => ({
+        provider,
+        model,
+      }))
     })
     if (models.length + locals.length < 2) return []
+    this.#compared++
     const prompt = judgeRequest(coin, background)
+    onAsked(prompt)
     // One after another: only one fits on the graphics card.
-    const one = locals.reduce<Promise<TrialAnswer[]>>(
+    const one = locals.reduce<Promise<(TrialAnswer | null)[]>>(
       async (before, model) => [...(await before), await this.#try('local', model, prompt)],
       Promise.resolve([]),
     )
@@ -524,9 +548,14 @@ export class Judges {
       ...models.map(({ provider, model }) => this.#try(provider, model, prompt)),
       one,
     ])
-    return answers.flat()
+    return answers.flat().filter((answer) => answer !== null)
   }
-  async #try(provider: ProviderId, model: string, prompt: string): Promise<TrialAnswer> {
+  /** A question the other models had before. Only for models on this computer, which cost no limit. */
+  answerLater(model: string, prompt: string): Promise<TrialAnswer | null> {
+    return this.#try('local', model, prompt)
+  }
+  /** null: this computer was too busy, which says nothing about the model. */
+  async #try(provider: ProviderId, model: string, prompt: string): Promise<TrialAnswer | null> {
     const startedAt = Date.now()
     const job = 'trial'
     const ask: Ask = {
@@ -535,12 +564,13 @@ export class Judges {
     }
     try {
       const reply = await this.#ask[provider](ask, this.#usage)
-      const latencyMs = Date.now() - startedAt
+      const latencyMs = answeredIn(startedAt, reply)
       const { pUpFirst } = parseAnswer(reply.value)
       this.#usage.record(provider, { ...reply, job, latencyMs })
       const costUsd = reply.costUsd ?? null
       return { provider, model: reply.model, pUpFirst, latencyMs, costUsd, error: null }
     } catch (failure) {
+      if (failure instanceof BusyComputer) return null
       const latencyMs = Date.now() - startedAt
       const error = (failure as Error).message.slice(0, 240)
       this.#usage.record(provider, { model, job, tokens: 0, latencyMs, error })
@@ -603,7 +633,7 @@ export class Judges {
       const reply = await this.#ask[provider](ask, this.#usage)
       const { tokens, model: answeredBy } = reply
       const answer = parseAnswer(reply.value)
-      const latencyMs = Date.now() - startedAt
+      const latencyMs = answeredIn(startedAt, reply)
       this.#usage.record(provider, { ...reply, job, latencyMs })
       const said = { symbol, text: answer.note, pUpFirst: answer.pUpFirst, at: Date.now() }
       this.#update(provider, seat, (agent) => ({ ...finished(agent), said }))

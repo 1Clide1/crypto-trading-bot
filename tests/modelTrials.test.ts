@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { Judges } from '../server/agents/judges.ts'
 import type { AskFn, TrialAnswer } from '../server/agents/judges.ts'
 import { UsageTracker } from '../server/agents/usage.ts'
+import { BusyComputer } from '../server/local/cost.ts'
 import { CoinLooks } from '../server/coinLooks.ts'
 import { ModelTrials } from '../server/modelTrials.ts'
 import { Store } from '../server/store.ts'
@@ -32,11 +33,12 @@ describe('comparing models', () => {
     })
     const answers = await setup(10, claude).compare(candidate(), DEFAULT_SETTINGS)
     const asked = claude.mock.calls.map(([{ model, ...question }]) => [model, question] as const)
-    expect(asked.map(([model]) => model)).toEqual(['sonnet', 'haiku'])
+    expect(asked.map(([model]) => model)).toEqual(['sonnet', 'haiku', 'opus'])
     expect(asked[0]![1]).toEqual(asked[1]![1])
     expect(answers).toMatchObject([
       { model: 'sonnet', pUpFirst: null, costUsd: null, error: 'no answer within 45s' },
       { model: 'claude-haiku-9', pUpFirst: 0.7, costUsd: 0.001, error: null },
+      {},
     ])
   })
   it('judges with the stronger model and moves the screen with the small one', async () => {
@@ -46,11 +48,40 @@ describe('comparing models', () => {
     await judges.steer('What now?', DEFAULT_SETTINGS)
     expect(claude.mock.calls.map(([{ model }]) => model)).toEqual(['sonnet', 'haiku'])
   })
+  it('asks the costly model only every fourth time', async () => {
+    const claude = vi.fn<AskFn>(async ({ model }) => ({ value, model, tokens: 1 }))
+    const judges = setup(10, claude)
+    for (const turn of [1, 2, 3, 4, 5]) {
+      await judges.compare(candidate(), DEFAULT_SETTINGS)
+      const costly = claude.mock.calls.filter(([{ model }]) => model === 'opus')
+      expect(costly).toHaveLength(Math.ceil(turn / 4))
+    }
+  })
   it('stops when usage gets short, because trading comes first', async () => {
     const claude = vi.fn<AskFn>(async ({ model }) => ({ value, model, tokens: 1 }))
     const nearly = DEFAULT_SETTINGS.usageWarnPct + 1
     expect(await setup(nearly, claude).compare(candidate(), DEFAULT_SETTINGS)).toEqual([])
     expect(claude).not.toHaveBeenCalled()
+  })
+})
+
+describe('models on this computer', () => {
+  it('a computer that is busy is no failure of the model', async () => {
+    const usage = new UsageTracker(new Store(':memory:'))
+    const judges = new Judges(usage, { local: () => Promise.reject(new BusyComputer('RAM')) })
+    expect(await judges.answerLater('small', 'x')).toBeNull()
+  })
+  it('the time a model needs to load does not count as slowness', async () => {
+    const usage = new UsageTracker(new Store(':memory:'))
+    const local: AskFn = async ({ model }) => {
+      await new Promise((resolve) => setTimeout(resolve, 60))
+      return {
+        value: { p_up_first: 0.6, p_move_already_spent: 0, p_manipulated: 0 },
+        ...{ model, tokens: 1, loadMs: 50 },
+      }
+    }
+    const answer = await new Judges(usage, { local }).answerLater('small', 'x')
+    expect(answer!.latencyMs).toBeLessThan(45)
   })
 })
 
@@ -81,10 +112,24 @@ describe('grading models', () => {
       { mint: 'Flat', answers: [say('small', 1), say('large', 0)] },
     ]
     const queue = [...rounds]
+    const sat: string[] = []
+    const free = { is: true }
     const trials = new ModelTrials({
       ...{ store, looks, now: () => clock.now, isOn: () => true },
       coins: () => queue.map(({ mint }) => ({ coin: candidate({ mint }), status: 'waiting' })),
-      ask: async () => queue.shift()!.answers,
+      ask: async (coin, onAsked) => {
+        onAsked(`about ${coin.mint}`)
+        return queue.shift()!.answers
+      },
+      exam: {
+        models: () => ['new'],
+        ask: async (model, prompt) => {
+          sat.push(prompt)
+          return { ...say(model, 0.5), provider: 'local' }
+        },
+        isFree: () => free.is,
+        done: () => Promise.resolve(),
+      },
     })
     await looks.work()
     await trials.work()
@@ -113,6 +158,21 @@ describe('grading models', () => {
     // On the two questions both answered, not on the third, where the large one was sure and right.
     expect(small!.rivalError).toBeCloseTo(0.16)
     expect(large!.rivalError).toBeNull()
+    // A new local model answers what is known by now, once each, and only while nothing needs it.
+    free.is = false
+    clock.now += 5 * MIN
+    await trials.work()
+    await trials.work()
+    expect(sat).toEqual([])
+    free.is = true
+    clock.now += 5 * MIN
+    await trials.work()
+    await trials.work()
+    expect(sat).toEqual(['about RisesToo', 'about Falls', 'about Rises'])
+    await store.settle()
+    expect(await store.openQuestions('new', 10)).toEqual([])
+    const later = (await store.trialScores()).find(({ model }) => model === 'new')
+    expect(later).toMatchObject({ graded: 3, error: 0.25 })
     // Coins used to compare models are not something the desk itself thought.
     expect(await store.settleLooks(clock.now)).toEqual([])
     expect(store.health.issues).toBe(0)
