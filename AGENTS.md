@@ -91,6 +91,7 @@ The three X posts the user linked are inspiration, not requirements. The Jev mod
 
 ## Working on it
 
+- The main thread works without stopping until everything that was asked for is done, or until one of its own limits is 98% used. It does not slow down or pause earlier to save usage; the warnings at 80% and 90% still come. At 98% it commits what it has, says what is open, and goes on by itself after the reset. For paired threads the limit stays 95%.
 - Do not stop between prompts while something that was asked for is still open. Go on with the next step while a review or a long check runs. Stop only for a suggestion that would make the request genuinely much better, or for what only the user can do.
 - `docs/PROGRESS.md` lists everything that was asked for and where it stands. Bring it up to date with every batch.
 - When the app is tested, the user can watch: open it in the preview of the thread and show pictures there, not only in a hidden browser.
