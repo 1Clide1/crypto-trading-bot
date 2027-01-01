@@ -142,10 +142,13 @@ export class CandleLog {
     )
     // A page without anything older would be asked for again and again.
     const isLast = rows.length < PAGE || !own.length || bars[0]!.t <= wantedFrom
-    if (!isUpdate) return this.#save(series, size, own, isLast ? 'read to the start' : null)
+    // The time the newest candles were asked for, or earlier. After that nothing is known of the coin.
+    const readUntil = (isUpdate ? gathered.at(-1)?.t : oldest === null ? null : newest) ?? askedAt
+    if (!isUpdate)
+      return this.#save(series, size, own, isLast ? 'read to the start' : null, readUntil)
     if (!isLast) return void this.#newer.set(key, [...own, ...gathered])
     this.#newer.delete(key)
-    this.#save(series, size, [...own, ...gathered], 'brought up to date')
+    this.#save(series, size, [...own, ...gathered], 'brought up to date', readUntil)
   }
 
   /** With a note, the history counts as read. */
@@ -154,6 +157,7 @@ export class CandleLog {
     size: BarSize,
     bars: CandleBar[],
     note: string | null,
+    readAt = this.#now(),
   ) {
     const parts = Array.from(
       { length: Math.max(1, Math.ceil(bars.length / PER_RECORD)) },
@@ -168,7 +172,7 @@ export class CandleLog {
         bars: part.map((bar) => ({
           ...{ at: bar.t, open: bar.o, high: bar.h, low: bar.l, close: bar.c, volumeUsd: bar.v },
         })),
-        read: isRead ? { at: this.#now(), note } : null,
+        read: isRead ? { at: readAt, note } : null,
       })
     }
   }

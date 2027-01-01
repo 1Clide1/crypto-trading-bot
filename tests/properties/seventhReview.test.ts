@@ -65,7 +65,8 @@ const onlyClaude = (store: Store, claude: AskFn) => {
   }
 }
 
-describe('what became of coins', () => {
+// Follows coins for hours, second by second. Slow while the computer is busy.
+describe('what became of coins', { timeout: 30_000 }, () => {
   it('gives the same share when the app is open for the whole four hours', async () => {
     const store = await open()
     await follow('Riser', 20, 112, 240)

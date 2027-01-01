@@ -5,6 +5,7 @@ import {
   improvements,
   keptChanges,
   saveAttempt,
+  triesOf,
 } from '../server/db/improvements.ts'
 import type { Database } from '../server/db/connect.ts'
 import { addVersion, saveResult, testResults } from '../server/db/labResults.ts'
@@ -302,6 +303,13 @@ describe('the first loop', { timeout: 60_000 }, () => {
       await look(database, coins, later)
       expect(await inUse(database)).toEqual([])
       await pass(['blind'])
+      // The last trades are only hours old, so a later reading may still change them.
+      await look(
+        database,
+        coins.map((own) => ({ ...own, bars: own.bars.slice(0, 230) })),
+        START + 232 * HOUR,
+      )
+      expect(await inUse(database)).toEqual([])
       await look(database, coins, later)
       expect(await inUse(database)).toEqual([4])
     })
@@ -362,6 +370,17 @@ describe('the first loop', { timeout: 60_000 }, () => {
       )
     expect(await go(START + HOUR)).toBeNull()
     expect(await go(START + 25 * HOUR)).not.toBeNull()
+  })
+  it('counts ideas anew once hidden prices became normal ones', async () => {
+    const { database, go } = await setup()
+    await go()
+    expect(await triesOf(database, ROOT)).toBe(1)
+    await postgres.run(`insert into blind.blocks (id, from_at, to_at, opened_at)
+      values ('old', '2026-11-01', '2026-12-01', '2026-12-02')`)
+    expect(await triesOf(database, ROOT)).toBe(0)
+    await go(START + 2 * 24 * HOUR)
+    expect(await triesOf(database, ROOT)).toBe(1)
+    await postgres.run(`truncate blind.blocks`)
   })
   it('leaves the tests of the version in use on the page', async () => {
     const { database } = await setup()

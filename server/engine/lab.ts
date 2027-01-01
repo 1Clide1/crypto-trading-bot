@@ -7,6 +7,8 @@ export interface Series {
   mint: string
   bars: CandleBar[]
   supplyChanged?: boolean
+  /** Up to when its candles were read. Missing: as far as those of any other coin. */
+  readUntil?: number
 }
 /** Whether to buy after the candle at `index` has ended. It may only use candles up to that one. */
 export type Entry = (bars: readonly CandleBar[], index: number) => boolean
@@ -81,7 +83,9 @@ function tradeFrom(
     path,
   )
   const sold = hits.reduce((total, { price, fraction }) => total + price * fraction, 0)
-  const timedOut = futureMinutes && last.t + futureMinutes * MINUTE >= deadline
+  // Times without a trade have no candle. One from after the deadline proves that the coin lived on.
+  const livedOn = allowed.some((bar) => bar.t >= deadline)
+  const timedOut = futureMinutes && (livedOn || last.t + futureMinutes * MINUTE >= deadline)
   const sale = futureMinutes && leaving && leaving.t >= deadline ? undefined : leaving
   if (futureMinutes && remainingFraction > 0 && !sale && !timedOut) {
     unfinished(deadline)
@@ -104,20 +108,12 @@ export function replay(strategy: LabStrategy, series: Series[], options: Options
   return runTrades(strategy, series, options).finished
 }
 
-function runTrades(
-  strategy: LabStrategy,
-  series: Series[],
-  options: Options,
-  others: Series[] = [],
-) {
+function runTrades(strategy: LabStrategy, series: Series[], options: Options) {
   const { from, to } = options.period ?? EVER
   const missing: LabTrade[] = []
   const counts = { pending: 0 }
   const marketEnd = options.futureMinutes
-    ? [...series, ...others].reduce(
-        (latest, own) => Math.max(latest, own.bars.at(-1)?.t ?? -Infinity),
-        -Infinity,
-      ) +
+    ? series.reduce((latest, own) => Math.max(latest, own.bars.at(-1)?.t ?? -Infinity), -Infinity) +
       options.futureMinutes * MINUTE
     : -Infinity
   const finished = series.flatMap((own) => {
@@ -128,7 +124,8 @@ function runTrades(
       if (!next || !isFree || bar.t < from || next.t >= to) continue
       if (!isWanted(strategy, own.bars, index)) continue
       const trade = tradeFrom(own, index + 1, strategy, options, (deadline) => {
-        if (marketEnd < deadline) counts.pending++
+        // A coin is read again once a week, so until then nobody knows what became of it.
+        if ((own.readUntil ?? marketEnd) < deadline) counts.pending++
         // Coins that disappear may be the worst losses. Stress the verdict at the full
         // stop plus costs without reporting a hypothetical sale as a measured trade.
         else
@@ -147,26 +144,31 @@ function runTrades(
   return { finished, missing, pending: counts.pending }
 }
 
-/** Both sides enter a checkpoint together, even when one sold earlier. */
+/**
+ * Both sides enter a checkpoint together, even when one sold earlier. A coin that vanished while only
+ * one of them held it counts there as a full stop: left out, holding longer would look too good.
+ */
 export function pairedReplay(
   strategy: LabStrategy,
   other: ExitPlan,
   series: Series[],
   options: Options & { futureMinutes: number },
 ): [LabTrade[], LabTrade[]] {
+  const entriesOf = (exit: ExitPlan) => {
+    const { finished, missing } = runTrades({ ...strategy, exit }, series, options)
+    return new Map(
+      [...finished, ...missing].map((trade) => [`${trade.mint} ${trade.openedAt}`, trade]),
+    )
+  }
   const after: LabTrade[] = []
   const before: LabTrade[] = []
-  for (const own of series) {
-    const prior = new Map(
-      replay({ ...strategy, exit: other }, [own], options).map((trade) => [trade.openedAt, trade]),
-    )
-    for (const trade of replay(strategy, [own], options)) {
-      const match = prior.get(trade.openedAt)
-      if (!match) continue
-      const closedAt = Math.max(trade.closedAt, match.closedAt)
-      after.push({ ...trade, closedAt })
-      before.push({ ...match, closedAt })
-    }
+  const prior = entriesOf(other)
+  for (const [entry, trade] of entriesOf(strategy.exit)) {
+    const match = prior.get(entry)
+    if (!match) continue
+    const closedAt = Math.max(trade.closedAt, match.closedAt)
+    after.push({ ...trade, closedAt })
+    before.push({ ...match, closedAt })
   }
   return [after, before]
 }
@@ -293,7 +295,7 @@ export function judge(
   tradesNeeded: number,
   others: Series[] = [],
 ): Judgement {
-  const { finished, missing, pending } = runTrades(strategy, series, options, others)
+  const { finished, missing, pending } = runTrades(strategy, series, options)
   const chance = measure(byChance(strategy, series, options))
   const ahead = looksAhead(strategy, series)
   const grade = (trades: LabTrade[]): Judgement => {

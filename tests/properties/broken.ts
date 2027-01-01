@@ -1541,9 +1541,30 @@ export const BROKEN: Broken[] = [
   broken(
     'A missing coin cannot disappear from the verdict',
     'server/engine/lab.ts',
-    'marketEnd < deadline',
+    '(own.readUntil ?? marketEnd) < deadline',
     'true',
     'tests/honestFuture',
+  ),
+  broken(
+    'A coin that was not read again yet has not vanished',
+    'server/engine/lab.ts',
+    'own.readUntil ?? marketEnd',
+    'marketEnd',
+    'twentyFirstReview',
+  ),
+  broken(
+    'Holding longer pays for the coins that vanish meanwhile',
+    'server/engine/lab.ts',
+    '[...finished, ...missing].map',
+    'finished.map',
+    'twentyFirstReview',
+  ),
+  broken(
+    'Only trades that no later reading can change decide about a change',
+    'server/lab.ts',
+    'closedAt <= now - SETTLED_MS',
+    'closedAt <= now',
+    'tests/improve',
   ),
   broken(
     'A future pass survives the missing coins at the stop',
@@ -1754,6 +1775,13 @@ export const BROKEN: Broken[] = [
     'isAskedTwice ? chooseTwice : choose',
     'choose',
     'tests/comparing',
+  ),
+  broken(
+    'A history that took hours to read is not called up to date',
+    'server/candleLog.ts',
+    `oldest === null ? null : newest`,
+    `null`,
+    'tests/candleLog',
   ),
   broken(
     'A source that is busy is not the fault of a coin',

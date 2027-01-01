@@ -33,7 +33,7 @@ import type { CandleBar } from './engine/candles.ts'
 import { describeStep, exitIdeas, isProvenBetter, isRegretted, tryOne } from './engine/improve.ts'
 import type { Attempt } from './engine/improve.ts'
 import { judge, pairedReplay, randomFrom, replay, stagesOf } from './engine/lab.ts'
-import type { Entry, Judgement, LabStrategy, Series } from './engine/lab.ts'
+import type { Entry, Judgement, LabStrategy, LabTrade, Series } from './engine/lab.ts'
 import { IDEA_STRATEGIES, stretchOf } from './labIdeas.ts'
 import { STRATEGIES, signalsFor } from './engine/strategies.ts'
 
@@ -427,6 +427,11 @@ async function futureTest(
   await saveResult(database, version, 'future', found, Date.now())
   console.info(`${strategy.name}, future: ${describe(found)}`)
 }
+/**
+ * Histories are brought up to date once a week. Younger trades would still change what an earlier look
+ * had seen, and every change would be one more chance for luck.
+ */
+const SETTLED_MS = 8 * DAY
 /** The plan of the loop: few ideas a day, so that luck gets few chances. */
 const MOST_IDEAS_A_DAY = 8
 
@@ -447,11 +452,19 @@ export async function currentOf(
   const changes = await keptChanges(database, versionOf(strategyId, strategy, group))
   const [newest] = changes
   if (!newest) return strategy
-  const since = (from: number, exit: ExitPlan, other: ExitPlan) =>
-    pairedReplay({ ...strategy, exit, may: market.mayOnceMet }, other, market.coins, {
-      futureMinutes: group.minutes,
-      ...{ costPct: COST_PCT, isOnce: group.isOnce, period: { from, to: Infinity } },
-    })
+  const since = (from: number, exit: ExitPlan, other: ExitPlan) => {
+    const [after, before] = pairedReplay(
+      { ...strategy, exit, may: market.mayOnceMet },
+      other,
+      market.coins,
+      {
+        futureMinutes: group.minutes,
+        ...{ costPct: COST_PCT, isOnce: group.isOnce, period: { from, to: Infinity } },
+      },
+    )
+    const isSettled = ({ closedAt }: LabTrade) => closedAt <= now - SETTLED_MS
+    return [after.filter(isSettled), before.filter(isSettled)] as const
+  }
   const undoIt = async (id: string, than: string) => {
     await undo(database, id, `On prices from after the change it did worse than ${than}.`, now)
     return currentOf(database, group, strategy, market, now)

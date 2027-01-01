@@ -144,6 +144,8 @@ interface SeriesRow {
   supply: number | null
   latest: number | null
   met_at: Date | null
+  read_at: Date | null
+  minutes: number
   bars: [number, number, number, number, number, number | null, number | null][]
 }
 async function readOne(database: Database, id: number, isBlind: boolean): Promise<SeriesRow[]> {
@@ -152,7 +154,7 @@ async function readOne(database: Database, id: number, isBlind: boolean): Promis
     ? sql`(select * from candles union all select * from blind.candles) as known`
     : sql`candles as known`
   const { rows } = await sql<SeriesRow>`
-    select coalesce(benchmark, mint) as name,
+    select coalesce(benchmark, mint) as name, read_at, candle_series.minutes,
       (select (mcap_usd / price_usd)::float8 from prices
         where prices.mint = candle_series.mint and mcap_usd > 0 order by at, source limit 1) as supply,
       (select (mcap_usd / price_usd)::float8 from prices
@@ -189,9 +191,11 @@ export async function readSeries(
     async (before, { id }) => [...(await before), ...(await readOne(database, id, isBlind))],
     Promise.resolve([]),
   )
-  return rows.map(({ name, supply, latest, met_at, bars }) => ({
+  return rows.map(({ name, supply, latest, met_at, read_at, minutes: size, bars }) => ({
     ...{ mint: name, supply, metAt: met_at?.getTime() ?? null },
     supplyChanged: supply !== null && latest !== null && Math.abs(latest - supply) > 0.05 * supply,
+    // Not read to the end yet: nothing is known after its newest candle.
+    readUntil: read_at?.getTime() ?? (bars.at(-1)?.[0] ?? 0) + size * 60_000,
     observed: bars.map((row) => row[6]),
     bars: bars.map(([at, open, high, low, close, volume]) => ({
       ...{ t: at, o: open, h: high, l: low, c: close, v: volume },

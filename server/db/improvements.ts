@@ -50,12 +50,18 @@ export async function triedBefore(database: Database, versions: string[]): Promi
     .execute()
   return new Set(rows.map(({ fingerprint }) => fingerprint))
 }
-/** How many ideas a strategy had so far, whatever came of them. */
+/**
+ * How many ideas were decided on the prices of now, whatever came of them. Once hidden prices became
+ * normal ones, ideas are decided on new prices, and the count begins anew.
+ */
 export async function triesOf(database: Database, root: string): Promise<number> {
   const { tries } = await database
     .selectFrom('improvements')
     .select(({ fn }) => fn.countAll<string>().as('tries'))
     .where(sql<string>`change ->> 'root'`, '=', root)
+    .where(
+      sql<boolean>`at > coalesce((select max(opened_at) from blind.blocks), '-infinity'::timestamptz)`,
+    )
     .executeTakeFirstOrThrow()
   return Number(tries)
 }

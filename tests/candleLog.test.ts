@@ -120,6 +120,21 @@ describe('reading candles', () => {
     expect(asked).toEqual(['1d', '1d', '1h', '5m'])
     await store.close()
   })
+  it('knows up to when a history was read, also when that took hours', async () => {
+    const { store, clock, start } = await setup(6)
+    const log = start()
+    await turns(log, 6)
+    clock.now += 5 * 60 * 60_000
+    await turns(log, 6)
+    // The newest candles were asked for at the start. What came after them nobody has looked at.
+    expect(await postgres.count(`candle_series where minutes = 5 and read_at is not null`)).toBe(1)
+    expect(
+      await postgres.count(
+        `candle_series where minutes = 5 and read_at > '${new Date(NOW).toISOString()}'`,
+      ),
+    ).toBe(0)
+    await store.close()
+  })
   it('goes on with the same coin when the source was only busy', async () => {
     const { store, asked, problem, start } = await setup(1)
     const log = start()

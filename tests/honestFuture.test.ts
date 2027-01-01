@@ -40,10 +40,19 @@ it('counts a time exit only after the full holding period', () =>
   ))
 it('does not fill an early sale after a gap past the deadline', () => {
   const sample = coin('Gap', 3)
-  sample.bars[2]!.t = 1800000
+  Object.assign(sample.bars[2]!, { t: 1800000, o: 200, h: 200, c: 200 })
   const found = judge({ ...strategy, leaves: () => true }, [sample], options, 1)
-  expect(found.trades).toBe(0)
-  expect(found.why).toContain('1 missing')
+  // It ends with the last price from before the deadline, never with the one from after it.
+  expect(found.trades).toBe(1)
+  expect(found.averagePct).toBeCloseTo(3)
+})
+it('takes a later candle for proof that a quiet coin lived on', () => {
+  const quiet = coin('Quiet', 4)
+  // Nobody traded around the deadline.
+  quiet.bars[3]!.t = 3600000
+  const found = judge(strategy, [quiet], options, 1)
+  expect(found.trades).toBe(1)
+  expect(found.why).toContain('0 pending, 0 missing')
 })
 it('waits for an exit, even after a partial sale', () => {
   const partial = {
@@ -82,7 +91,8 @@ it('pairs only common completed entries at the time both exits are known', () =>
   const [fast, slow] = pairedReplay(
     strategy,
     longer,
-    [coin('Short', 2, 106), coin('Both', 4, 106)],
+    // The short one was not read any further, so its longer sale is still to come.
+    [{ ...coin('Short', 2, 106), readUntil: 600000 }, coin('Both', 4, 106)],
     options,
   )
   expect(fast.map(({ mint }) => mint)).toEqual(['Both'])
