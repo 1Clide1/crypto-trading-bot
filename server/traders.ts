@@ -56,7 +56,7 @@ export function tradersOf(
       resultPct: tryout.resultPct,
     }
     const isChosen = (chosenAt.get(tryout.mint) ?? []).some(
-      ({ at }) => at >= tryout.at - CHOSEN_FOR_MS && at <= tryout.at + ASKED_AFTER_MS,
+      ({ at }) => at >= tryout.at - CHOSEN_FOR_MS && at <= tryout.at + ASKED_BEFORE_MS,
     )
     return [{ trade, isChosen, isWanted: answer.confidence! >= needed }]
   })

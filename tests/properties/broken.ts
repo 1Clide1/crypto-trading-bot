@@ -1863,8 +1863,8 @@ export const BROKEN: Broken[] = [
   broken(
     'The bot buys only what meets every rule',
     'server/desk.ts',
-    'if (fitPctOf(scored, this.#searchSettings(), strategy) < 100) return',
-    '',
+    'if (fitPctOf(scored, this.#searchSettings(), strategy) < 100)',
+    'if (false as boolean)',
     'tests/desk',
   ),
   broken(

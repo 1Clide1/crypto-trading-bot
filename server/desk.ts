@@ -112,6 +112,8 @@ const COIN_DEPOSIT_USD = 0.05
 const FRESH_PRICE_MS = 10_000
 /** The price or the costs may fit again a little later. */
 const BOT_AGAIN_MINUTES = 5
+const BOUGHT = 'Bought on paper'
+const STOPPED = 'Not bought: it was stopped'
 const COMPARE_AGAIN_MS = 6 * 60 * MIN
 /** Always has a price, so an answer without it means the source is down, not the coin. */
 const HEARTBEAT = 'So11111111111111111111111111111111111111112'
@@ -664,12 +666,8 @@ export class Desk {
     // The bot is waiting: a coin meets the rules, and no model has looked at it yet.
     const isWaiting =
       this.#isBot &&
-      this.#ranked.some(
-        ({ coin, status, wantedBy }) =>
-          status === 'ready' &&
-          wantedBy.includes(this.pool.strategy) &&
-          !this.#bought.has(coin.mint) &&
-          !tryouts.wasPicked?.(coin.mint),
+      this.#pickable(Infinity).some(
+        ({ status, wantedBy }) => status === 'ready' && wantedBy.includes(this.pool.strategy),
       )
     const usualMs = capacityOf(provider, this.settings.localModel).everyMs
     const waitMs = (isWaiting ? MIN : usualMs) * 2 ** Math.min(this.#failedPicks, 4)
@@ -769,11 +767,7 @@ export class Desk {
     if (!passed) return `Turned down: ${rejections[0]?.detail ?? 'filters'}`
     const inspected = await this.#inspect(passed, signal)
     if (!inspected) return 'Turned down by a safety check'
-    await this.#decide(inspected, signal, isPick)
-    const decision = this.#pending.findLast((entry) => entry.mint === coin.mint)
-    return decision?.action === 'buy'
-      ? 'Bought on paper'
-      : `Not bought: ${decision?.reason ?? 'no answer'}`
+    return this.#decide(inspected, signal, isPick)
   }
   #mayPilot() {
     return (
@@ -1181,7 +1175,12 @@ export class Desk {
         `${coin.symbol} failed a safety check. Studying it without trading.`,
       )
     this.#candidates = [inspected]
-    this.#set('judging', `Asking the judges about ${coin.symbol}.`)
+    this.#set(
+      'judging',
+      this.#isBot
+        ? `Checking ${coin.symbol} against the rules.`
+        : `Asking the judges about ${coin.symbol}.`,
+    )
     await this.#decide(inspected, signal)
     if (!this.#interrupted(signal))
       this.#set(this.positions.length ? 'holding' : 'scanning', `Watching ${coin.symbol}.`)
@@ -1245,35 +1244,41 @@ export class Desk {
    * Buys a coin that a model chose, once it meets every rule of the strategy in charge. The bot never
    * acts on a coin by itself, and a model is not asked again for the trade.
    */
-  async #tradeByRule(scored: ScoredCandidate, signal: AbortSignal) {
+  async #tradeByRule(scored: ScoredCandidate, signal: AbortSignal): Promise<string> {
     const settings = this.settings
     const before = scored.candidate
     const { strategy } = this.pool
     const question = questionOf(this.#infoOf(strategy).exit, settings.hardStopPct)
     void this.#askToCompare(scored, signal)
-    if (!this.#deps.tryouts?.wasPicked?.(before.mint)) return
-    if (fitPctOf(scored, this.#searchSettings(), strategy) < 100) return
+    const { name } = this.#infoOf(strategy)
+    if (!this.#deps.tryouts?.wasPicked?.(before.mint)) return 'Not bought: no model chose it'
+    if (fitPctOf(scored, this.#searchSettings(), strategy) < 100)
+      return `Chosen. The bot buys it as soon as it meets every rule of ${name}, within six hours`
     const costPct = (await this.#deps.costPct?.(before.mint, usualBuyUsd(settings))) ?? null
     const transferPct = transferCostPct(before)
     if (costPct !== null && transferPct !== null)
       this.#quoted.set(before.mint, costPct + transferPct)
     const { coin, problem } = await this.#atPriceOfNow(before, signal)
-    if (this.#interrupted(signal)) return
+    if (this.#interrupted(signal)) return STOPPED
     const decision: Decision = {
       ...{ id: randomUUID(), at: this.#now(), mint: coin.mint, symbol: coin.symbol, question },
       ...{ priceUsd: coin.priceUsd, score: scored.score.total, answers: [], failures: [] },
       ...{ confidence: null, action: 'skip', strategies: [], outcome: null, resolvedAt: null },
-      reason: `A model chose it, and it meets every rule of ${this.#infoOf(strategy).name}.`,
+      reason: `A model chose it, and it meets every rule of ${name}.`,
     }
     const isPractice = !(this.#deps.isProven?.(strategy) ?? false)
     const refused =
       problem ??
       this.#tryToBuy({ ...scored, candidate: coin }, decision, isPractice, before.priceUsd)
-    if (!refused) return this.#deps.store.saveDecision(decision)
+    if (!refused) {
+      this.#deps.store.saveDecision(decision)
+      return BOUGHT
+    }
     this.#reject({
       ...{ mint: coin.mint, symbol: coin.symbol, stage: 'risk', check: 'bot', detail: refused },
       ...{ benchMinutes: BOT_AGAIN_MINUTES, at: this.#now() },
     })
+    return `Not bought: ${refused}`
   }
   #compared = new Map<string, number>()
   /**
@@ -1315,7 +1320,7 @@ export class Desk {
   }
 
   /** isPick: a model chose it out of the feed by itself. The pool then only learns from it. */
-  async #decide(scored: ScoredCandidate, signal: AbortSignal, isPick = false) {
+  async #decide(scored: ScoredCandidate, signal: AbortSignal, isPick = false): Promise<string> {
     if (this.#isBot) return this.#tradeByRule(scored, signal)
     const settings = this.settings
     const { judges, store } = this.#deps
@@ -1342,7 +1347,7 @@ export class Desk {
     const transferPct = transferCostPct(before)
     if (costPct !== null && transferPct !== null)
       this.#quoted.set(before.mint, costPct + transferPct)
-    if (signal.aborted) return
+    if (signal.aborted) return STOPPED
     for (const answer of answers)
       this.say(
         answer.provider,
@@ -1354,7 +1359,7 @@ export class Desk {
       this.say(failure.provider, 'warn', `${before.symbol}: ${failure.error}`, before.mint)
     // Judges take seconds, so decide on the price as it is now.
     const { coin, problem, hasPrice } = await this.#atPriceOfNow(before, signal)
-    if (this.#interrupted(signal) || this.pausedUntil !== null) return
+    if (this.#interrupted(signal) || this.pausedUntil !== null) return STOPPED
     const verdict = combine(answers, failures, neededOdds(settings.minConfidence, question))
     // Until a strategy is proven a lower bar is enough, at half size, so there is something to learn.
     // A coin that only nearly meets the rules proves nothing about them, and never costs real money.
@@ -1412,6 +1417,8 @@ export class Desk {
       this.#pending.push(decision)
       void late?.then((more) => this.#hearSecondOpinion(decision, more))
     }
+    if (!answers.length) return 'Not bought: no model answered'
+    return decision.action === 'buy' ? BOUGHT : `Not bought: ${decision.reason}`
   }
 
   /** The other model answered after the trade was decided. It can still undo it. */

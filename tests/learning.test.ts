@@ -655,6 +655,62 @@ describe('a strategy that is not proven yet', () => {
     expect(world.judge).not.toHaveBeenCalled()
     expect(world.live.paperBought).not.toHaveBeenCalled()
   })
+  it('tells the user that the bot waits while a pick does not meet every rule yet', async () => {
+    const world = trader(0.7, {}, { trader: 'bot' })
+    const other = candidate({ mint: 'N', symbol: 'OTHER', ...deep })
+    const picked = new Set<string>()
+    const pick = { provider: 'claude' as const, model: 'haiku', among: 2, why: '', coin: other }
+    world.join(
+      { pick: () => Promise.resolve(pick), picker: () => 'claude' },
+      {
+        followPick: ({ mint }) => !!picked.add(mint),
+        wasPicked: (mint) => picked.has(mint),
+      },
+    )
+    world.funnel.mockReturnValue({ survivors: [], rejections: [] })
+    world.desk.start()
+    await world.desk.scan()
+    world.funnel.mockReturnValue({
+      survivors: [{ candidate: other, score: { total: 80, parts: [] }, signals: [] }],
+      rejections: [],
+    })
+    world.desk.onFeed([wanted('M', []), { ...wanted('N', []), coin: other }])
+    await world.desk.pickTurn()
+    expect(world.desk.positions).toEqual([])
+    const said = world.desk.snapshot().feed.map(({ text }) => text)
+    expect(said.find((text) => /the pick of the feed/.test(text))).toMatch(
+      /The bot buys it as soon as it meets every rule of Scalp/,
+    )
+  })
+  it('tells the user that the bot bought the pick, when it did', async () => {
+    const world = trader(0.7, {}, { trader: 'bot', maxOpenCoins: 1 }, 1, 0, false)
+    const other = candidate({ mint: 'N', symbol: 'OTHER', ...deep })
+    const ranked = [world.coin, other].map((coin, index): RankedCoin => ({
+      ...{ coin, status: 'ready', wantedBy: ['scalp'], isTest: false, fitPct: 100, why: '' },
+      priority: 90 - index,
+    }))
+    const picked = new Set<string>()
+    const pick = {
+      ...{ provider: 'claude' as const, model: 'haiku', among: 2, why: '', coin: world.coin },
+    }
+    world.join(
+      { pick: () => Promise.resolve(pick), picker: () => 'claude' },
+      {
+        followPick: ({ mint }) => !!picked.add(mint),
+        wasPicked: (mint) => picked.has(mint),
+      },
+    )
+    world.desk.start()
+    await world.desk.scan()
+    expect(world.desk.positions).toEqual([])
+    world.desk.onFeed(ranked)
+    await world.desk.pickTurn()
+    expect(world.desk.positions).toMatchObject([{ mint: 'M' }])
+    const said = world.desk.snapshot().feed.map(({ text }) => text)
+    expect(said.filter((text) => /the pick of the feed/.test(text))).toEqual([
+      expect.stringContaining('Bought on paper'),
+    ])
+  })
   it('sells again when the second model finds manipulation too late, and tells real money nothing', async () => {
     const world = trader(0.7)
     const [claude, grok] = (await world.judge(world.coin, DEFAULT_SETTINGS)).answers
