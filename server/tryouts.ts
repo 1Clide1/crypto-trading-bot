@@ -266,6 +266,10 @@ export class Tryouts {
   get all(): Tryout[] {
     return this.#all.filter(({ pick }) => !pick)
   }
+  /** Everything that is followed, also what models picked. */
+  get everything(): Tryout[] {
+    return this.#all
+  }
   /** Coins that models picked by themselves. */
   get picks(): PickSummary {
     const own = this.#all.filter(({ pick }) => pick)

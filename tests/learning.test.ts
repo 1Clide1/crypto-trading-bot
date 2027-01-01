@@ -298,7 +298,7 @@ function trader(
   }
   const funnel = vi.fn<typeof real.funnel>(() => ({ survivors: [survivor], rejections: [] }))
   const extraJudges: Partial<Pick<Judges, 'pick' | 'picker'>> = {}
-  const extraTryouts: Partial<Pick<Tryouts, 'followPick' | 'hasRoomForPick'>> = {}
+  const extraTryouts: Partial<Pick<Tryouts, 'followPick' | 'hasRoomForPick' | 'wasPicked'>> = {}
   const desk: Desk = new Desk({
     store,
     usage,
@@ -650,6 +650,7 @@ describe('a strategy that is not proven yet', () => {
   })
   it('is never copied with real money when only the bot bought it', async () => {
     const world = trader(0.7, {}, { trader: 'bot' })
+    world.join({}, { wasPicked: () => true })
     expect((await scan(world))[0]).not.toHaveProperty('isPractice')
     expect(world.judge).not.toHaveBeenCalled()
     expect(world.live.paperBought).not.toHaveBeenCalled()

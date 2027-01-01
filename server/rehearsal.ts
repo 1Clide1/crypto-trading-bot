@@ -91,6 +91,12 @@ class Rehearsal {
         ...{ rows: () => [], coin: () => soon(null), bars: () => soon([]), onChange: () => {} },
         ...{ mayAct: () => false, gestureMs: 0 },
       }),
+      // The bot only trades what a model chose, and here a model chose this coin.
+      tryouts: {
+        ...{ note: () => {}, onPrices: () => {}, clear: () => {}, wasPicked: () => true },
+        ...{ mints: [], record: [], targets: [] },
+        origins: { launchpads: [], bundles: [], listings: [], newListings: [] },
+      },
     })
   }
   #prices(mints: string[]): PriceTick[] {
@@ -103,7 +109,7 @@ class Rehearsal {
     await this.desk.scan()
     if (this.desk.positions.length !== 1)
       throw new Error(
-        `The made-up coin was not bought: ${this.store.decisions().at(-1)?.reason ?? 'it was never judged'}`,
+        `The made-up coin was not bought: ${this.store.decisions().at(-1)?.reason ?? 'the bot did not want it'}`,
       )
   }
   async price(priceUsd: number | null, afterMs = 3_000) {

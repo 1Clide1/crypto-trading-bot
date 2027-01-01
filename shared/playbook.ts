@@ -82,7 +82,7 @@ export function playbook(settings: Settings): { title: string; rules: string[] }
       title: 'Who does what',
       rules: [
         settings.trader === 'bot'
-          ? 'A bot buys and sells by the rules of the strategy in charge, and nothing else. It uses no AI. The models look for coins, choose the strategy and test. You can let them decide instead under Settings, Trading.'
+          ? 'The models look for good coins, choose the strategy and test. A bot then buys and sells those coins exactly at the rules, the targets and the stop of the strategy, without asking a model again. It never acts by itself. You can let the models decide every trade instead under Settings, Trading.'
           : 'Claude is quicker, so once a coin is chosen it decides every buy and every early sale. It also runs the screen.',
         `Grok decides what the feed looks for and how it is filtered; Claude steps in if Grok gets stuck. Grok also checks each coin for manipulation while Claude decides. It can block a buy. If it takes longer than ${RULES.secondOpinionSeconds} seconds, Claude goes ahead on paper, and the coin is sold again if Grok then objects.`,
         'Real money stays locked until paper trading has proven a strategy. After that it copies a trade only when both have checked it.',
@@ -117,7 +117,7 @@ export function playbook(settings: Settings): { title: string; rules: string[] }
         `Never when wallets linked to each other hold more than ${settings.maxBundledPct}% of the coin together. One person may be behind them, and can sell on everyone else. The balances are read from Solana.`,
         `Never when either model sees more than ${share(RULES.maxManipulated)} risk of manipulation, when the move looks more than ${share(RULES.maxMoveSpent)} likely to be over, or when the price moves more than ${RULES.maxDriftPct}% during the check.`,
         settings.trader === 'bot'
-          ? 'The bot buys a coin when it meets every rule of the strategy in charge, and never when it only nearly does.'
+          ? 'The bot buys a coin that a model chose in the last six hours, as soon as it meets every rule of the strategy in charge, and never when it only nearly does.'
           : `Buy when Claude gives at least ${share(settings.minConfidence)} for +10% coming before -10%, or odds worth the same for the target and stop of the strategy in charge. That is about what it takes to come out ahead after costs. A strategy with a far target needs lower odds, because it wins more when it is right.`,
         ...(settings.practiceBuys
           ? [

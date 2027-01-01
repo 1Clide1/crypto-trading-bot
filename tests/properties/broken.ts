@@ -1868,6 +1868,13 @@ export const BROKEN: Broken[] = [
     'tests/desk',
   ),
   broken(
+    'The bot never acts on a coin that no model chose',
+    'server/desk.ts',
+    'if (!this.#deps.tryouts?.wasPicked?.(before.mint)) return',
+    '',
+    'tests/desk',
+  ),
+  broken(
     'With the bot, no model decides about a coin',
     'server/desk.ts',
     'if (this.#isBot) return this.#tradeByRule(scored, signal)',
@@ -1884,7 +1891,7 @@ export const BROKEN: Broken[] = [
   broken(
     'The models take over only when they are surely better',
     'server/traders.ts',
-    '(surelyBetterBy(wanted, all) ?? 0) > 0',
+    '(surelyBetterBy(wanted, chosen) ?? 0) > 0',
     'true',
     'tests/traders',
   ),

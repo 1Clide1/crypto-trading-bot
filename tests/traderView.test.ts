@@ -128,6 +128,7 @@ it('only a trading quote or heartbeat counts time against a missing held price',
 })
 
 const record: Traders = {
+  rules: { trades: 12, avgPct: 0, wonPct: 50 },
   bot: { trades: 12, avgPct: 0, wonPct: 50 },
   ai: { trades: 0, avgPct: null, wonPct: null },
   asked: 12,
@@ -162,7 +163,11 @@ it('shows the selected trader independently of who leads and respects manual con
     for (const mine of [false, true]) {
       const badge = renderToStaticMarkup(createElement(TraderBadge, { trader, mine }))
       expect(badge).toContain(
-        mine ? 'You have control' : trader === 'bot' ? 'Bot, by the rules' : 'AI decides',
+        mine
+          ? 'You have control'
+          : trader === 'bot'
+            ? 'The bot trades what the AI chose'
+            : 'AI decides',
       )
       expect(badge.includes('<svg')).toBe(!mine && trader === 'bot')
     }

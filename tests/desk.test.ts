@@ -129,6 +129,8 @@ function setup(
     answers?: JudgeAnswer[]
     strategy?: 'scalp' | 'runner'
     trader?: 'bot' | 'ai'
+    /** Whether a model chose the coin out of the feed. */
+    isChosen?: boolean
     /** How much of the rule the coin meets. */
     closePct?: number
   } = {},
@@ -193,7 +195,24 @@ function setup(
     judges: { judge, tune, steer, prepare: vi.fn(), chooseStrategy, activity: [] },
     now: () => market.now,
     isProven: () => true,
+    ...(options.trader === 'bot'
+      ? {
+          tryouts: {
+            ...{
+              note: vi.fn(),
+              onPrices: vi.fn(),
+              clear: vi.fn(),
+              mints: [],
+              record: [],
+              targets: [],
+            },
+            origins: { launchpads: [], bundles: [], listings: [], newListings: [] },
+            wasPicked: () => options.isChosen ?? true,
+          },
+        }
+      : {}),
   })
+  // Only the bot asks this. Everything else that is followed has tests of its own.
   // Most of these are about the models, so they decide unless a test says otherwise.
   desk.settings = { ...desk.settings, trader: options.trader ?? 'ai' }
   open.push(desk)
@@ -250,6 +269,11 @@ describe('the bot', () => {
     expect(desk.positions).toEqual([])
     expect(desk.snapshot().trades[0]!.exitReason).toBe('stop')
   })
+  it('never acts on a coin that no model chose', async () => {
+    const { desk, store } = await bought({ ...asBot, isChosen: false })
+    expect(desk.positions).toEqual([])
+    expect(store.decisions()).toEqual([])
+  })
   it('leaves a coin that only nearly meets the rules', async () => {
     const { desk } = await bought({ ...asBot, closePct: 99 })
     expect(desk.positions).toEqual([])
@@ -266,15 +290,17 @@ describe('the bot', () => {
     await unknown.desk.scan()
     expect(unknown.desk.positions).toEqual([])
   })
-  it('starts and trades on without any model', async () => {
+  it('needs a model to start, and goes on with its coins while every model is asleep', async () => {
     const { desk, usage } = setup(asBot)
     for (const provider of ['claude', 'grok'] as const) usage.setConfigured(provider, false)
-    desk.settings = { ...desk.settings, hasSeenGuide: true }
-    desk.startIfReady()
-    expect(desk.running).toBe(true)
+    expect(() => desk.start()).toThrow()
+    for (const provider of ['claude', 'grok'] as const) usage.setConfigured(provider, true)
+    desk.start()
+    for (const provider of ['claude', 'grok'] as const) usage.setConfigured(provider, false)
     await desk.scan()
     expect(desk.positions).toHaveLength(1)
     await desk.priceTick()
+    // Without a bot, everything would be closed now.
     expect(desk.positions).toHaveLength(1)
     expect(desk.pausedUntil).toBeNull()
   })

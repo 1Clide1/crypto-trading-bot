@@ -553,12 +553,16 @@ export function TraderResults({ traders }: { traders: Traders }) {
       <p className="mb-2 max-w-prose">{why}</p>
       <Table
         head={['Trader', 'Trades', 'Avg. return', 'Won']}
-        rows={(['bot', 'ai'] as const).map((key) => {
+        rows={(['bot', 'ai', 'rules'] as const).map((key) => {
           const { trades, avgPct, wonPct } = traders[key]
           return {
             key,
             cells: [
-              key === 'bot' ? 'Bot' : 'AI',
+              {
+                bot: 'AI chooses, the bot trades',
+                ai: 'AI decides every trade',
+                rules: 'Rules alone',
+              }[key],
               trades.toLocaleString(),
               pct(avgPct, 2),
               share(wonPct),
@@ -567,8 +571,8 @@ export function TraderResults({ traders }: { traders: Traders }) {
         })}
       />
       <p className="mt-1 text-sm text-soft">
-        The bot takes every qualifying coin. The AI takes only the ones it approves. This comparison
-        uses no money.
+        The same coins, stops and costs, without money. Rules alone take every coin that meets them,
+        whoever chose it, to show what the AI adds.
       </p>
     </div>
   )

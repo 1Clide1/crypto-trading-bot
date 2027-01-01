@@ -422,7 +422,7 @@ export interface Settings {
   /** Allow paper buys below the usual confidence until each strategy has enough results. */
   practiceBuys: boolean
   /** Let agents work the trading screen: scrolling, opening coins, choosing what to buy. */
-  /** bot: code buys and sells by the rules of the strategy. ai: the models decide. */
+  /** bot: models choose the coins, code buys and sells by the rules. ai: models decide every trade. */
   trader: 'bot' | 'ai'
   agentPilot: boolean
   pilotSeconds: number
@@ -732,7 +732,9 @@ export interface TraderRecord {
 }
 /** Who trades better, measured on the same coins without money. */
 export interface Traders {
-  /** Every coin the rules wanted. */
+  /** Every coin the rules wanted, whoever chose it. To compare both with. */
+  rules: TraderRecord
+  /** Those of them that a model had chosen out of the feed. */
   bot: TraderRecord
   /** Only those the models said yes to. */
   ai: TraderRecord

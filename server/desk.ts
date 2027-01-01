@@ -478,7 +478,7 @@ export class Desk {
   start() {
     if (this.running) return
     const route = this.#deps.usage.routing(this.settings)
-    if (route.active.length === 0 && !this.#isBot) throw new Error(route.detail)
+    if (route.active.length === 0) throw new Error(route.detail)
     this.running = true
     this.stoppedByUser = false
     this.#reviewedAt = this.#now() - REVIEW_EVERY + FIRST_REVIEW
@@ -508,7 +508,7 @@ export class Desk {
       ...store.decisions().filter(({ id, resolvedAt }) => resolvedAt === null && !known.has(id)),
     )
   }
-  /** Code trades by the rules. The models look for coins, choose the strategy and test. */
+  /** The models choose the coins and the strategy. Code then buys and sells at its rules and targets. */
   get #isBot(): boolean {
     return this.settings.trader === 'bot'
   }
@@ -517,8 +517,8 @@ export class Desk {
     const { autoStart, hasSeenGuide } = this.settings
     if (this.running || this.stoppedByUser || !autoStart || !hasSeenGuide) return
     if (this.control === 'user') return
-    // The bot needs no model. Whoever lets the models decide has to have one.
-    if (!this.#isBot && !this.#deps.usage.routing(this.settings).active.length) return
+    // Also with the bot: it only trades coins that a model chose.
+    if (!this.#deps.usage.routing(this.settings).active.length) return
     this.start()
   }
   /** Stops looking for new coins. Open positions keep their stops. */
@@ -661,8 +661,18 @@ export class Desk {
     if (!tryouts?.followPick || tryouts.hasRoomForPick === false) return
     const provider = judges.picker?.(this.settings)
     if (!provider) return
-    const waitMs =
-      capacityOf(provider, this.settings.localModel).everyMs * 2 ** Math.min(this.#failedPicks, 4)
+    // The bot is waiting: a coin meets the rules, and no model has looked at it yet.
+    const isWaiting =
+      this.#isBot &&
+      this.#ranked.some(
+        ({ coin, status, wantedBy }) =>
+          status === 'ready' &&
+          wantedBy.includes(this.pool.strategy) &&
+          !this.#bought.has(coin.mint) &&
+          !tryouts.wasPicked?.(coin.mint),
+      )
+    const usualMs = capacityOf(provider, this.settings.localModel).everyMs
+    const waitMs = (isWaiting ? MIN : usualMs) * 2 ** Math.min(this.#failedPicks, 4)
     if (this.#now() - this.#pickedAt < waitMs) return
     const offered = this.#pickable(capacityOf(provider, this.settings.localModel).coins)
     // One coin alone cannot be compared with anything.
@@ -1039,7 +1049,8 @@ export class Desk {
       }
       return true
     }
-    // The bot trades on without any model. Code then also chooses the next strategy.
+    // The bot goes on with the coins that were chosen before, and sells at the targets and the stop.
+    // New coins have to wait for a model.
     if (this.#isBot) {
       this.pausedUntil = null
       return true
@@ -1230,13 +1241,17 @@ export class Desk {
     }
   }
 
-  /** The rules of the strategy in charge decide, and nothing else. No model is waited for. */
+  /**
+   * Buys a coin that a model chose, once it meets every rule of the strategy in charge. The bot never
+   * acts on a coin by itself, and a model is not asked again for the trade.
+   */
   async #tradeByRule(scored: ScoredCandidate, signal: AbortSignal) {
     const settings = this.settings
     const before = scored.candidate
     const { strategy } = this.pool
     const question = questionOf(this.#infoOf(strategy).exit, settings.hardStopPct)
     void this.#askToCompare(scored, signal)
+    if (!this.#deps.tryouts?.wasPicked?.(before.mint)) return
     if (fitPctOf(scored, this.#searchSettings(), strategy) < 100) return
     const costPct = (await this.#deps.costPct?.(before.mint, usualBuyUsd(settings))) ?? null
     const transferPct = transferCostPct(before)
@@ -1248,7 +1263,7 @@ export class Desk {
       ...{ id: randomUUID(), at: this.#now(), mint: coin.mint, symbol: coin.symbol, question },
       ...{ priceUsd: coin.priceUsd, score: scored.score.total, answers: [], failures: [] },
       ...{ confidence: null, action: 'skip', strategies: [], outcome: null, resolvedAt: null },
-      reason: `Every rule of ${this.#infoOf(strategy).name} is met.`,
+      reason: `A model chose it, and it meets every rule of ${this.#infoOf(strategy).name}.`,
     }
     const isPractice = !(this.#deps.isProven?.(strategy) ?? false)
     const refused =

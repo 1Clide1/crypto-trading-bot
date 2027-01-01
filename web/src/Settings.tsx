@@ -418,11 +418,11 @@ export function TraderChoice({
               onChange={() => void run(() => post('settings', { trader: choice }))}
             />
             <span>
-              <b>{choice === 'bot' ? 'Bot, by the rules' : 'AI decides'}</b>
+              <b>{choice === 'bot' ? 'AI chooses, the bot trades' : 'AI decides every trade'}</b>
               <span className="block text-sm text-soft">
                 {choice === 'bot'
-                  ? 'The bot follows the strategy exactly and uses no AI quota for trading.'
-                  : 'The AI judges each coin and may sell early.'}
+                  ? 'The AI looks for good coins and chooses the strategy. The bot buys and sells them exactly at its rules, targets and stop. Needs less usage.'
+                  : 'The AI is asked about each coin before it is bought, and may sell early. Needs more usage.'}
               </span>
             </span>
           </label>

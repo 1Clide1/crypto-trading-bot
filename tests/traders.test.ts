@@ -12,11 +12,17 @@ const followed = (index: number, resultPct: number | null): Tryout => ({
 const answered = (index: number, confidence: number, lateMs = MINUTE) => ({
   ...{ mint: `M${index}`, at: index * DAY + lateMs, confidence },
 })
-/** The models say yes to every second coin. */
+const chosen = (index: number, hoursBefore = 1): Tryout => ({
+  ...followed(index, null),
+  at: index * DAY - hoursBefore * 60 * MINUTE,
+  pick: { provider: 'local', model: 'm', priority: 1, among: 2 },
+})
+/** A model chose every coin. Deciding itself, it says yes to every second one. */
 const both = (count: number, yes: (index: number) => number, no: (index: number) => number) => {
   const own = Array.from({ length: count }, (_, index) => index)
   return tradersOf(
     own.map((index) => followed(index, index % 2 ? yes(index) : no(index))),
+    own.map((index) => chosen(index)),
     own.map((index) => answered(index, index % 2 ? 0.9 : 0.1)),
     { practiceBuys: true, minConfidence: 0.6 },
   )
@@ -59,10 +65,18 @@ it('counts only finished coins the models were asked about in time', () => {
     ...followed(4, 5),
     pick: { provider: 'local', model: 'm', priority: 1, among: 2 },
   }
-  expect(tradersOf([...tryouts, picked], [...decisions, answered(4, 0.9)], STRICT).asked).toBe(1)
+  expect(tradersOf([...tryouts, picked], [], [...decisions, answered(4, 0.9)], STRICT).asked).toBe(
+    1,
+  )
 })
 it('takes the bar at which the models really buy', () => {
   const [own, said] = [[followed(0, 5)], [answered(0, 0.55)]]
-  expect(tradersOf(own, said, { ...STRICT, practiceBuys: true }).ai.trades).toBe(1)
-  expect(tradersOf(own, said, STRICT).ai.trades).toBe(0)
+  expect(tradersOf(own, [], said, { ...STRICT, practiceBuys: true }).ai.trades).toBe(1)
+  expect(tradersOf(own, [], said, STRICT).ai.trades).toBe(0)
+})
+it('the bot only gets what a model chose in the six hours before', () => {
+  const own = [0, 1, 2].map((index) => followed(index, 5))
+  const said = [0, 1, 2].map((index) => answered(index, 0.1))
+  const found = tradersOf(own, [chosen(0, 5), chosen(1, 7)], said, STRICT)
+  expect(found).toMatchObject({ rules: { trades: 3 }, bot: { trades: 1 }, ai: { trades: 0 } })
 })

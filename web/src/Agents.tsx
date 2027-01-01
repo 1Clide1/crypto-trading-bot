@@ -131,7 +131,7 @@ export function TraderBadge({
         <path d="M22 30v4m16-4v4" stroke="var(--mint)" strokeWidth="4" strokeLinecap="round" />
         <path d="M26 38q4 5 8 0" fill="none" stroke="white" strokeWidth="2" strokeLinecap="round" />
       </svg>
-      Bot, by the rules
+      The bot trades what the AI chose
     </div>
   )
 }
