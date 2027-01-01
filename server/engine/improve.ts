@@ -1,5 +1,5 @@
 import type { ExitPlan, TradeStyle } from '../../shared/types.ts'
-import { looksAhead, randomFrom, replay } from './lab.ts'
+import { fixedLook, groupings, looksAhead, randomFrom, replay, shareOf, widened } from './lab.ts'
 import type { Entry, LabStrategy, LabTrade, Options, Period, Series } from './lab.ts'
 
 const DAY_MINUTES = 24 * 60
@@ -108,24 +108,34 @@ const LEAST_BEYOND = 10
  * How often luck may pass. All ideas for one strategy are decided on the same prices, so each gets
  * less room than the one before. Together they stay under 5%, however many there are.
  */
-export const luckFor = (tried: number): number => 0.05 / (tried * (tried + 1))
+export const luckFor = (tried: number): number => 0.05 * shareOf(tried)
 
-/** How much better the new results surely are, drawing whole coins. null: nobody can tell. */
+/** How much better the new results surely are, drawing whole coins and whole days. null: nobody can tell. */
 export function surelyBetterBy(next: LabTrade[], now: LabTrade[], tried = 1): number | null {
+  const limits = groupings([...next, ...now]).map((groupOf) => limitBy(next, now, tried, groupOf))
+  return limits.some((limit) => limit === null) ? null : Math.min(...limits.map((limit) => limit!))
+}
+function limitBy(
+  next: LabTrade[],
+  now: LabTrade[],
+  tried: number,
+  groupOf: (trade: LabTrade) => string,
+): number | null {
   const sums = new Map<string, { after: number; afters: number; before: number; befores: number }>()
-  const sumOf = (mint: string) => {
-    const own = sums.get(mint) ?? { after: 0, afters: 0, before: 0, befores: 0 }
-    sums.set(mint, own)
+  const sumOf = (trade: LabTrade) => {
+    const group = groupOf(trade)
+    const own = sums.get(group) ?? { after: 0, afters: 0, before: 0, befores: 0 }
+    sums.set(group, own)
     return own
   }
-  for (const { mint, resultPct } of next) {
-    const own = sumOf(mint)
-    own.after += resultPct
+  for (const trade of next) {
+    const own = sumOf(trade)
+    own.after += trade.resultPct
     own.afters++
   }
-  for (const { mint, resultPct } of now) {
-    const own = sumOf(mint)
-    own.before += resultPct
+  for (const trade of now) {
+    const own = sumOf(trade)
+    own.before += trade.resultPct
     own.befores++
   }
   const coins = [...sums.values()]
@@ -146,7 +156,7 @@ export function surelyBetterBy(next: LabTrade[], now: LabTrade[], tried = 1): nu
       ? total.after / total.afters - total.before / total.befores
       : 0
   }).toSorted((left, right) => left - right)
-  return gains[Math.floor(draws * luck)]!
+  return widened(averageOf(next) - averageOf(now), gains[Math.floor(draws * luck)]!, coins.length)
 }
 
 export interface Attempt extends ExitIdea {
@@ -219,21 +229,15 @@ export function tryOne({
     : { ...known, isBetter: false, why: 'It did better on newer prices too, but that may be luck.' }
 }
 
-const MOST_LOOKS = 40
-/**
- * Results are looked at only at moments fixed beforehand: once there are enough trades, and each
- * time there are half as many more. Looking every day would find a lucky day sooner or later.
- */
 function lastLook(after: LabTrade[], before: LabTrade[], needed: number) {
-  const most = Math.min(after.length, before.length)
-  const sizes = Array.from({ length: MOST_LOOKS }, (_, look) => Math.ceil(needed * 1.5 ** look))
-  const size = sizes.findLast((own) => own <= most)
-  if (size === undefined) return null
+  const seen = fixedLook(Math.min(after.length, before.length), needed)
+  if (!seen) return null
+  const { size, look } = seen
   const endOf = (trades: LabTrade[]) =>
     trades.map(({ closedAt }) => closedAt).toSorted((left, right) => left - right)[size - 1]!
   const until = Math.max(endOf(after), endOf(before))
   const upTo = (trades: LabTrade[]) => trades.filter(({ closedAt }) => closedAt <= until)
-  return { after: upTo(after), before: upTo(before), look: sizes.indexOf(size) + 1 }
+  return { after: upTo(after), before: upTo(before), look }
 }
 
 /** Whether a change did worse than what it replaced, on prices from after it began. */

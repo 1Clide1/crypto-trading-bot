@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import * as fc from 'fast-check'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import {
@@ -19,8 +20,9 @@ import {
 } from '../server/engine/improve.ts'
 import type { Attempt } from '../server/engine/improve.ts'
 import type { Stage } from '../server/db/labResults.ts'
+import { replay } from '../server/engine/lab.ts'
 import type { Judgement, LabStrategy, LabTrade, Series } from '../server/engine/lab.ts'
-import { currentOf, improve, versionOf } from '../server/lab.ts'
+import { currentOf, improve, versionOf, weakNeighbour } from '../server/lab.ts'
 import type { Group } from '../server/lab.ts'
 import type { ExitPlan } from '../shared/types.ts'
 import { MemoryDatabase } from './memoryDatabase.ts'
@@ -113,9 +115,11 @@ describe('ideas about when to sell', () => {
   })
 })
 
-const trade = (mint: string, resultPct: number): LabTrade => ({
-  ...{ mint, resultPct, openedAt: 0, closedAt: 1 },
-})
+/** Each coin on a day of its own, because trades of one day move together. */
+const trade = (mint: string, resultPct: number): LabTrade => {
+  const day = Number.parseInt(createHash('sha256').update(mint).digest('hex').slice(0, 6), 16)
+  return { mint, resultPct, openedAt: day * 24 * HOUR, closedAt: day * 24 * HOUR + 1 }
+}
 describe('better or lucky', () => {
   it('is only sure when nearly all coins agree', () => {
     const coins = ['A', 'B', 'C', 'D', 'E', 'F']
@@ -140,7 +144,7 @@ describe('better or lucky', () => {
     const [now, next] = [0, 1].map((gain) =>
       coins.map((coin, index) => trade(coin, gain * (index % 3 ? 2 : -2.2))),
     )
-    expect(surelyBetterBy(next!, now!, 1)).toBeGreaterThan(-0.5)
+    expect(surelyBetterBy(next!, now!, 1)).toBeGreaterThan(-0.7)
     expect(surelyBetterBy(next!, now!, 10)!).toBeLessThan(surelyBetterBy(next!, now!, 1)!)
   })
   it('regrets a change only after enough new trades', () => {
@@ -155,7 +159,7 @@ describe('better or lucky', () => {
   it('is never proven while it loses money, however much less than before', () => {
     const coins = (resultPct: number) =>
       Array.from({ length: 200 }, (_, index) => ({
-        ...{ mint: `M${index}`, openedAt: index, closedAt: index + 1 },
+        ...{ mint: `M${index}`, openedAt: index * HOUR, closedAt: (index + 1) * HOUR },
         resultPct: resultPct + (index % 5) / 100,
       }))
     expect(isProvenBetter(coins(-1), coins(-2), 200)).toBe(false)
@@ -174,7 +178,8 @@ describe('better or lucky', () => {
   })
   it('says nobody can tell after too many ideas, and never 100% sure', () => {
     const coins = Array.from({ length: 30 }, (_, index) => ({
-      ...{ mint: `M${index}`, openedAt: 0, closedAt: 1, resultPct: 5 },
+      ...{ mint: `M${index}`, openedAt: index * 24 * HOUR, closedAt: index * 24 * HOUR + 1 },
+      resultPct: 5,
     }))
     const worse = coins.map((own) => ({ ...own, resultPct: 1 }))
     expect(surelyBetterBy(coins, worse, 20)).toBeCloseTo(4)
@@ -202,7 +207,15 @@ describe('the first loop', { timeout: 60_000 }, () => {
   const ROOT = versionOf('lab-tide', STRATEGY, GROUP)
   const [START, always] = [Date.UTC(2026, 11, 1), () => true]
   const result: Judgement = {
-    ...{ trades: 60, coins: 20, averagePct: 1, wonPct: 55, surelyAbovePct: 0, chancePct: 0 },
+    ...{
+      trades: 60,
+      coins: 20,
+      days: 9,
+      averagePct: 1,
+      wonPct: 55,
+      surelyAbovePct: 0,
+      chancePct: 0,
+    },
     ...{ insteadPct: {}, hasPassed: false, isKnown: true, why: '', months: [] },
   }
   const setup = async () => {
@@ -347,6 +360,19 @@ describe('the first loop', { timeout: 60_000 }, () => {
       await look(database, all, adoptedAt + 2_000 * HOUR)
       expect(await inUse(database)).toEqual([])
     })
+  })
+  it('does not trust a plan whose neighbours lose money', () => {
+    const coins = market(6, 1_000)
+    const options = { costPct: 0.5, isOnce: false }
+    // It rises for four hours: selling after three or five still pays.
+    const sound = { ...STRATEGY, exit: { ...EXIT, maxHoldMinutes: 4 * 60 } }
+    expect(weakNeighbour(sound, coins, options)).toBeNull()
+    // After eight hours everything is given back, so only some shorter times pay.
+    const edge = { ...STRATEGY, exit: { ...EXIT, maxHoldMinutes: 7 * 60 } }
+    expect(
+      replay(edge, coins, options).reduce((sum, own) => sum + own.resultPct, 0),
+    ).toBeGreaterThan(0)
+    expect(weakNeighbour(edge, coins, options)).toBe('a longer time')
   })
   it('stops after eight ideas in a day', async () => {
     const { database, go } = await setup()

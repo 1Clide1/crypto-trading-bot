@@ -60,7 +60,8 @@ describe('Tryouts', () => {
     expect(record('scalp')).toMatchObject({ measured: 0, following: 1, avgPct: null })
     tick('A', 0.94)
     expect(record('scalp')).toMatchObject({ measured: 1, following: 0, wonPct: 0 })
-    expect(record('scalp').avgPct).toBeCloseTo(-6, 5)
+    // A stop sells a little under the price that triggered it.
+    expect(record('scalp').avgPct).toBeCloseTo(94 * (1 - RULES.stopSlipPct / 100) - 100, 5)
 
     const costly = following(new Store(':memory:'), { ...free, feePct: 1 })
     costly.tryouts.note([wanted('A', ['scalp'])])

@@ -15,7 +15,7 @@ beforeEach(() => postgres.empty())
 afterAll(() => postgres.stop())
 
 const result = (averagePct: number): Judgement => ({
-  ...{ trades: 60, coins: 20, averagePct, wonPct: 55, surelyAbovePct: 1, chancePct: 0 },
+  ...{ trades: 60, coins: 20, days: 9, averagePct, wonPct: 55, surelyAbovePct: 1, chancePct: 0 },
   ...{ insteadPct: {}, hasPassed: averagePct > 0, isKnown: true, why: '', months: [] },
 })
 const version = (id: string): LabVersion => ({

@@ -29,7 +29,15 @@ beforeEach(async () => {
 afterAll(() => postgres.stop())
 
 const RESULT: Judgement = {
-  ...{ trades: 60, coins: 20, averagePct: 4.25, wonPct: 55, surelyAbovePct: 1, chancePct: 0 },
+  ...{
+    trades: 60,
+    coins: 20,
+    days: 9,
+    averagePct: 4.25,
+    wonPct: 55,
+    surelyAbovePct: 1,
+    chancePct: 0,
+  },
   ...{ insteadPct: {}, hasPassed: true, isKnown: true, why: '', months: [] },
 }
 const EXPECTED = { lowPct: 1, middlePct: 4, highPct: 7, trades: 60 }

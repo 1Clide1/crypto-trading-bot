@@ -233,7 +233,15 @@ function madeUpPrices(seed: number, edgePct: number): Series[] {
       state.falls = close < open ? state.falls + 1 : 0
       if (state.falls === 3) state.lift = 10
       const [high, low] = [Math.max(open, close) * 1.002, Math.min(open, close) * 0.998]
-      return { t: index * STEP, o: open, h: high, l: low, c: close, v: 1 }
+      // The coins are traded on different days, because one good day proves nothing.
+      return {
+        t: (coin % 15) * 24 * 60 * MINUTE + index * STEP,
+        o: open,
+        h: high,
+        l: low,
+        c: close,
+        v: 1,
+      }
     })
     return { mint: `Coin${coin}`, bars }
   })

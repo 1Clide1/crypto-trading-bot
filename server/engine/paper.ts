@@ -8,8 +8,13 @@ import type {
   StrategyId,
   Trade,
 } from '../../shared/types.ts'
+import { RULES } from '../../shared/playbook.ts'
 import { buyFillPrice, feeUsd, sellFillPrice } from './fills.ts'
 import { planOf } from './strategies.ts'
+
+/** A little more than measured. Real trades meet worse moments than a test does. */
+const safeFeeUsd = (usd: number, { feePct, fixedFeeUsd }: Settings) =>
+  RULES.costMargin * feeUsd(usd, feePct, fixedFeeUsd)
 
 /** An older price says nothing about what a sale would bring now. */
 export const STALE_MS = 60_000
@@ -28,7 +33,7 @@ export function buy(order: {
 }): { position: Position; fill: Fill } {
   const { candidate: coin, settings: settings, now } = order
   const sizeUsd = order.sizeUsd
-  const buyFee = feeUsd(sizeUsd, settings.feePct, settings.fixedFeeUsd)
+  const buyFee = safeFeeUsd(sizeUsd, settings)
   const grossUsd = Math.max(0, sizeUsd - buyFee)
   const { price, impactPct } = buyFillPrice(coin.priceUsd, grossUsd, coin.liquidityUsd)
   const tokens = price > 0 ? grossUsd / price : 0
@@ -184,7 +189,7 @@ export function liquidationValue(position: Position, settings: Settings): number
   const midNotional = position.tokensRemaining * position.lastPrice
   const { price } = sellFillPrice(position.lastPrice, midNotional, position.liquidityUsd)
   const gross = position.tokensRemaining * price
-  const fee = feeUsd(gross, settings.feePct, settings.fixedFeeUsd)
+  const fee = safeFeeUsd(gross, settings)
   return Math.max(0, gross - fee)
 }
 
@@ -213,14 +218,14 @@ export function sell(
   const frac = Math.max(0, Math.min(1, decision.sellFraction))
   const tokensSold = frac >= 0.999 ? position.tokensRemaining : position.tokensRemaining * frac
   const midNotional = tokensSold * position.lastPrice
-  const { price, impactPct } = sellFillPrice(position.lastPrice, midNotional, position.liquidityUsd)
+  const isStop = decision.reason === 'stop' || decision.reason === 'trail'
+  const reached = position.lastPrice * (isStop ? 1 - RULES.stopSlipPct / 100 : 1)
+  const { price, impactPct } = sellFillPrice(reached, midNotional, position.liquidityUsd)
   const isWrittenOff = decision.reason === 'stale-data'
   const grossUsd = isWrittenOff ? 0 : tokensSold * price
   // A sale can bring nothing, but never less: nobody pays to sell a worthless coin.
   const fee =
-    tokensSold > 0 && !isWrittenOff
-      ? Math.min(grossUsd, feeUsd(grossUsd, settings.feePct, settings.fixedFeeUsd))
-      : 0
+    tokensSold > 0 && !isWrittenOff ? Math.min(grossUsd, safeFeeUsd(grossUsd, settings)) : 0
   const netUsd = grossUsd - fee
 
   const fill: Fill = {

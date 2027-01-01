@@ -1,19 +1,23 @@
+import { RULES } from '../../shared/playbook.ts'
 import { describe, expect, it } from 'vitest'
 import {
   byChance,
+  fixedLook,
   judge,
   looksAhead,
   measure,
   randomFrom,
   replay,
+  shareOf,
   stagesOf,
 } from '../../server/engine/lab.ts'
-import type { LabStrategy, Series } from '../../server/engine/lab.ts'
+import type { LabStrategy, LabTrade, Series } from '../../server/engine/lab.ts'
 import type { CandleBar } from '../../server/engine/candles.ts'
 import type { ExitPlan } from '../../shared/types.ts'
 
 const START = Date.UTC(2026, 6, 1)
 const STEP = 5 * 60_000
+const DAY = 24 * 60 * 60_000
 const EXIT: ExitPlan = {
   stopPct: 8,
   takeProfits: [{ atPct: 10, sellFraction: 1 }],
@@ -36,7 +40,9 @@ function madeUp(seed: number, edgePct = 0, coins = 40, length = 400): Series[] {
       state.falls = close < open ? state.falls + 1 : 0
       if (state.falls === 3) state.lift = 10
       const [high, low] = [Math.max(open, close) * 1.002, Math.min(open, close) * 0.998]
-      return { t: START + index * STEP, o: open, h: high, l: low, c: close, v: 1 }
+      // On different days, because one good day proves nothing.
+      const at = START + (coin % 20) * DAY + index * STEP
+      return { t: at, o: open, h: high, l: low, c: close, v: 1 }
     })
     return { mint: `Coin${coin}`, bars }
   })
@@ -78,6 +84,95 @@ describe('the backtester', () => {
   })
 })
 
+describe('a result that only looks good', () => {
+  const trade = (mint: string, day: number, resultPct: number): LabTrade => ({
+    ...{ mint, resultPct, openedAt: START + day * DAY, closedAt: START + day * DAY + STEP },
+  })
+  it('is not sure when one good day of the whole market made it', () => {
+    // 200 different coins, 20 on each of ten days. On one day everything rose.
+    const trades = Array.from({ length: 200 }, (_, index) =>
+      trade(`Coin${index}`, index % 10, index % 10 === 0 ? 30 + (index % 7) : (index % 5) - 2),
+    )
+    const found = measure(trades)
+    expect(found).toMatchObject({ trades: 200, coins: 200, days: 10 })
+    expect(found.averagePct!).toBeGreaterThan(3)
+    expect(found.surelyAbovePct!).toBeLessThan(0)
+    // The same results, spread evenly over the days, are no luck.
+    const spread = trades.map((own, index) => ({ ...own, openedAt: START + (index % 41) * DAY }))
+    expect(measure(spread).surelyAbovePct!).toBeGreaterThan(0)
+  })
+  it('hardly ever passes by luck, also when all coins share the moves of the market', () => {
+    const HOUR = 60 * 60_000
+    const hours = 24 * 40
+    const exit: ExitPlan = { ...EXIT, takeProfits: [], stopPct: 15, maxHoldMinutes: 24 * 60 }
+    const daily: LabStrategy = { name: 'daily', exit, wants: (_bars, hour) => hour % 72 === 41 }
+    const runs = Array.from({ length: 40 }, (_, run) => {
+      const random = randomFrom(run + 1)
+      const shared = Array.from({ length: hours }, () => random() - 0.5)
+      return Array.from({ length: 25 }, (_coin, coin): Series => {
+        const state = { price: 1 }
+        const bars = Array.from({ length: hours }, (_hour, hour): CandleBar => {
+          const open = state.price
+          state.price = open * (1 + 0.03 * shared[hour]! + 0.02 * (random() - 0.5))
+          const [high, low] = [Math.max(open, state.price), Math.min(open, state.price)]
+          return { t: START + hour * HOUR, o: open, h: high, l: low, c: state.price, v: 1 }
+        })
+        return { mint: `Coin${coin}`, bars }
+      })
+    })
+    const passed = runs.filter(
+      (series) => judge(daily, series, { costPct: 0, isOnce: false }, 50).hasPassed,
+    )
+    // Before whole days were drawn as well, 30% of such markets passed.
+    expect(passed.length).toBeLessThanOrEqual(3)
+  }, 30_000)
+  const first: LabStrategy = { name: 'first', exit: EXIT, wants: (_bars, index) => index === 0 }
+  const market = (coins: number, days: number, closeOf: (coin: number) => number): Series[] =>
+    Array.from({ length: coins }, (_, coin) => ({
+      mint: `Coin${coin}`,
+      bars: [100, 100, closeOf(coin), closeOf(coin)].map((close, index, all) => {
+        const open = all[index - 1] ?? close
+        return {
+          ...{ t: START + (coin % days) * DAY + index * STEP, o: open, c: close, v: 1 },
+          ...{ h: Math.max(open, close), l: Math.min(open, close) },
+        }
+      }),
+    }))
+  const free = { costPct: 0, isOnce: true }
+  it('is not known while it bought on a few days only', () => {
+    const rising = (days: number) =>
+      judge(
+        first,
+        market(60, days, () => 105),
+        free,
+        50,
+      )
+    expect(rising(7)).toMatchObject({ hasPassed: false, isKnown: false })
+    expect(rising(7).why).toContain('7 of the 8 different days')
+    expect(rising(20).days).toBe(20)
+  })
+  it('does not pass when three coins made all of it', () => {
+    const lucky = (coin: number) => (coin < 3 ? 109 : 99.99 + (coin % 2) / 100)
+    const found = judge(first, market(60, 20, lucky), { ...free, surePct: 51 }, 50)
+    expect(found.averagePct!).toBeGreaterThan(0)
+    expect(found.hasPassed).toBe(false)
+    expect(found.why).toBe('Without its 3 best coins it loses money.')
+  })
+  it('asks for more at every later look at the future', () => {
+    expect([1, 2, 3, 4].map(shareOf).reduce((sum, share) => sum + share, 0)).toBeLessThan(1)
+    expect(fixedLook(49, 50)).toBeNull()
+    expect(fixedLook(74, 50)).toEqual({ size: 50, look: 1 })
+    expect(fixedLook(75, 50)).toEqual({ size: 75, look: 2 })
+    const series = market(74, 20, (coin) => 103 + (coin % 3))
+    const future = { ...free, futureMinutes: 5 }
+    const quick = { ...first, exit: { ...EXIT, maxHoldMinutes: 10 } }
+    // Only the first 50 that closed count, until there are 75.
+    expect(judge(quick, series, future, 50).trades).toBe(50)
+    const late = { ...future, settledBefore: START + 15 * DAY }
+    expect(judge(quick, series, late, 60).isKnown).toBe(false)
+  })
+})
+
 describe('one trade', () => {
   const bar = (
     index: number,
@@ -96,8 +191,12 @@ describe('one trade', () => {
     expect(resultOf(signal, bar(1, 100, 111, 99, 105))).toBeCloseTo(9)
   })
   it('counts the stop first when a candle holds both, and a gap at its real price', () => {
-    expect(resultOf(signal, bar(1, 100, 120, 90, 110))).toBeCloseTo(-9)
-    expect(resultOf(signal, bar(1, 100, 101, 99, 100), bar(2, 60, 60, 60, 60))).toBeCloseTo(-41)
+    // At the stop it gets a little less than the price, because a falling price does not wait.
+    const atStop = (price: number) => price * (1 - RULES.stopSlipPct / 100) - 100 - 1
+    expect(resultOf(signal, bar(1, 100, 120, 90, 110))).toBeCloseTo(atStop(92))
+    expect(resultOf(signal, bar(1, 100, 101, 99, 100), bar(2, 60, 60, 60, 60))).toBeCloseTo(
+      atStop(60),
+    )
   })
   it('that is still open at the end is worth its last price', () => {
     expect(resultOf(signal, bar(1, 100, 105, 99, 104))).toBeCloseTo(3)
@@ -115,7 +214,9 @@ describe('one trade', () => {
     const gone = run(signal, bar(1, 100, 101, 96, 97), bar(2, 95, 200, 95, 200))
     expect(gone.resultPct).toBeCloseTo(-6)
     expect(gone.closedAt).toBe(START + 2 * STEP)
-    expect(run(signal, bar(1, 100, 101, 90, 97), bar(2, 95, 95, 95, 95)).resultPct).toBeCloseTo(-9)
+    expect(run(signal, bar(1, 100, 101, 90, 97), bar(2, 95, 95, 95, 95)).resultPct).toBeCloseTo(
+      92 * (1 - RULES.stopSlipPct / 100) - 101,
+    )
     const cheat: LabStrategy = { ...afterFalls, leaves: (bars, index) => index + 1 < bars.length }
     expect(looksAhead(cheat, madeUp(1))).toBe(true)
   })
@@ -131,14 +232,14 @@ describe('one trade', () => {
     const series = madeUp(1, 1)
     const priced = (growth: number, mint: string): Series => ({
       mint,
-      bars: Array.from({ length: 400 }, (_, index) => {
+      bars: Array.from({ length: 6_200 }, (_, index) => {
         const price = growth ** index
         return bar(index, price, price, price, price)
       }),
     })
     const passed = (other: Series) => judge(afterFalls, series, COSTS, 100, [other])
     expect(passed(priced(1, 'Flat')).hasPassed).toBe(true)
-    expect(passed(priced(1.05, 'Rocket')).why).toBe('It did not beat holding Rocket.')
+    expect(passed(priced(1.01, 'Rocket')).why).toBe('It did not beat holding Rocket.')
     // The same trades, with more wins asked for than there are.
     const wonPct = judge(afterFalls, series, COSTS, 100).wonPct!
     const asking = (leastWonPct: number) =>
@@ -154,7 +255,7 @@ describe('one trade', () => {
     expect(usual!.surelyAbovePct!).toBeGreaterThan(strict!.surelyAbovePct!)
     expect(longer!.averagePct).toBe(usual!.averagePct)
     // Without its prices for all of the time nobody knows, so it does not pass.
-    const short = { mint: 'Short', bars: priced(1, 'Short').bars.slice(200) }
+    const short = { mint: 'Short', bars: priced(1, 'Short').bars.slice(600) }
     expect(passed(short)).toMatchObject({ hasPassed: false, insteadPct: { Short: null } })
   })
   it('is only bought once when that is the rule', () => {
@@ -178,12 +279,13 @@ it('leaves the newest fifth of the time out of both tests', () => {
   expect(later.to - later.from).toBeCloseTo(10.75)
 })
 it('is less sure when all trades are in a few coins', () => {
-  const trade = (mint: string, resultPct: number) => ({ mint, resultPct, openedAt: 0, closedAt: 1 })
   const results = Array.from({ length: 40 }, (_, index) => (index < 24 ? 5 : -5))
-  const apart = measure(results.map((result, index) => trade(`Coin${index}`, result)))
-  const same = measure(
-    results.map((result, index) => trade(`Coin${Math.floor(index / 8)}`, result)),
-  )
+  const trade = (coin: number, index: number): LabTrade => {
+    const openedAt = index * DAY
+    return { mint: `Coin${coin}`, resultPct: results[index]!, openedAt, closedAt: openedAt + 1 }
+  }
+  const apart = measure(results.map((_result, index) => trade(index, index)))
+  const same = measure(results.map((_result, index) => trade(Math.floor(index / 8), index)))
   expect(same.averagePct).toBe(apart.averagePct)
   expect(same.surelyAbovePct!).toBeLessThan(apart.surelyAbovePct!)
 })

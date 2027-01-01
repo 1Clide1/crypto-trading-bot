@@ -96,7 +96,15 @@ describe('trying another way of selling', () => {
       }).map(({ path, index }, _place, all) => {
         const open = all[index - 1]?.path.at(-1) ?? 1
         const [high, low] = [Math.max(open, ...path), Math.min(open, ...path)]
-        return { t: index * STEP, o: open, h: high, l: low, c: path.at(-1)!, v: 1 }
+        // On different days, because one day of the market proves nothing.
+        return {
+          t: (coin % 12) * 86_400_000 + index * STEP,
+          o: open,
+          h: high,
+          l: low,
+          c: path.at(-1)!,
+          v: 1,
+        }
       })
       return { mint: `Coin${coin}`, bars }
     })

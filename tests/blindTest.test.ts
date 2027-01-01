@@ -30,7 +30,7 @@ const version = (id = 'one'): LabVersion => ({
   ...{ strategyId: 'lab-trend', name: 'Trend', style: 'swing', versionId: `trend@${id}` },
 })
 const result = (over: Partial<Judgement> = {}): Judgement => ({
-  ...{ trades: 60, coins: 20, averagePct: 4, wonPct: 55, surelyAbovePct: 1, chancePct: 0 },
+  ...{ trades: 60, coins: 20, days: 9, averagePct: 4, wonPct: 55, surelyAbovePct: 1, chancePct: 0 },
   ...{ insteadPct: {}, hasPassed: true, isKnown: true, why: '', months: [] },
   ...over,
 })

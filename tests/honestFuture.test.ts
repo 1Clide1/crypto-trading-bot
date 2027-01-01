@@ -28,7 +28,15 @@ const coin = (mint: string, length: number, high = 104): Series => ({
     v: 1,
   })),
 })
-const winners = Array.from({ length: 40 }, (_, index) => coin('Win' + String(index), 8, 106))
+/** The same coin on another day, and read until long after it. */
+const onDay = (own: Series, day: number): Series => ({
+  ...own,
+  bars: own.bars.map((bar) => ({ ...bar, t: bar.t + day * 86400000 })),
+  readUntil: 1e12,
+})
+const winners = Array.from({ length: 40 }, (_, index) =>
+  onDay(coin('Win' + String(index), 8, 106), index % 10),
+)
 it('counts a time exit only after the full holding period', () =>
   holds(
     fc.record({ minutes: fc.integer({ min: 1, max: 90 }), bars: fc.integer({ min: 1, max: 20 }) }),
@@ -75,7 +83,9 @@ it('waits for an exit, even after a partial sale', () => {
   ).toBe(1)
 })
 it('keeps the measured result but requires it to survive missing coins at the stop', () => {
-  const gone = Array.from({ length: 40 }, (_, index) => coin('Gone' + String(index), 2))
+  const gone = Array.from({ length: 40 }, (_, index) =>
+    onDay(coin('Gone' + String(index), 2), index % 10),
+  )
   const check = (count: number) =>
     judge(strategy, [...winners, ...gone.slice(0, count)], options, 40)
   expect(check(0).hasPassed).toBe(true)

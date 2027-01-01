@@ -34,6 +34,10 @@ export const RULES = {
    * calmer one gained 5% in the next hour 1% to 10% of the time, which is not worth the costs.
    */
   leastMovePct: 4,
+  /** Paper trades and tests count every fee this much higher than measured, to be on the safe side. */
+  costMargin: 1.25,
+  /** And a stop sells this much under the last price, because a falling price does not wait. */
+  stopSlipPct: 1,
 } as const
 
 /** The pool is empty when even the most it may put in one coin is under the smallest trade. */
@@ -126,6 +130,7 @@ export function playbook(settings: Settings): { title: string; rules: string[] }
       title: 'What success means',
       rules: [
         `A strategy is profitable when at least ${WIN_RATE.profitable}% of its trades win and it makes money after costs. Aim for ${WIN_RATE.goal}% or more. Strategies that hold for days or longer need at least ${LONG_WIN_RATE.profitable}%, ideally ${LONG_WIN_RATE.goal}%, a profit after costs that is ${SURE_PCT}% sure to be no luck, and more than random buying, Bitcoin and Solana made.`,
+        `Paper trades and tests are a little too strict on purpose: every fee counts ${share(RULES.costMargin - 1)} higher than measured, and a stop sells ${RULES.stopSlipPct}% under the price. Real trades meet worse moments than a test does.`,
         'Never reach a win rate by taking tiny profits, holding losing trades longer or loosening a stop.',
       ],
     },

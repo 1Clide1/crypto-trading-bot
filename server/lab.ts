@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import type { Adopted, Candidate, ExitPlan, Window } from '../shared/types.ts'
 import { SURE_PCT, leastWinRate } from '../shared/profit.ts'
 import { MIN_MCAP_USD } from '../shared/coinRules.ts'
+import { RULES } from '../shared/playbook.ts'
 import { databaseConfig, openDatabase } from './db/connect.ts'
 import type { Database } from './db/connect.ts'
 import { blindFrom, readSeries } from './db/candles.ts'
@@ -33,15 +34,15 @@ import type { CandleBar } from './engine/candles.ts'
 import { describeStep, exitIdeas, isProvenBetter, isRegretted, tryOne } from './engine/improve.ts'
 import type { Attempt } from './engine/improve.ts'
 import { judge, pairedReplay, randomFrom, replay, stagesOf } from './engine/lab.ts'
-import type { Entry, Judgement, LabStrategy, LabTrade, Series } from './engine/lab.ts'
+import type { Entry, Judgement, LabStrategy, LabTrade, Options, Series } from './engine/lab.ts'
 import { IDEA_STRATEGIES, stretchOf } from './labIdeas.ts'
 import { STRATEGIES, signalsFor } from './engine/strategies.ts'
 
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
 const DAY = 24 * HOUR
-/** What a usual $10 trade costs. */
-const COST_PCT = 1.6
+/** What a usual $10 trade costs, and a little more. */
+const COST_PCT = 1.6 * RULES.costMargin
 /** Longer trades are only for coins that proved they last. */
 const ESTABLISHED_MCAP_USD = 10_000_000
 const ESTABLISHED_DAYS = 60
@@ -440,6 +441,7 @@ async function futureTest(
   const options = {
     costPct: COST_PCT,
     futureMinutes: group.minutes,
+    settledBefore: Date.now() - SETTLED_MS,
     ...termsOf(group),
     period: { from, to: Infinity },
   }
@@ -453,6 +455,42 @@ async function futureTest(
  * had seen, and every change would be one more chance for luck.
  */
 const SETTLED_MS = 8 * DAY
+/** A little less and a little more of each part of an exit plan, one at a time. */
+const nearbyExits = (exit: ExitPlan): { label: string; exit: ExitPlan }[] =>
+  [0.8, 1.25].flatMap((times) => {
+    const word = times < 1 ? 'smaller' : 'larger'
+    return [
+      { label: `a ${word} stop`, exit: { ...exit, stopPct: exit.stopPct * times } },
+      ...(exit.takeProfits.length
+        ? [
+            {
+              label: `${word} targets`,
+              exit: {
+                ...exit,
+                takeProfits: exit.takeProfits.map((own) => ({ ...own, atPct: own.atPct * times })),
+              },
+            },
+          ]
+        : []),
+      {
+        label: times < 1 ? 'a shorter time' : 'a longer time',
+        exit: { ...exit, maxHoldMinutes: exit.maxHoldMinutes * times },
+      },
+    ]
+  })
+/** The settings next to its own that lose money. A real edge does not hang on one exact number. */
+export function weakNeighbour(
+  strategy: LabStrategy,
+  coins: Series[],
+  options: Options,
+): string | null {
+  const weak = nearbyExits(strategy.exit).find(({ exit }) => {
+    const trades = replay({ ...strategy, exit }, coins, options)
+    return trades.reduce((total, { resultPct }) => total + resultPct, 0) <= 0
+  })
+  return weak?.label ?? null
+}
+
 /** The plan of the loop: few ideas a day, so that luck gets few chances. */
 const MOST_IDEAS_A_DAY = 8
 
@@ -601,7 +639,15 @@ if (import.meta.main) {
       }
       const run = async (stage: Stage, period: typeof first, costPct: number, needed: number) => {
         const options = { costPct, ...termsOf(group), period }
-        const found = judge({ ...strategy, may }, coins, options, needed, others)
+        const result = judge({ ...strategy, may }, coins, options, needed, others)
+        // Only the first test was used to choose settings, so only there they can fit too well.
+        const weak =
+          stage === 'backtest-1' && result.hasPassed
+            ? weakNeighbour({ ...strategy, may }, coins, options)
+            : null
+        const found = weak
+          ? { ...result, hasPassed: false, why: `With ${weak} it loses money. ${result.why}` }
+          : result
         console.info(`${strategy.name}, ${stage}: ${describe(found)}`)
         await saveResult(writing, version, stage, found, Date.now())
         return found

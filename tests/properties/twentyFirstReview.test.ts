@@ -15,30 +15,28 @@ const buysFirst = (maxHoldMinutes: number): LabStrategy => ({
   ...{ name: 'First', wants: (_bars, index) => index === 0, exit: exitAfter(maxHoldMinutes) },
 })
 /** A price at each step of five minutes. */
-const coin = (mint: string, prices: number[]): Series => ({
+const coin = (mint: string, prices: number[], day = 0): Series => ({
   mint,
   bars: prices.map((price, index) => {
     const open = prices[index - 1] ?? price
     const [high, low] = [Math.max(open, price), Math.min(open, price)]
-    return { t: index * STEP, o: open, h: high, l: low, c: price, v: 1 }
+    return { t: day * 86_400_000 + index * STEP, o: open, h: high, l: low, c: price, v: 1 }
   }),
 })
 
 describe('two ways of selling on prices from after the change', () => {
+  // On ten different days, because one day of the market proves nothing.
   // Sold after 10 minutes: +3%. Held for 30: +5%, or the coin is gone by then.
   const stays = Array.from({ length: 40 }, (_, index) =>
-    coin(`Stays${index}`, [
-      100,
-      100,
-      103 + (index % 3) / 10,
-      104,
-      105,
-      105,
-      105 + (index % 2),
-      105,
-    ]),
+    coin(
+      `Stays${index}`,
+      [100, 100, 103 + (index % 3) / 10, 104, 105, 105, 105 + (index % 2), 105],
+      index % 10,
+    ),
   )
-  const gone = Array.from({ length: 30 }, (_, index) => coin(`Gone${index}`, [100, 100, 103, 103]))
+  const gone = Array.from({ length: 30 }, (_, index) =>
+    coin(`Gone${index}`, [100, 100, 103, 103], index % 10),
+  )
   const compare = (series: Series[]) => {
     const [longer, shorter] = pairedReplay(buysFirst(30), exitAfter(10), series, OPTIONS)
     return isProvenBetter(longer, shorter, 30)

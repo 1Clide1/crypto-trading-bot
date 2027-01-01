@@ -1,3 +1,4 @@
+import { RULES } from '../../shared/playbook.ts'
 import type { ExitPlan } from '../../shared/types.ts'
 import { replayGap } from './candles.ts'
 import type { CandleBar } from './candles.ts'
@@ -44,6 +45,8 @@ export interface Options {
   leastWonPct?: number
   /** How sure it has to be, in percent, that the average trade makes money. Missing: 95. */
   surePct?: number
+  /** Trades that closed after this may still change, so they do not count yet. */
+  settledBefore?: number
 }
 
 const EVER: Period = { from: -Infinity, to: Infinity }
@@ -82,7 +85,12 @@ function tradeFrom(
     },
     path,
   )
-  const sold = hits.reduce((total, { price, fraction }) => total + price * fraction, 0)
+  const sold = hits.reduce(
+    (total, { kind, price, fraction }) =>
+      total +
+      price * fraction * (kind === 'stop' || kind === 'trail' ? 1 - RULES.stopSlipPct / 100 : 1),
+    0,
+  )
   // Times without a trade have no candle. One from after the deadline proves that the coin lived on.
   const livedOn = allowed.some((bar) => bar.t >= deadline)
   const timedOut = futureMinutes && (livedOn || last.t + futureMinutes * MINUTE >= deadline)
@@ -209,34 +217,99 @@ export interface LabResult {
   coins: number
   averagePct: number | null
   wonPct: number | null
+  /** On how many different days it bought. Much on few days says little: all coins move together. */
+  days: number
   /** The real average is above this 19 times out of 20, or as often as was asked for. */
   surelyAbovePct: number | null
 }
-const DRAWS = 1_000
+const LEAST_DRAWS = 1_000
+const MOST_DRAWS = 20_000
+/** So many draws have to lie beyond the limit, or the limit itself would be luck. */
+const BEYOND = 50
+const DAY_MS = 24 * 60 * MINUTE
+/** With fewer different days, a good week of the whole market looks like a good strategy. */
+const LEAST_DAYS = 8
+/** A result has to survive without these. Otherwise a few lucky coins made all of it. */
+const BEST_COINS = 3
 const USUAL_SURE_PCT = 95
 
+const middleOf = (values: number[]) =>
+  values.toSorted((left, right) => left - right)[values.length >> 1] ?? 0
+/** Trades that share a coin, and trades that share a time: both move together. */
+export function groupings(trades: LabTrade[]): ((trade: LabTrade) => string)[] {
+  const stretchMs = Math.max(
+    DAY_MS,
+    middleOf(trades.map(({ openedAt, closedAt }) => closedAt - openedAt)),
+  )
+  return [({ mint }) => mint, ({ openedAt }) => String(Math.floor(openedAt / stretchMs))]
+}
+/** Few groups show less of what can happen than there is, so the limit moves away from the average. */
+export const widened = (average: number, limit: number, groups: number): number =>
+  average - (average - limit) * Math.sqrt(groups / (groups - 1)) * (1 + 1 / (groups - 1))
+
+const MOST_LOOKS = 40
 /**
- * Draws whole coins again and again, because trades in one coin move together. Counting them as
- * apart would make luck look like skill.
+ * Results are looked at only at moments fixed beforehand: once there are enough trades, and each
+ * time there are half as many more. Looking every day would find a lucky day sooner or later.
+ */
+export function fixedLook(most: number, needed: number): { size: number; look: number } | null {
+  const sizes = Array.from({ length: MOST_LOOKS }, (_, look) => Math.ceil(needed * 1.5 ** look))
+  const size = sizes.findLast((own) => own <= most)
+  return size === undefined ? null : { size, look: sizes.indexOf(size) + 1 }
+}
+/** Each try or look gets less room for luck than the one before. Together they get no more than one. */
+export const shareOf = (turn: number): number => 1 / (turn * (turn + 1))
+
+/**
+ * Draws whole coins again and again, because trades in one coin move together, and then whole days,
+ * because all coins move together. The worse of both counts. On random prices in which coins share
+ * the moves of the market, drawing only coins let half of all strategies pass.
  */
 export function measure(trades: LabTrade[], seed = 1, surePct: number = USUAL_SURE_PCT): LabResult {
-  const byCoin = [...Map.groupBy(trades, ({ mint }) => mint).values()].map((own) =>
-    own.map(({ resultPct }) => resultPct),
+  const results = trades.map(({ resultPct }) => resultPct)
+  const [byCoin, byTime] = groupings(trades).map((groupOf) =>
+    [...Map.groupBy(trades, groupOf).values()].map((own) => own.map(({ resultPct }) => resultPct)),
   )
-  const results = byCoin.flat()
-  const known = { trades: results.length, coins: byCoin.length }
-  if (!results.length) return { ...known, averagePct: null, wonPct: null, surelyAbovePct: null }
-  const random = randomFrom(seed)
-  const averages = Array.from({ length: DRAWS }, () =>
-    mean(byCoin.flatMap(() => byCoin[Math.floor(random() * byCoin.length)]!)),
-  ).toSorted((left, right) => left - right)
-  return {
-    ...known,
-    averagePct: mean(results),
-    wonPct: (results.filter((result) => result > 0).length / results.length) * 100,
-    surelyAbovePct:
-      byCoin.length > 1 ? averages[Math.round((DRAWS * (100 - surePct)) / 100)]! : null,
+  const known = {
+    ...{ trades: results.length, coins: byCoin!.length },
+    days: new Set(trades.map(({ openedAt }) => Math.floor(openedAt / DAY_MS))).size,
   }
+  if (!results.length) return { ...known, averagePct: null, wonPct: null, surelyAbovePct: null }
+  const average = mean(results)
+  const luck = (100 - surePct) / 100
+  const draws = Math.min(MOST_DRAWS, Math.max(LEAST_DRAWS, Math.ceil(BEYOND / luck)))
+  const limitOf = (groups: number[][]): number | null => {
+    if (groups.length < 2) return null
+    const random = randomFrom(seed)
+    const sums = groups.map((own) => ({ sum: mean(own) * own.length, count: own.length }))
+    const averages = Array.from({ length: draws }, () => {
+      const total = { sum: 0, count: 0 }
+      for (const own of sums.map(() => sums[Math.floor(random() * sums.length)]!)) {
+        total.sum += own.sum
+        total.count += own.count
+      }
+      return total.sum / total.count
+    }).toSorted((left, right) => left - right)
+    return widened(average, averages[Math.round(draws * luck)]!, groups.length)
+  }
+  const limits = [limitOf(byCoin!), limitOf(byTime!)]
+  return {
+    ...{ ...known, averagePct: average },
+    wonPct: (results.filter((result) => result > 0).length / results.length) * 100,
+    surelyAbovePct: limits.some((limit) => limit === null)
+      ? null
+      : Math.min(...limits.map((limit) => limit!)),
+  }
+}
+/** The average without the coins that made the most. */
+function averageWithoutBest(trades: LabTrade[]): number {
+  const coins = [...Map.groupBy(trades, ({ mint }) => mint).values()].toSorted(
+    (left, right) =>
+      right.reduce((sum, { resultPct }) => sum + resultPct, 0) -
+      left.reduce((sum, { resultPct }) => sum + resultPct, 0),
+  )
+  const rest = coins.slice(BEST_COINS).flat()
+  return rest.length ? mean(rest.map(({ resultPct }) => resultPct)) : 0
 }
 
 /** The same exits and about as many trades, but bought at a random moment. */
@@ -295,11 +368,20 @@ export function judge(
   tradesNeeded: number,
   others: Series[] = [],
 ): Judgement {
-  const { finished, missing, pending } = runTrades(strategy, series, options)
+  const all = runTrades(strategy, series, options)
+  const { missing, pending } = all
+  const settled = all.finished
+    .filter(({ closedAt }) => closedAt <= (options.settledBefore ?? Infinity))
+    .toSorted((left, right) => left.closedAt - right.closedAt)
+  // Only the test of the future is taken again and again, so only there the looks share their luck.
+  const look = options.futureMinutes ? fixedLook(settled.length, tradesNeeded) : null
+  const finished = look ? settled.slice(0, look.size) : settled
+  const usualSure = options.surePct ?? USUAL_SURE_PCT
+  const surePct = look ? 100 - (100 - usualSure) * shareOf(look.look) : usualSure
   const chance = measure(byChance(strategy, series, options))
   const ahead = looksAhead(strategy, series)
   const grade = (trades: LabTrade[]): Judgement => {
-    const result = measure(trades, 1, options.surePct)
+    const result = measure(trades, 1, surePct)
     const instead = Object.fromEntries(
       others.map((other) => [other.mint, insteadPct(trades, other, options.costPct)]),
     )
@@ -310,27 +392,31 @@ export function judge(
       ? 'It uses prices from after the moment it buys.'
       : result.trades < tradesNeeded
         ? `Only ${result.trades} of the ${tradesNeeded} trades it needs.`
-        : (result.averagePct ?? 0) <= 0
-          ? 'It loses money after costs.'
-          : (result.surelyAbovePct ?? 0) <= 0
-            ? 'Its profit may be luck.'
-            : (result.wonPct ?? 0) < (options.leastWonPct ?? 0)
-              ? `Only ${result.wonPct!.toFixed(0)}% of its trades won, and it needs ${options.leastWonPct}%.`
-              : (result.averagePct ?? 0) <= (chance.averagePct ?? -Infinity)
-                ? 'Buying at random did as well.'
-                : better
-                  ? `It did not beat holding ${better.mint}.`
-                  : null
+        : result.days < LEAST_DAYS
+          ? `It bought on only ${result.days} of the ${LEAST_DAYS} different days it needs.`
+          : (result.averagePct ?? 0) <= 0
+            ? 'It loses money after costs.'
+            : (result.surelyAbovePct ?? 0) <= 0
+              ? 'Its profit may be luck.'
+              : (result.wonPct ?? 0) < (options.leastWonPct ?? 0)
+                ? `Only ${result.wonPct!.toFixed(0)}% of its trades won, and it needs ${options.leastWonPct}%.`
+                : (result.averagePct ?? 0) <= (chance.averagePct ?? -Infinity)
+                  ? 'Buying at random did as well.'
+                  : better
+                    ? `It did not beat holding ${better.mint}.`
+                    : averageWithoutBest(trades) <= 0
+                      ? `Without its ${BEST_COINS} best coins it loses money.`
+                      : null
     return {
       ...result,
       chancePct: chance.averagePct,
       insteadPct: instead,
       months: monthsOf(trades),
       hasPassed: problem === null,
-      isKnown: result.trades >= tradesNeeded,
+      isKnown: result.trades >= tradesNeeded && result.days >= LEAST_DAYS,
       why:
         problem ??
-        `It made money after costs, and more than random buying. It is ${options.surePct ?? USUAL_SURE_PCT}% sure that this was not luck.`,
+        `It made money after costs, and more than random buying. It is ${usualSure}% sure that this was not luck.`,
     }
   }
   const found = grade(finished)

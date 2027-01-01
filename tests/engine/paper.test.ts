@@ -1,3 +1,4 @@
+import { RULES } from '../../shared/playbook.ts'
 import { describe, expect, it } from 'vitest'
 import { clipRoundTripCostPct } from '../../server/engine/fills.ts'
 import { buy, liquidationValue, sell } from '../../server/engine/paper.ts'
@@ -17,7 +18,7 @@ describe('paper fills and accounting', () => {
       id: 'b1',
     })
     expect(fill.price).toBeGreaterThan(1)
-    expect(fill.feeUsd).toBeCloseTo(100 * 0.01 + 0.1, 8)
+    expect(fill.feeUsd).toBeCloseTo((100 * 0.01 + 0.1) * RULES.costMargin, 8)
     expect(position.costUsd).toBe(100)
     expect(fill.netUsd).toBe(100)
   })

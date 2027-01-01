@@ -85,7 +85,15 @@ describe('in the database', () => {
     const { database } = postgres.connect()
     const lab = { strategyId: 'lab-scalp', name: 'Scalp', style: 'day', versionId: 'root' } as const
     const result = {
-      ...{ trades: 1, coins: 1, averagePct: 1, wonPct: 1, surelyAbovePct: 0, chancePct: 0 },
+      ...{
+        trades: 1,
+        coins: 1,
+        days: 9,
+        averagePct: 1,
+        wonPct: 1,
+        surelyAbovePct: 0,
+        chancePct: 0,
+      },
       ...{ insteadPct: {}, hasPassed: false, isKnown: true, why: '', months: [] },
     }
     await saveResult(database, lab, 'backtest-1', result, NOON)
