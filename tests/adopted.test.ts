@@ -101,7 +101,7 @@ describe('in the database', () => {
     await save('second', scalp!.exit, false, NOON + 1)
     const rows = await database.selectFrom('improvements').select('id').orderBy('at').execute()
     expect(await adoptedChanges(database)).toEqual([])
-    for (const { id } of rows) await adopt(database, id, 'It won again.', NOON + 5)
+    for (const { id } of rows) await adopt(database, id, scalp!.exit, 'It won again.', NOON + 5)
     expect(await adoptedChanges(database)).toEqual([
       { root: 'root', exit: CLOSER, since: NOON + 5, why: 'It won again.' },
     ])

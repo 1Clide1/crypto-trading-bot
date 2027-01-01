@@ -101,14 +101,16 @@ const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0)
 const averageOf = (trades: LabTrade[]) => mean(trades.map(({ resultPct }) => resultPct))
 /** So many draws have to lie beyond the limit, or the limit itself would be luck. */
 const BEYOND = 50
-const MOST_DRAWS = 40_000
+const MOST_DRAWS = 500_000
+/** With fewer draws beyond the limit than this, nobody can say how sure it is. */
+const LEAST_BEYOND = 10
 /**
  * How often luck may pass. All ideas for one strategy are decided on the same prices, so each gets
  * less room than the one before. Together they stay under 5%, however many there are.
  */
 export const luckFor = (tried: number): number => 0.05 / (tried * (tried + 1))
 
-/** How much better the new results surely are, drawing whole coins. null: nothing to compare. */
+/** How much better the new results surely are, drawing whole coins. null: nobody can tell. */
 export function surelyBetterBy(next: LabTrade[], now: LabTrade[], tried = 1): number | null {
   const sums = new Map<string, { after: number; afters: number; before: number; befores: number }>()
   const sumOf = (mint: string) => {
@@ -130,6 +132,7 @@ export function surelyBetterBy(next: LabTrade[], now: LabTrade[], tried = 1): nu
   if (coins.length < 2) return null
   const luck = luckFor(tried)
   const draws = Math.min(MOST_DRAWS, Math.ceil(BEYOND / luck))
+  if (draws * luck < LEAST_BEYOND) return null
   const random = randomFrom(1)
   const gains = Array.from({ length: draws }, () => {
     const total = { after: 0, afters: 0, before: 0, befores: 0 }
@@ -210,22 +213,41 @@ export function tryOne({
     ? {
         ...known,
         isBetter: true,
-        why: `Better on older and on newer prices, ${(100 * (1 - luckFor(tried))).toFixed(1)}% sure.`,
+        // Rounded down, because nothing here is ever 100% sure.
+        why: `Better on older and on newer prices, ${(Math.floor(1_000 * (1 - luckFor(tried))) / 10).toFixed(1)}% sure.`,
       }
     : { ...known, isBetter: false, why: 'It did better on newer prices too, but that may be luck.' }
 }
 
-/** Whether a change that was kept did worse than what it replaced, on prices from after it began. */
+const MOST_LOOKS = 40
+/**
+ * Results are looked at only at moments fixed beforehand: once there are enough trades, and each
+ * time there are half as many more. Looking every day would find a lucky day sooner or later.
+ */
+function lastLook(after: LabTrade[], before: LabTrade[], needed: number) {
+  const most = Math.min(after.length, before.length)
+  const sizes = Array.from({ length: MOST_LOOKS }, (_, look) => Math.ceil(needed * 1.5 ** look))
+  const size = sizes.findLast((own) => own <= most)
+  if (size === undefined) return null
+  const endOf = (trades: LabTrade[]) =>
+    trades.map(({ closedAt }) => closedAt).toSorted((left, right) => left - right)[size - 1]!
+  const until = Math.max(endOf(after), endOf(before))
+  const upTo = (trades: LabTrade[]) => trades.filter(({ closedAt }) => closedAt <= until)
+  return { after: upTo(after), before: upTo(before), look: sizes.indexOf(size) + 1 }
+}
+
+/** Whether a change did worse than what it replaced, on prices from after it began. */
 export function isRegretted(after: LabTrade[], before: LabTrade[], needed: number): boolean {
-  if (after.length < needed || before.length < needed) return false
-  return averageOf(after) <= averageOf(before)
+  const seen = lastLook(after, before, needed)
+  return seen !== null && averageOf(seen.after) < averageOf(seen.before)
 }
 
 /**
- * Whether it won, 95% sure, on prices nobody had when it was found. Only then may the desk use it.
- * This is asked again every day, so luck gets more than one chance. `isRegretted` undoes that later.
+ * Whether it makes money, and surely more than the other, on prices nobody had when it was found.
+ * Each look gets less room for luck than the one before, so all of them together stay under 5%.
  */
 export function isProvenBetter(after: LabTrade[], before: LabTrade[], needed: number): boolean {
-  if (after.length < needed || before.length < needed) return false
-  return (surelyBetterBy(after, before) ?? 0) > 0
+  const seen = lastLook(after, before, needed)
+  if (!seen || averageOf(seen.after) <= 0) return false
+  return (surelyBetterBy(seen.after, seen.before, seen.look) ?? 0) > 0
 }

@@ -4,13 +4,13 @@ import { SURE_PCT, leastWinRate } from '../shared/profit.ts'
 import { MIN_MCAP_USD } from '../shared/coinRules.ts'
 import { databaseConfig, openDatabase } from './db/connect.ts'
 import type { Database } from './db/connect.ts'
-import { readSeries } from './db/candles.ts'
+import { blindFrom, readSeries } from './db/candles.ts'
 import { modelIdeas, saveLabInfos } from './db/labIdeas.ts'
 import type { LabInfo, ModelIdea } from './agents/ideas.ts'
 import {
   adopt,
   adoptedChanges,
-  keptChange,
+  keptChanges,
   saveAttempt,
   triedBefore,
   triesOf,
@@ -22,7 +22,8 @@ import {
   finishBlindTurn,
   finishRun,
   fixedSince,
-  moveOnWhenUsedUp,
+  hasPassedAll,
+  moveOnWhenReady,
   saveResult,
   takeBlindTurn,
 } from './db/labResults.ts'
@@ -413,31 +414,53 @@ async function futureTest(
 /** The plan of the loop: few ideas a day, so that luck gets few chances. */
 const MOST_IDEAS_A_DAY = 8
 
-/** The strategy as it is now: with the last change that was kept, unless that turned out worse. */
+/**
+ * The strategy as the loop has it now: with the last change that was kept, unless that turned out
+ * worse. Ideas build on each other, so a strategy may get better in several steps. The paper pool
+ * only gets a change that passed every test itself and also beats what the pool uses now.
+ */
 export async function currentOf(
   database: Database,
   group: Group,
   strategy: LabStrategy,
-  { coins, mayOnceMet }: Pick<Market, 'coins' | 'mayOnceMet'>,
+  market: Pick<Market, 'coins' | 'mayOnceMet'>,
   now: number,
 ): Promise<LabStrategy> {
-  const kept = await keptChange(database, versionOf(idOf(strategy.name), strategy, group))
-  if (!kept) return strategy
-  const options = {
-    ...{ costPct: COST_PCT, isOnce: group.isOnce, period: { from: kept.since, to: Infinity } },
+  const strategyId = idOf(strategy.name)
+  const needed = group.needed[3]
+  const changes = await keptChanges(database, versionOf(strategyId, strategy, group))
+  const [newest] = changes
+  if (!newest) return strategy
+  const since = (from: number, exit: ExitPlan) =>
+    replay({ ...strategy, exit, may: market.mayOnceMet }, market.coins, {
+      ...{ costPct: COST_PCT, isOnce: group.isOnce, period: { from, to: Infinity } },
+    })
+  const undoIt = async (id: string, than: string) => {
+    await undo(database, id, `On prices from after the change it did worse than ${than}.`, now)
+    return currentOf(database, group, strategy, market, now)
   }
-  const [after, before] = [kept.exit, kept.before].map((exit) =>
-    replay({ ...strategy, exit, may: mayOnceMet }, coins, options),
-  )
-  if (!isRegretted(after!, before!, group.needed[3])) {
-    if (!kept.isAdopted && isProvenBetter(after!, before!, group.needed[3])) {
-      const why = `Also better on ${after!.length} trades from after it was found. The desk sells this way now.`
-      await adopt(database, kept.id, why, now)
-    }
-    return { ...strategy, exit: kept.exit }
+  const deployed = changes.find(({ inUse }) => inUse !== null)
+  if (deployed?.inUse) {
+    // Only what came after it was put to use counts, so earlier wins cannot hide later losses.
+    const { since: from, instead } = deployed.inUse
+    if (isRegretted(since(from, deployed.exit), since(from, instead), needed))
+      return undoIt(deployed.id, 'what the desk used before')
   }
-  await undo(database, kept.id, 'On prices from after the change it did worse than before.', now)
-  return currentOf(database, group, strategy, { coins, mayOnceMet }, now)
+  if (newest.inUse) return { ...strategy, exit: newest.exit }
+  const after = since(newest.since, newest.exit)
+  if (isRegretted(after, since(newest.since, newest.before), needed))
+    return undoIt(newest.id, 'before')
+  const used = deployed?.exit ?? strategy.exit
+  const version = versionOf(strategyId, { ...strategy, exit: newest.exit }, group)
+  if (
+    isProvenBetter(after, since(newest.since, used), needed) &&
+    (await hasPassedAll(database, version))
+  ) {
+    const why =
+      'It passed every test, makes money, and did better on prices from after it was found. The desk sells this way now.'
+    await adopt(database, newest.id, used, why, now)
+  }
+  return { ...strategy, exit: newest.exit }
 }
 
 /** What the desk may use now. Checked against the strategies as they are written today. */
@@ -505,7 +528,7 @@ if (import.meta.main) {
   const reading = openDatabase(config, 'agents', APP_DATABASE)
   const writing = openDatabase(config, 'app', APP_DATABASE)
   const now = Date.now()
-  const periods = stagesOf(now - 183 * DAY, now)
+  const periods = stagesOf(now - 183 * DAY, (await blindFrom(writing, now)).getTime())
   const { first, second } = periods
   const ideas = (await modelIdeas(writing))?.ideas ?? []
   const infos: LabInfo[] = []
@@ -547,8 +570,8 @@ if (import.meta.main) {
         )
     }
   }
-  if (await moveOnWhenUsedUp(writing, Date.now()))
-    console.info('The hidden prices were used up. Newer ones are hidden now.')
+  if (await moveOnWhenReady(writing, Date.now()))
+    console.info('The hidden prices are normal ones now. Newer ones are hidden instead.')
   await saveLabInfos(writing, infos, Date.now())
   await finishRun(writing, Date.now())
   console.info(

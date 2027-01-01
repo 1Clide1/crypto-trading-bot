@@ -141,6 +141,15 @@ export async function testResults(database: Database): Promise<TestResult[]> {
   }))
 }
 
+const STAGES: Stage[] = ['backtest-1', 'backtest-2', 'blind', 'future']
+/** Whether the newest result of every test was a pass. */
+export async function hasPassedAll(database: Database, versionId: string): Promise<boolean> {
+  const { rows } = await sql<{ stage: Stage; has_passed: boolean }>`
+    select distinct on (stage) stage, has_passed from backtests
+    where strategy_version_id = ${versionId} order by stage, at desc`.execute(database)
+  return STAGES.every((stage) => rows.some((row) => row.stage === stage && row.has_passed))
+}
+
 /**
  * Gives a version its only try at the hidden prices, or says why not. The try is used up and the
  * expectation is saved before the prices are read, so a crash cannot give a second one.
@@ -212,10 +221,10 @@ export async function finishBlindTurn(
 }
 
 /**
- * Once enough versions saw the hidden prices they become normal ones, and what was recorded since is
- * hidden instead. Nothing happens before that.
+ * Once as much time was recorded since, the hidden prices become normal ones and the newer ones are
+ * hidden instead. Also when few versions saw them: otherwise the loop would never get newer prices.
  */
-export async function moveOnWhenUsedUp(database: Database, now: number): Promise<boolean> {
+export async function moveOnWhenReady(database: Database, now: number): Promise<boolean> {
   return database.transaction().execute(async (trx) => {
     const block = await trx
       .selectFrom('blind.blocks')
@@ -224,7 +233,7 @@ export async function moveOnWhenUsedUp(database: Database, now: number): Promise
       .orderBy('from_at')
       .forUpdate()
       .executeTakeFirst()
-    if (!block || block.versions_tested < MOST_VERSIONS) return false
+    if (!block) return false
     // Too short a time holds too few trades, and would waste the only try of every version.
     const [from, to] = [block.from_at.getTime(), block.to_at.getTime()]
     if (now - to < to - from) return false

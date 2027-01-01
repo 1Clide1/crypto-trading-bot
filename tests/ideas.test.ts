@@ -83,6 +83,16 @@ describe('ideas of a model', () => {
     expect(asked).not.toContain('Hidden.')
     expect(asked).not.toContain('blind')
   })
+  it('come from a question that gives no result of newer prices away', () => {
+    const later = (stage: TestResult['stage'], hasPassed: boolean | null): TestResult => ({
+      ...{ strategy: 'Dip', style: 'day', stage, at: 1, hasPassed, trades: 201, averagePct: 2.5 },
+      why: 'March was good.',
+    })
+    const asked = ideasRequest([DIP], [later('backtest-2', false), later('future', null)])
+    expect(asked).toContain('{"stage":"backtest-2","passed":false}')
+    expect(asked).toContain('{"stage":"future","passed":"not known yet"}')
+    for (const secret of ['201', '2.5', 'March']) expect(asked).not.toContain(secret)
+  })
   it('are asked of the leading model, counted, and missing when it fails', async () => {
     const usage = new UsageTracker(new Store(':memory:'))
     usage.setConfigured('claude', true)

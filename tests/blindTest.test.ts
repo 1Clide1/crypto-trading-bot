@@ -3,7 +3,7 @@ import {
   MOST_VERSIONS,
   finishBlindTurn,
   fixedSince,
-  moveOnWhenUsedUp,
+  moveOnWhenReady,
   saveResult,
   takeBlindTurn,
   testResults,
@@ -84,7 +84,7 @@ it('hides newer prices once enough versions saw the old ones', async () => {
   const names = Array.from({ length: MOST_VERSIONS }, (_, index) => `v${index}`)
   for (const name of names) {
     const { database, take } = await setup([true, true], name)
-    expect(await moveOnWhenUsedUp(database, later)).toBe(false)
+    expect(await moveOnWhenReady(database, later - DAY)).toBe(false)
     await expect(take()).resolves.toMatchObject({ lowPct: 1 })
   }
   const { database, take } = await setup([true, true], 'late')
@@ -92,12 +92,19 @@ it('hides newer prices once enough versions saw the old ones', async () => {
     refused: `${MOST_VERSIONS} versions have used these hidden prices.`,
   })
   // Not before the new prices cover as much time as the old ones.
-  expect(await moveOnWhenUsedUp(database, later - DAY)).toBe(false)
-  expect(await moveOnWhenUsedUp(database, later)).toBe(true)
+  expect(await moveOnWhenReady(database, later - DAY)).toBe(false)
+  expect(await moveOnWhenReady(database, later)).toBe(true)
   expect(await postgres.count(`candles where at = '2026-12-05'`)).toBe(1)
   expect(await postgres.count(`blind.candles where at = '2027-01-05'`)).toBe(1)
   expect(await postgres.count('blind.candles')).toBe(1)
   await expect(take()).resolves.toEqual({ from: NOW, to: later, lowPct: 1 })
+})
+it('moves on without five tries, or the loop would never see newer prices again', async () => {
+  const { database, take } = await setup([true, true], 'only')
+  const end = NOW + 30 * DAY
+  expect(await moveOnWhenReady(database, end - DAY)).toBe(false)
+  expect(await moveOnWhenReady(database, end)).toBe(true)
+  expect(await take()).toMatchObject({ from: NOW, to: end })
 })
 it('shows the latest test of the newest version, and knows when prices became new to it', async () => {
   const { database } = await setup([true, false], 'old')

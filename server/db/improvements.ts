@@ -10,6 +10,8 @@ const change = z.looseObject({
   ...{ root: z.string(), exit: exitPlan, before: exitPlan },
   /** When it had also won on prices from after it. The paper pool uses it from then on. */
   adoptedAt: z.number().optional(),
+  /** What the paper pool used until then. */
+  instead: exitPlan.optional(),
 })
 
 export interface Kept {
@@ -19,21 +21,23 @@ export interface Kept {
   before: ExitPlan
   /** Prices from after this moment are new to it. */
   since: number
-  isAdopted: boolean
+  /** Since when the paper pool uses it, and what it used before. null: it does not. */
+  inUse: { since: number; instead: ExitPlan } | null
 }
-/** The newest change to a strategy that still holds. A strategy that was rewritten has none. */
-export async function keptChange(database: Database, root: string): Promise<Kept | null> {
-  const row = await database
+/** The changes to a strategy that still hold, the newest first. A rewritten strategy has none. */
+export async function keptChanges(database: Database, root: string): Promise<Kept[]> {
+  const rows = await database
     .selectFrom('improvements')
     .select(['id', 'change', 'at'])
     .where('status', '=', 'kept')
     .where(sql<string>`change ->> 'root'`, '=', root)
     .orderBy('at', 'desc')
-    .executeTakeFirst()
-  if (!row) return null
-  const { exit, before, adoptedAt } = change.parse(row.change)
-  const since = row.at.getTime()
-  return { id: row.id, exit, before, since, isAdopted: adoptedAt !== undefined }
+    .execute()
+  return rows.map(({ id, at, change: saved }) => {
+    const { exit, before, adoptedAt, instead = before } = change.parse(saved)
+    const inUse = adoptedAt === undefined ? null : { since: adoptedAt, instead }
+    return { id, exit, before, since: at.getTime(), inUse }
+  })
 }
 
 /** Which of these were tried before, whatever came of it. */
@@ -93,11 +97,18 @@ export async function undo(database: Database, id: string, why: string, now: num
     .execute()
 }
 
-export async function adopt(database: Database, id: string, why: string, now: number) {
+/** The paper pool uses it from now on, instead of what it used until now. */
+export async function adopt(
+  database: Database,
+  id: string,
+  instead: ExitPlan,
+  why: string,
+  now: number,
+) {
   await database
     .updateTable('improvements')
     .set({
-      change: sql`change || jsonb_build_object('adoptedAt', ${now}::float8)`,
+      change: sql`change || jsonb_build_object('adoptedAt', ${now}::float8, 'instead', ${JSON.stringify(instead)}::jsonb)`,
       ...{ reason: why, finished_at: new Date(now) },
     })
     .where('id', '=', id)

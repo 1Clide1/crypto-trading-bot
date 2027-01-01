@@ -171,7 +171,11 @@ describe('one trade', () => {
 })
 
 it('leaves the newest fifth of the time out of both tests', () => {
-  expect(stagesOf(0, 100)).toEqual({ first: { from: 0, to: 60 }, second: { from: 60, to: 80 } })
+  expect(stagesOf(0, 80)).toEqual({ first: { from: 0, to: 60 }, second: { from: 60, to: 80 } })
+  // The start moves on with the days, the hidden part does not, so the second part never runs dry.
+  const later = stagesOf(37, 80).second
+  expect(later.to).toBe(80)
+  expect(later.to - later.from).toBeCloseTo(10.75)
 })
 it('is less sure when all trades are in a few coins', () => {
   const trade = (mint: string, resultPct: number) => ({ mint, resultPct, openedAt: 0, closedAt: 1 })

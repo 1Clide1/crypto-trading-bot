@@ -261,8 +261,11 @@ export function judge(
   }
 }
 
-/** Oldest 60% to tune on, the next 20% unchanged. The newest 20% is kept back for the blind test. */
-export function stagesOf(from: number, to: number): { first: Period; second: Period } {
-  const at = (share: number) => from + (to - from) * share
-  return { first: { from, to: at(0.6) }, second: { from: at(0.6), to: at(0.8) } }
+/**
+ * The oldest three quarters to tune on, the rest unchanged. It ends where the hidden prices begin:
+ * counted from today, the second part would move into them day by day until nothing was left of it.
+ */
+export function stagesOf(from: number, hiddenFrom: number): { first: Period; second: Period } {
+  const middle = from + (hiddenFrom - from) * 0.75
+  return { first: { from, to: middle }, second: { from: middle, to: hiddenFrom } }
 }

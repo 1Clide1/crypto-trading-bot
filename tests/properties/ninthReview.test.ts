@@ -3,7 +3,7 @@ import { CandleLog, PAGE } from '../../server/candleLog.ts'
 import {
   MOST_VERSIONS,
   finishBlindTurn,
-  moveOnWhenUsedUp,
+  moveOnWhenReady,
   saveResult,
   takeBlindTurn,
 } from '../../server/db/labResults.ts'
@@ -55,7 +55,7 @@ describe('the blind test', () => {
   it('does not move on to an hour of hidden prices, where every try would be wasted', async () => {
     for (const index of Array(MOST_VERSIONS).keys()) await takeTurn(`v${index}`)
     const { database } = postgres.connect()
-    expect(await moveOnWhenUsedUp(database, NOW + HOUR)).toBe(false)
+    expect(await moveOnWhenReady(database, NOW + HOUR)).toBe(false)
   })
 })
 

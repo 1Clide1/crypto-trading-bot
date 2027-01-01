@@ -1,15 +1,23 @@
 import * as fc from 'fast-check'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { improvements, keptChange, saveAttempt } from '../server/db/improvements.ts'
-import { saveResult, testResults } from '../server/db/labResults.ts'
+import {
+  adoptedChanges,
+  improvements,
+  keptChanges,
+  saveAttempt,
+} from '../server/db/improvements.ts'
+import type { Database } from '../server/db/connect.ts'
+import { addVersion, saveResult, testResults } from '../server/db/labResults.ts'
 import {
   exitIdeas,
+  isProvenBetter,
   isRegretted,
   luckFor,
   surelyBetterBy,
   tryOne,
 } from '../server/engine/improve.ts'
 import type { Attempt } from '../server/engine/improve.ts'
+import type { Stage } from '../server/db/labResults.ts'
 import type { Judgement, LabStrategy, LabTrade, Series } from '../server/engine/lab.ts'
 import { currentOf, improve, versionOf } from '../server/lab.ts'
 import type { Group } from '../server/lab.ts'
@@ -140,6 +148,36 @@ describe('better or lucky', () => {
     expect(isRegretted(many(1), many(2), 30)).toBe(true)
     expect(isRegretted(many(2), many(1), 30)).toBe(false)
     expect(isRegretted(many(1, 29), many(2), 30)).toBe(false)
+    // The same is no reason to go back.
+    expect(isRegretted(many(2), many(2), 30)).toBe(false)
+  })
+  it('is never proven while it loses money, however much less than before', () => {
+    const coins = (resultPct: number) =>
+      Array.from({ length: 200 }, (_, index) => ({
+        ...{ mint: `M${index}`, openedAt: index, closedAt: index + 1 },
+        resultPct: resultPct + (index % 5) / 100,
+      }))
+    expect(isProvenBetter(coins(-1), coins(-2), 200)).toBe(false)
+    expect(isProvenBetter(coins(1), coins(-2), 200)).toBe(true)
+  })
+  it('is only looked at when there are half as many trades more', () => {
+    const coins = (count: number, late: number) =>
+      Array.from({ length: count }, (_, index) => ({
+        ...{ mint: `M${index}`, openedAt: index, closedAt: index + 1 },
+        resultPct: index < 200 ? 1 : late,
+      }))
+    const before = (count: number) => coins(count, 0).map((own) => ({ ...own, resultPct: 0 }))
+    // From the 200th on it loses a lot, but that is only looked at once there are 300.
+    expect(isRegretted(coins(299, -50), before(299), 200)).toBe(false)
+    expect(isRegretted(coins(300, -50), before(300), 200)).toBe(true)
+  })
+  it('says nobody can tell after too many ideas, and never 100% sure', () => {
+    const coins = Array.from({ length: 30 }, (_, index) => ({
+      ...{ mint: `M${index}`, openedAt: 0, closedAt: 1, resultPct: 5 },
+    }))
+    const worse = coins.map((own) => ({ ...own, resultPct: 1 }))
+    expect(surelyBetterBy(coins, worse, 20)).toBeCloseTo(4)
+    expect(surelyBetterBy(coins, worse, 80)).toBeNull()
   })
 })
 
@@ -179,7 +217,7 @@ describe('the first loop', { timeout: 60_000 }, () => {
   it('keeps a better way of selling, uses it from then on, and tries nothing twice', async () => {
     const { database, go } = await setup()
     expect(await go()).toMatchObject({ isBetter: true })
-    const kept = await keptChange(database, ROOT)
+    const [kept] = await keptChanges(database, ROOT)
     expect(kept).toMatchObject({ exit: { maxHoldMinutes: 240 }, before: EXIT, since: START })
     const quiet = { coins: [], mayOnceMet: always }
     const current = await currentOf(database, GROUP, STRATEGY, quiet, START)
@@ -216,7 +254,91 @@ describe('the first loop', { timeout: 60_000 }, () => {
     )
     expect(back.exit).toEqual(EXIT)
     expect(await improvements(database)).toMatchObject([{ status: 'undone' }])
-    expect(await keptChange(database, ROOT)).toBeNull()
+    expect(await keptChanges(database, ROOT)).toEqual([])
+  })
+  describe('reaches the paper pool', () => {
+    const hold = (hours: number): ExitPlan => ({ ...EXIT, maxHoldMinutes: hours * 60 })
+    const after = (rise: number, from: number) =>
+      market(6, 1_000, rise).map(({ mint, bars }) => ({
+        mint,
+        bars: bars.map((bar) => ({ ...bar, t: bar.t + from + HOUR })),
+      }))
+    const look = (database: Database, coins: Series[], at: number) =>
+      currentOf(database, GROUP, STRATEGY, { coins, mayOnceMet: always }, at)
+    const keep = async (database: Database, before: ExitPlan, exit: ExitPlan, at: number) => {
+      const toVersion = versionOf('lab-tide', { ...STRATEGY, exit }, GROUP)
+      await addVersion(database, {
+        strategyId: 'lab-tide',
+        name: STRATEGY.name,
+        style: 'swing',
+        versionId: toVersion,
+      })
+      await saveAttempt(
+        database,
+        { root: ROOT, fromVersion: ROOT, toVersion, before },
+        { label: 'x', exit, isBetter: true, why: '', averagePct: 1, beforePct: 0, trades: 60 },
+        at,
+      )
+      return async (stages: Stage[]) => {
+        for (const stage of stages)
+          await saveResult(
+            database,
+            { strategyId: 'lab-tide', name: STRATEGY.name, style: 'swing', versionId: toVersion },
+            stage,
+            { ...result, hasPassed: true },
+            at,
+          )
+      }
+    }
+    const ALL_TESTS: Stage[] = ['backtest-1', 'backtest-2', 'blind', 'future']
+    const inUse = async (database: Database) =>
+      (await adoptedChanges(database)).map(({ exit }) => exit.maxHoldMinutes / 60)
+
+    it('only when it passed every test itself', async () => {
+      const { database } = await setup()
+      const pass = await keep(database, EXIT, hold(4), START)
+      const [coins, later] = [after(2, START), START + 2_000 * HOUR]
+      await pass(['backtest-1', 'backtest-2', 'future'])
+      await look(database, coins, later)
+      expect(await inUse(database)).toEqual([])
+      await pass(['blind'])
+      await look(database, coins, later)
+      expect(await inUse(database)).toEqual([4])
+    })
+    it('only when it beats what the pool uses, not just the idea before it', async () => {
+      const { database } = await setup()
+      await (
+        await keep(database, EXIT, hold(4), START)
+      )(ALL_TESTS)
+      await look(database, after(2, START), START + 2_000 * HOUR)
+      await keep(database, hold(4), hold(7), START + 1)
+      await (
+        await keep(database, hold(7), hold(5), START + 2)
+      )(ALL_TESTS)
+      const now = await look(database, after(2, START), START + 2_000 * HOUR)
+      // Five hours beat seven, so the search goes on from there. Four are still better.
+      expect(now.exit).toEqual(hold(5))
+      expect(await inUse(database)).toEqual([4])
+    })
+    it('and leaves it again when it does worse there, also while a newer idea waits', async () => {
+      const { database } = await setup()
+      await (
+        await keep(database, EXIT, hold(4), START)
+      )(ALL_TESTS)
+      const adoptedAt = START + 1_002 * HOUR
+      const early = after(2, START)
+      await look(database, early, adoptedAt)
+      expect(await inUse(database)).toEqual([4])
+      await keep(database, hold(4), hold(3), adoptedAt + 1)
+      // Since then it falls first and rises later.
+      const turned = after(-2, adoptedAt)
+      const all = early.map(({ mint, bars }, coin) => ({
+        mint,
+        bars: [...bars, ...turned[coin]!.bars],
+      }))
+      await look(database, all, adoptedAt + 2_000 * HOUR)
+      expect(await inUse(database)).toEqual([])
+    })
   })
   it('stops after eight ideas in a day', async () => {
     const { database, go } = await setup()
