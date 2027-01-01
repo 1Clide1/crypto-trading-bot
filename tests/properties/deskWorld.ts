@@ -5,7 +5,7 @@ import { Desk } from '../../server/desk.ts'
 import type { DeskDeps } from '../../server/desk.ts'
 import { engine as real } from '../../server/engine/index.ts'
 import { Store } from '../../server/store.ts'
-import type { Candidate, JudgeAnswer, PriceTick, ProviderId } from '../../shared/types.ts'
+import type { Candidate, JudgeAnswer, PriceTick, ProviderId, Settings } from '../../shared/types.ts'
 import { candidate, win } from '../engine/helpers.ts'
 
 export const NOON = new Date(2026, 11, 30, 12).getTime()
@@ -51,6 +51,8 @@ export class DeskWorld {
   command: unknown = null
   openPage: string | null = null
   costPct: DeskDeps['costPct'] = async () => 1
+  /** Most rules about models only matter while they decide. */
+  trader: Settings['trader'] = 'ai'
   store = new Store(':memory:')
   usage = new UsageTracker(this.store)
   asked: { mint: string; reply: (verdicts: Verdicts) => void }[] = []
@@ -96,7 +98,7 @@ export class DeskWorld {
     } as unknown as DeskDeps['terminal']['state']
   }
   #open(): Desk {
-    return new Desk({
+    const desk = new Desk({
       store: this.store,
       ...(this.live ? { live: this.live } : {}),
       usage: this.usage,
@@ -139,6 +141,8 @@ export class DeskWorld {
         showCoin: async () => null,
       },
     })
+    desk.settings = { ...desk.settings, trader: this.trader }
+    return desk
   }
   async scan() {
     void this.desk.scan()

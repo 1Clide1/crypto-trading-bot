@@ -24,6 +24,7 @@ const NOON = Date.UTC(2026, 11, 30, 12)
 const nothing = { held: new Set<string>(), bought: new Set<string>(), benched: new Set<string>() }
 const settingsWith = (access: LaunchpadAccess): Settings => ({
   ...DEFAULT_SETTINGS,
+  trader: 'ai',
   minScore: 0,
   launchpads: { 'pump-fun': access },
 })

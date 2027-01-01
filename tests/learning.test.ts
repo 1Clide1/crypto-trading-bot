@@ -233,12 +233,14 @@ describe('what the agents are told', () => {
     expect(asked(['pullback'])).toContain('"starting_odds":0.5}')
   })
   it('uses the same rules on the page, in the prompt and in the code', () => {
-    const rules = playbook({ ...DEFAULT_SETTINGS, minConfidence: 0.65 }).flatMap(
+    const rules = playbook({ ...DEFAULT_SETTINGS, trader: 'ai', minConfidence: 0.65 }).flatMap(
       (part) => part.rules,
     )
     expect(rules.join()).toContain('at least 65%')
     for (const rule of rules)
-      expect(pilotPrompt({ ...DEFAULT_SETTINGS, minConfidence: 0.65 })).toContain(rule)
+      expect(pilotPrompt({ ...DEFAULT_SETTINGS, trader: 'ai', minConfidence: 0.65 })).toContain(
+        rule,
+      )
     const strict = playbook({ ...DEFAULT_SETTINGS, practiceBuys: false })
     expect(JSON.stringify(strict)).not.toMatch(/practice/i)
   })
@@ -260,7 +262,8 @@ function trader(
 ) {
   const market = { now: NOON, price: 1 }
   const store = new Store(':memory:')
-  store.saveSettings({ ...DEFAULT_SETTINGS, ...changes })
+  // The models decide here, unless a test says that the bot does.
+  store.saveSettings({ ...DEFAULT_SETTINGS, trader: 'ai', ...changes })
   const usage = new UsageTracker(store)
   usage.setConfigured('claude', true)
   usage.setConfigured('grok', true)
@@ -644,6 +647,12 @@ describe('a strategy that is not proven yet', () => {
     expect((await scan(world))[0]).not.toHaveProperty('isPractice')
     expect(world.live.paperBought).toHaveBeenCalledTimes(1)
     expect(await scan(trader(0.55))).toEqual([])
+  })
+  it('is never copied with real money when only the bot bought it', async () => {
+    const world = trader(0.7, {}, { trader: 'bot' })
+    expect((await scan(world))[0]).not.toHaveProperty('isPractice')
+    expect(world.judge).not.toHaveBeenCalled()
+    expect(world.live.paperBought).not.toHaveBeenCalled()
   })
   it('sells again when the second model finds manipulation too late, and tells real money nothing', async () => {
     const world = trader(0.7)

@@ -81,7 +81,9 @@ export function playbook(settings: Settings): { title: string; rules: string[] }
     {
       title: 'Who does what',
       rules: [
-        'Claude is quicker, so once a coin is chosen it decides every buy and every early sale. It also runs the screen.',
+        settings.trader === 'bot'
+          ? 'A bot buys and sells by the rules of the strategy in charge, and nothing else. It uses no AI. The models look for coins, choose the strategy and test. You can let them decide instead under Settings, Trading.'
+          : 'Claude is quicker, so once a coin is chosen it decides every buy and every early sale. It also runs the screen.',
         `Grok decides what the feed looks for and how it is filtered; Claude steps in if Grok gets stuck. Grok also checks each coin for manipulation while Claude decides. It can block a buy. If it takes longer than ${RULES.secondOpinionSeconds} seconds, Claude goes ahead on paper, and the coin is sold again if Grok then objects.`,
         'Real money stays locked until paper trading has proven a strategy. After that it copies a trade only when both have checked it.',
         'If one of them runs out of usage, the other does both jobs.',
@@ -114,7 +116,9 @@ export function playbook(settings: Settings): { title: string; rules: string[] }
         `Only coins worth ${usd(settings.minMcapUsd)} to ${usd(settings.maxMcapUsd)}, with at least ${usd(settings.minLiquidityUsd)} of liquidity, top holders under ${settings.maxTopHoldersPct}%, and no way for the maker to create or freeze coins.`,
         `Never when wallets linked to each other hold more than ${settings.maxBundledPct}% of the coin together. One person may be behind them, and can sell on everyone else. The balances are read from Solana.`,
         `Never when either model sees more than ${share(RULES.maxManipulated)} risk of manipulation, when the move looks more than ${share(RULES.maxMoveSpent)} likely to be over, or when the price moves more than ${RULES.maxDriftPct}% during the check.`,
-        `Buy when Claude gives at least ${share(settings.minConfidence)} for +10% coming before -10%, or odds worth the same for the target and stop of the strategy in charge. That is about what it takes to come out ahead after costs. A strategy with a far target needs lower odds, because it wins more when it is right.`,
+        settings.trader === 'bot'
+          ? 'The bot buys a coin when it meets every rule of the strategy in charge, and never when it only nearly does.'
+          : `Buy when Claude gives at least ${share(settings.minConfidence)} for +10% coming before -10%, or odds worth the same for the target and stop of the strategy in charge. That is about what it takes to come out ahead after costs. A strategy with a far target needs lower odds, because it wins more when it is right.`,
         ...(settings.practiceBuys
           ? [
               `Until a strategy has passed its tests, ${share(RULES.practiceConfidence)}, or odds worth the same, is enough, so there are results to learn from. It then trades at ${share(RULES.unprovenSize)} of the normal size, and real money never copies it.`,
@@ -139,7 +143,9 @@ export function playbook(settings: Settings): { title: string; rules: string[] }
       rules: [
         `Every trade has a stop from the start, never wider than ${settings.hardStopPct}%. It sells everything at once, without asking an agent.`,
         'Take profit in slices on the way up, then trail the price. Every trade also has a time limit.',
-        'Sell early when the reason for buying is gone. Never hold on hoping it comes back.',
+        settings.trader === 'bot'
+          ? 'The bot sells at the stop, at the targets, when the price falls back from its peak, or when the time is over. No agent sells early.'
+          : 'Sell early when the reason for buying is gone. Never hold on hoping it comes back.',
         `When the pool loses ${settings.dailyLossLimitPct}% in a day, everything is sold and nothing is bought until tomorrow.`,
       ],
     },

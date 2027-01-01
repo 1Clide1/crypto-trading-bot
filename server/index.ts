@@ -26,6 +26,7 @@ import type {
   Settings,
   StrategyId,
   StrategyInfo,
+  Traders,
 } from '../shared/types.ts'
 import { notProven } from './engine/analytics.ts'
 import { engine } from './engine/index.ts'
@@ -33,6 +34,7 @@ import { withAdopted } from './engine/strategies.ts'
 import { LocalExam } from './localExam.ts'
 import { adoptedNow } from './lab.ts'
 import { Store } from './store.ts'
+import { tradersOf } from './traders.ts'
 import { Uptime } from './uptime.ts'
 import { databaseConfig, openDatabase } from './db/connect.ts'
 import { lookAfterDatabase } from './db/care.ts'
@@ -482,6 +484,15 @@ async function keepResults() {
     kept.at = now - 23 * 60 * 60_000
   })
 }
+const compared = { at: 0, traders: null as Traders | null }
+/** Worked out again every few minutes, because it draws thousands of times. */
+function tradersNow(): Traders {
+  const now = Date.now()
+  if (compared.traders && now - compared.at < 5 * 60_000) return compared.traders
+  const traders = tradersOf(tryouts.inUse, store.decisions(), desk.settings.minConfidence)
+  Object.assign(compared, { at: now, traders })
+  return traders
+}
 const report = { isBusy: false, triedAt: 0 }
 async function writeReport(): Promise<void> {
   const { trialStartedAt: startedAt } = desk.settings
@@ -751,6 +762,7 @@ const settingsSchema: z.ZodType<Settings> = z
     trialStartedAt: z.number().int().positive().nullable(),
     agentTuning: z.boolean(),
     practiceBuys: z.boolean(),
+    trader: z.enum(['bot', 'ai']),
     agentPilot: z.boolean(),
     pilotSeconds: num(10, 300),
     providers: z
@@ -821,6 +833,7 @@ const others = () => ({
   marketFeed: marketFeed.current,
   pickResults: picks.results,
   lookResults: looks.results,
+  traders: tradersNow(),
   mood: marketWatch.mood,
   trialScores: trials.scores,
   briefing: { score: trials.briefing, isUsed: !isBriefingWorse(trials.briefing) },

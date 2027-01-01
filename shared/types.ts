@@ -422,6 +422,8 @@ export interface Settings {
   /** Allow paper buys below the usual confidence until each strategy has enough results. */
   practiceBuys: boolean
   /** Let agents work the trading screen: scrolling, opening coins, choosing what to buy. */
+  /** bot: code buys and sells by the rules of the strategy. ai: the models decide. */
+  trader: 'bot' | 'ai'
   agentPilot: boolean
   pilotSeconds: number
   /** Start the agents by themselves once a model is signed in. */
@@ -490,6 +492,7 @@ export const DEFAULT_SETTINGS: Settings = {
   },
   agentTuning: true,
   practiceBuys: true,
+  trader: 'bot',
   agentPilot: true,
   pilotSeconds: 30,
   autoStart: true,
@@ -722,6 +725,22 @@ export interface FeedCoin {
  */
 /** close: it nearly meets the rules, so it may be bought on paper to learn from. */
 export type FeedStatus = 'ready' | 'close' | 'waiting' | 'done' | 'small'
+export interface TraderRecord {
+  trades: number
+  avgPct: number | null
+  wonPct: number | null
+}
+/** Who trades better, measured on the same coins without money. */
+export interface Traders {
+  /** Every coin the rules wanted. */
+  bot: TraderRecord
+  /** Only those the models said yes to. */
+  ai: TraderRecord
+  /** On how many coins both can be compared. */
+  asked: number
+  verdict: 'needs more data' | 'bot' | 'ai'
+  why: string
+}
 export interface RankedCoin {
   coin: Candidate
   status: FeedStatus
@@ -1106,6 +1125,8 @@ export interface FeedEvent {
 }
 
 export interface DeskSnapshot {
+  /** Whether the bot or the models trade better. */
+  traders: Traders
   mode: DeskMode
   modeDetail: string
   running: boolean

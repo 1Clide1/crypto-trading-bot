@@ -66,6 +66,8 @@ const setup = () => {
     now: () => market.now,
     isProven: () => true,
   })
+  // The models may sell early only while they decide.
+  desk.settings = { ...desk.settings, trader: 'ai' }
   desks.push(desk)
   return { desk, store, market, live, steer }
 }

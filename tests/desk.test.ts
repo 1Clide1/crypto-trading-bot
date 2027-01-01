@@ -128,6 +128,9 @@ function setup(
   options: {
     answers?: JudgeAnswer[]
     strategy?: 'scalp' | 'runner'
+    trader?: 'bot' | 'ai'
+    /** How much of the rule the coin meets. */
+    closePct?: number
   } = {},
 ) {
   const market = { now: NOON, price: 1 as number | null }
@@ -149,7 +152,7 @@ function setup(
             {
               strategy: options.strategy ?? 'scalp',
               enter: true,
-              closePct: 100,
+              closePct: options.closePct ?? 100,
               strength: 1,
               reason: '',
             },
@@ -191,6 +194,8 @@ function setup(
     now: () => market.now,
     isProven: () => true,
   })
+  // Most of these are about the models, so they decide unless a test says otherwise.
+  desk.settings = { ...desk.settings, trader: options.trader ?? 'ai' }
   open.push(desk)
   return { market, store, usage, desk, judge, engine, tune, steer, terminal, chooseStrategy }
 }
@@ -228,6 +233,74 @@ async function bought(options: Parameters<typeof setup>[0] = {}) {
   await bench.desk.scan()
   return bench
 }
+
+describe('the bot', () => {
+  const asBot = { trader: 'bot' } as const
+  it('trades unless the user lets the models decide', () => {
+    expect(DEFAULT_SETTINGS.trader).toBe('bot')
+  })
+  it('buys what meets every rule, without asking a cloud model, and sells at the stop', async () => {
+    const { desk, judge, market, store } = await bought(asBot)
+    expect(desk.positions).toMatchObject([{ mint: 'M', pickedBy: 'rule', confidence: null }])
+    expect(judge).not.toHaveBeenCalled()
+    expect(store.decisions()).toMatchObject([{ action: 'buy', answers: [], confidence: null }])
+    market.now += 4_000
+    market.price = 0.5
+    await desk.priceTick()
+    expect(desk.positions).toEqual([])
+    expect(desk.snapshot().trades[0]!.exitReason).toBe('stop')
+  })
+  it('leaves a coin that only nearly meets the rules', async () => {
+    const { desk } = await bought({ ...asBot, closePct: 99 })
+    expect(desk.positions).toEqual([])
+  })
+  it('leaves a coin whose price ran away or that costs too much', async () => {
+    const jumped = setup(asBot)
+    jumped.market.price = 1.2
+    jumped.desk.start()
+    await jumped.desk.scan()
+    expect(jumped.desk.positions).toEqual([])
+    const unknown = setup(asBot)
+    unknown.market.price = null
+    unknown.desk.start()
+    await unknown.desk.scan()
+    expect(unknown.desk.positions).toEqual([])
+  })
+  it('starts and trades on without any model', async () => {
+    const { desk, usage } = setup(asBot)
+    for (const provider of ['claude', 'grok'] as const) usage.setConfigured(provider, false)
+    desk.settings = { ...desk.settings, hasSeenGuide: true }
+    desk.startIfReady()
+    expect(desk.running).toBe(true)
+    await desk.scan()
+    expect(desk.positions).toHaveLength(1)
+    await desk.priceTick()
+    expect(desk.positions).toHaveLength(1)
+    expect(desk.pausedUntil).toBeNull()
+  })
+  it('never lets an agent sell early or work the screen', async () => {
+    const { desk, steer, market } = await bought(asBot)
+    market.now += 60 * MIN
+    await desk.pilotTurn()
+    expect(steer).not.toHaveBeenCalled()
+    expect(desk.positions).toHaveLength(1)
+  })
+  it('lets only a local model say what it would have done, and nothing comes of it', async () => {
+    const world = setup({ ...asBot, closePct: 99, answers: [answer('local', 0.99)] })
+    const { usage, desk, judge, store } = world
+    for (const provider of ['claude', 'grok'] as const) usage.setConfigured(provider, false)
+    usage.setConfigured('local', true)
+    desk.settings = { ...desk.settings, providers: { ...desk.settings.providers, local: true } }
+    desk.start()
+    await desk.scan()
+    await vi.waitFor(() => expect(store.decisions()).toHaveLength(1))
+    expect(judge).toHaveBeenCalledTimes(1)
+    expect(store.decisions()[0]).toMatchObject({ action: 'skip', confidence: 0.99 })
+    expect(desk.positions).toEqual([])
+    await desk.scan()
+    expect(judge).toHaveBeenCalledTimes(1)
+  })
+})
 
 describe('desk', () => {
   it('will not start until a model is signed in', () => {

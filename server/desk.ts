@@ -110,6 +110,9 @@ const NETWORK_FEE_USD = 0.005
 /** Solana keeps about this much for every new coin a wallet holds. */
 const COIN_DEPOSIT_USD = 0.05
 const FRESH_PRICE_MS = 10_000
+/** The price or the costs may fit again a little later. */
+const BOT_AGAIN_MINUTES = 5
+const COMPARE_AGAIN_MS = 6 * 60 * MIN
 /** Always has a price, so an answer without it means the source is down, not the coin. */
 const HEARTBEAT = 'So11111111111111111111111111111111111111112'
 /** One failed round counts for at most this much silence, however long ago the last one was. */
@@ -474,7 +477,7 @@ export class Desk {
   start() {
     if (this.running) return
     const route = this.#deps.usage.routing(this.settings)
-    if (route.active.length === 0) throw new Error(route.detail)
+    if (route.active.length === 0 && !this.#isBot) throw new Error(route.detail)
     this.running = true
     this.stoppedByUser = false
     this.#reviewedAt = this.#now() - REVIEW_EVERY + FIRST_REVIEW
@@ -504,11 +507,17 @@ export class Desk {
       ...store.decisions().filter(({ id, resolvedAt }) => resolvedAt === null && !known.has(id)),
     )
   }
-  /** Starts by itself once a model is signed in, unless the user pressed Stop. */
+  /** Code trades by the rules. The models look for coins, choose the strategy and test. */
+  get #isBot(): boolean {
+    return this.settings.trader === 'bot'
+  }
+  /** Starts by itself, unless the user pressed Stop. */
   startIfReady() {
     const { autoStart, hasSeenGuide } = this.settings
     if (this.running || this.stoppedByUser || !autoStart || !hasSeenGuide) return
-    if (this.control === 'user' || !this.#deps.usage.routing(this.settings).active.length) return
+    if (this.control === 'user') return
+    // The bot needs no model. Whoever lets the models decide has to have one.
+    if (!this.#isBot && !this.#deps.usage.routing(this.settings).active.length) return
     this.start()
   }
   /** Stops looking for new coins. Open positions keep their stops. */
@@ -759,6 +768,8 @@ export class Desk {
     return (
       this.running &&
       !this.study &&
+      // Working the screen only serves to decide on buying and selling.
+      !this.#isBot &&
       this.settings.agentPilot &&
       this.control === 'agents' &&
       this.pausedUntil === null
@@ -1027,6 +1038,11 @@ export class Desk {
       }
       return true
     }
+    // The bot trades on without any model. Code then also chooses the next strategy.
+    if (this.#isBot) {
+      this.pausedUntil = null
+      return true
+    }
     // In the user's hands, trades go on: the stops need no model.
     if (this.positions.length && this.control === 'agents')
       this.closeAll('usage-limit', 'No model has usage left, so the position was closed.')
@@ -1213,8 +1229,78 @@ export class Desk {
     }
   }
 
+  /** The rules of the strategy in charge decide, and nothing else. No model is waited for. */
+  async #tradeByRule(scored: ScoredCandidate, signal: AbortSignal) {
+    const settings = this.settings
+    const before = scored.candidate
+    const { strategy } = this.pool
+    const question = questionOf(this.#infoOf(strategy).exit, settings.hardStopPct)
+    void this.#askToCompare(scored, signal)
+    if (fitPctOf(scored, this.#searchSettings(), strategy) < 100) return
+    const costPct = (await this.#deps.costPct?.(before.mint, usualBuyUsd(settings))) ?? null
+    const transferPct = transferCostPct(before)
+    if (costPct !== null && transferPct !== null)
+      this.#quoted.set(before.mint, costPct + transferPct)
+    const { coin, problem } = await this.#atPriceOfNow(before, signal)
+    if (this.#interrupted(signal)) return
+    const decision: Decision = {
+      ...{ id: randomUUID(), at: this.#now(), mint: coin.mint, symbol: coin.symbol, question },
+      ...{ priceUsd: coin.priceUsd, score: scored.score.total, answers: [], failures: [] },
+      ...{ confidence: null, action: 'skip', strategies: [], outcome: null, resolvedAt: null },
+      reason: `Every rule of ${this.#infoOf(strategy).name} is met.`,
+    }
+    const isPractice = !(this.#deps.isProven?.(strategy) ?? false)
+    const refused =
+      problem ??
+      this.#tryToBuy({ ...scored, candidate: coin }, decision, isPractice, before.priceUsd)
+    if (!refused) return this.#deps.store.saveDecision(decision)
+    this.#reject({
+      ...{ mint: coin.mint, symbol: coin.symbol, stage: 'risk', check: 'bot', detail: refused },
+      ...{ benchMinutes: BOT_AGAIN_MINUTES, at: this.#now() },
+    })
+  }
+  #compared = new Map<string, number>()
+  /**
+   * A model on this computer says what it would have done, and nothing happens with it. Only so can
+   * anyone tell later who trades better. A cloud model is not asked, because that costs usage.
+   */
+  async #askToCompare(scored: ScoredCandidate, signal: AbortSignal) {
+    const { judges, store, usage } = this.#deps
+    const coin = scored.candidate
+    const active = usage.routing(this.settings).active
+    const now = this.#now()
+    const isRecent = now - (this.#compared.get(coin.mint) ?? -Infinity) < COMPARE_AGAIN_MS
+    if (!active.length || active.some((provider) => provider !== 'local') || isRecent) return
+    this.#compared.set(coin.mint, now)
+    const question = questionOf(this.#infoOf(this.pool.strategy).exit, this.settings.hardStopPct)
+    const wantedBy = scored.signals
+      .filter(({ closePct }) => isCloseEnough(closePct))
+      .map(({ strategy }) => strategy)
+    const { answers, failures } = await judges
+      .judge(coin, this.settings, {
+        ...{ wantedBy, record: this.#record(), mood: this.#deps.mood?.() ?? null },
+        ...{ strategy: this.pool.strategy, question },
+      })
+      .catch(() => ({ answers: [], failures: [] }))
+    if (!answers.length || signal.aborted) return
+    const { confidence } = combine(
+      answers,
+      failures,
+      neededOdds(this.settings.minConfidence, question),
+    )
+    const decision: Decision = {
+      ...{ id: randomUUID(), at: now, mint: coin.mint, symbol: coin.symbol, question, confidence },
+      ...{ priceUsd: coin.priceUsd, score: scored.score.total, answers, failures },
+      ...{ action: 'skip', strategies: [], outcome: null, resolvedAt: null },
+      reason: 'Only asked to compare the models with the bot.',
+    }
+    store.saveDecision(decision)
+    this.#pending.push(decision)
+  }
+
   /** isPick: a model chose it out of the feed by itself. The pool then only learns from it. */
   async #decide(scored: ScoredCandidate, signal: AbortSignal, isPick = false) {
+    if (this.#isBot) return this.#tradeByRule(scored, signal)
     const settings = this.settings
     const { judges, store } = this.#deps
     const before = scored.candidate
@@ -1369,7 +1455,13 @@ export class Desk {
       this.#deps.isProven?.(strategy) ?? false,
     )
     if (tooLow) return tooLow
-    const verdict = this.#sizeFor(coin, decision.confidence!, !isPractice, minConfidence)
+    // The bot has no doubts to weigh: a rule is met or it is not.
+    const verdict = this.#sizeFor(
+      coin,
+      decision.confidence ?? minConfidence,
+      !isPractice,
+      minConfidence,
+    )
     if (!verdict.ok) {
       this.say('risk', 'warn', `${coin.symbol}: ${verdict.detail}`, coin.mint)
       return verdict.detail
@@ -1780,6 +1872,7 @@ export class Desk {
     | 'marketFeed'
     | 'pickResults'
     | 'lookResults'
+    | 'traders'
     | 'mood'
     | 'trialScores'
     | 'briefing'
