@@ -4,6 +4,7 @@ import type { Tryout } from '../shared/types.ts'
 
 const DAY = 24 * 60 * 60_000
 const MINUTE = 60_000
+const STRICT = { practiceBuys: false, minConfidence: 0.6 }
 const followed = (index: number, resultPct: number | null): Tryout => ({
   ...{ id: `${index}`, strategy: 'scalp', mint: `M${index}`, at: index * DAY, priceUsd: 1 },
   ...{ status: 'done', position: null, resultPct, upFirst: 'yes', checkedAt: index * DAY + 1 },
@@ -17,7 +18,7 @@ const both = (count: number, yes: (index: number) => number, no: (index: number)
   return tradersOf(
     own.map((index) => followed(index, index % 2 ? yes(index) : no(index))),
     own.map((index) => answered(index, index % 2 ? 0.9 : 0.1)),
-    0.55,
+    { practiceBuys: true, minConfidence: 0.6 },
   )
 }
 it('the bot stays until the models are proven better on the same coins', () => {
@@ -58,5 +59,10 @@ it('counts only finished coins the models were asked about in time', () => {
     ...followed(4, 5),
     pick: { provider: 'local', model: 'm', priority: 1, among: 2 },
   }
-  expect(tradersOf([...tryouts, picked], [...decisions, answered(4, 0.9)], 0.55).asked).toBe(1)
+  expect(tradersOf([...tryouts, picked], [...decisions, answered(4, 0.9)], STRICT).asked).toBe(1)
+})
+it('takes the bar at which the models really buy', () => {
+  const [own, said] = [[followed(0, 5)], [answered(0, 0.55)]]
+  expect(tradersOf(own, said, { ...STRICT, practiceBuys: true }).ai.trades).toBe(1)
+  expect(tradersOf(own, said, STRICT).ai.trades).toBe(0)
 })

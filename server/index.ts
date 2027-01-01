@@ -489,7 +489,7 @@ const compared = { at: 0, traders: null as Traders | null }
 function tradersNow(): Traders {
   const now = Date.now()
   if (compared.traders && now - compared.at < 5 * 60_000) return compared.traders
-  const traders = tradersOf(tryouts.inUse, store.decisions(), desk.settings.minConfidence)
+  const traders = tradersOf(tryouts.inUse, store.decisions(), desk.settings)
   Object.assign(compared, { at: now, traders })
   return traders
 }

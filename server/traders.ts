@@ -1,6 +1,6 @@
 import { RULES } from '../shared/playbook.ts'
 import { USUAL_QUESTION, neededOdds } from '../shared/tradeQuestion.ts'
-import type { Decision, TraderRecord, Traders, Tryout } from '../shared/types.ts'
+import type { Decision, Settings, TraderRecord, Traders, Tryout } from '../shared/types.ts'
 import { surelyBetterBy } from './engine/improve.ts'
 import type { LabTrade } from './engine/lab.ts'
 
@@ -26,8 +26,10 @@ const recordOf = (trades: LabTrade[]): TraderRecord => {
 export function tradersOf(
   tryouts: Tryout[],
   decisions: Pick<Decision, 'mint' | 'at' | 'confidence' | 'question'>[],
-  minConfidence: number,
+  { practiceBuys, minConfidence }: Pick<Settings, 'practiceBuys' | 'minConfidence'>,
 ): Traders {
+  // The bar at which the models really buy on paper, before a strategy is proven.
+  const bar = practiceBuys ? RULES.practiceConfidence : minConfidence
   const byMint = Map.groupBy(decisions, ({ mint }) => mint)
   const asked = tryouts.flatMap((tryout) => {
     const answer = byMint
@@ -40,7 +42,7 @@ export function tradersOf(
           at <= tryout.at + ASKED_AFTER_MS,
       )
     if (!answer || tryout.resultPct === null || tryout.pick) return []
-    const needed = neededOdds(minConfidence, answer.question ?? USUAL_QUESTION)
+    const needed = neededOdds(bar, answer.question ?? USUAL_QUESTION)
     const trade: LabTrade = {
       ...{ mint: tryout.mint, openedAt: tryout.at, closedAt: tryout.checkedAt ?? tryout.at },
       resultPct: tryout.resultPct,
@@ -54,7 +56,7 @@ export function tradersOf(
     return {
       ...known,
       verdict: 'needs more data',
-      why: `The models said yes to ${wanted.length} of the ${RULES.enoughCoins} coins it takes to compare them. Until then the bot trades.`,
+      why: `The models said yes to ${wanted.length} of the ${RULES.enoughCoins} coins it takes to compare them. Until then the bot is recommended.`,
     }
   const isAiBetter =
     (known.ai.avgPct ?? 0) > (known.bot.avgPct ?? 0) && (surelyBetterBy(wanted, all) ?? 0) > 0
@@ -67,6 +69,6 @@ export function tradersOf(
     : {
         ...known,
         verdict: 'bot',
-        why: 'It is not proven that the models choose better than the rules, so the bot trades and saves usage.',
+        why: 'It is not proven that the models choose better than the rules, so the bot is recommended. It uses no AI.',
       }
 }
