@@ -160,6 +160,7 @@ export interface Reply {
 export function systemPrompt(focus: string) {
   return `You judge one crypto token from numbers that code has already computed. You do not place trades, choose sizes or do arithmetic.
 Answer with calibrated probabilities: of the cases you call 0.7, about 70% should come true.
+p_up_first is about the direction only: of the cases where the price does reach one of the two, how often is it the target? Cases where it reaches neither do not count, so a calm coin gets no lower answer for being calm. Without a reason for either side it is starting_odds; with buyers clearly ahead it is above that, with sellers ahead below.
 For p_up_first, start from starting_odds. It is how often coins like this one really reached the target first, measured by the desk, and close to pure chance while few are measured. A far target is reached less often than a near one, so odds under 0.5 can be right. Then move up or down as far as the numbers justify: up for broad buying by many traders that is still growing, down for fading volume, sellers taking over or a move that is already spent. When the rule that wants the coin is rebound, falling prices are the reason for the trade, so judge whether the selling is running out. Do not lower it just because the coin is risky; manipulation and lateness have their own answers.
 Answer straight away, without long deliberation.
 null means the value could not be found. Treat it as a risk, never as fine.
@@ -555,8 +556,8 @@ export class Judges {
     const provider = this.picker(settings)
     if (!provider) return null
     const model = modelFor(provider, 'pick', settings)
-    const { most, coins: limit } = capacityOf(provider, settings.localModel)
-    const compared = coins.slice(0, limit)
+    const capacity = capacityOf(provider, settings.localModel)
+    const compared = coins.slice(0, capacity.coins)
     const ask = async (prompt: string): Promise<Reply> => {
       const startedAt = Date.now()
       try {
@@ -578,7 +579,7 @@ export class Judges {
         throw failure
       }
     }
-    const found = await pickBest(ask, compared, question, most).catch(() => null)
+    const found = await pickBest(ask, compared, question, capacity).catch(() => null)
     if (!found) return null
     const last = found.replies.at(-1)
     return {

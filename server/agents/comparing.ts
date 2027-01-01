@@ -1,3 +1,4 @@
+import type { Capacity } from '../../shared/capacity.ts'
 import type { TradeQuestion } from '../../shared/tradeQuestion.ts'
 import type { Candidate, Window } from '../../shared/types.ts'
 import type { Reply, Schema } from './judges.ts'
@@ -78,7 +79,7 @@ export function whyOf(value: unknown): string {
   return typeof why === 'string' ? why.slice(0, 160) : ''
 }
 
-export interface Pick {
+export interface Picked {
   /** The place in the list. null: every coin was turned down. */
   best: number | null
   replies: Reply[]
@@ -92,27 +93,35 @@ export async function pickBest(
   coins: Candidate[],
   question: TradeQuestion,
   /** The most coins that the model still compares well. */
-  most: number,
-): Promise<Pick> {
-  const round = async (places: number[], before: Reply[]): Promise<Pick> => {
+  { most, isAskedTwice }: Pick<Capacity, 'most' | 'isAskedTwice'>,
+): Promise<Picked> {
+  const choose = async (group: number[]): Promise<{ winner: number | null; replies: Reply[] }> => {
+    const reply = await ask(
+      compareRequest(
+        group.map((place) => coins[place]!),
+        question,
+      ),
+    )
+    const choice = readChoice(reply.value, group.length)
+    return { winner: choice === null ? null : group[choice]!, replies: [reply] }
+  }
+  const chooseTwice: typeof choose = async (group) => {
+    if (group.length === 1) return choose(group)
+    const both = await Promise.all([choose(group), choose(group.toReversed())])
+    const replies = both.flatMap((own) => own.replies)
+    const winners = [...new Set(both.flatMap(({ winner }) => (winner === null ? [] : [winner])))]
+    if (winners.length < 2) return { winner: winners[0] ?? null, replies }
+    const last = await choose(winners)
+    return { winner: last.winner ?? winners[0]!, replies: [...replies, ...last.replies] }
+  }
+  const round = async (places: number[], before: Reply[]): Promise<Picked> => {
     const count = Math.ceil(places.length / most)
     const groups = Array.from({ length: count }, (_, group) =>
       places.filter((_place, index) => index % count === group),
     )
-    const answers = await Promise.all(
-      groups.map(async (group) => {
-        const reply = await ask(
-          compareRequest(
-            group.map((place) => coins[place]!),
-            question,
-          ),
-        )
-        const choice = readChoice(reply.value, group.length)
-        return { reply, winner: choice === null ? [] : [group[choice]!] }
-      }),
-    )
-    const replies = [...before, ...answers.map(({ reply }) => reply)]
-    const winners = answers.flatMap(({ winner }) => winner)
+    const answers = await Promise.all(groups.map(isAskedTwice ? chooseTwice : choose))
+    const replies = [...before, ...answers.flatMap((answer) => answer.replies)]
+    const winners = answers.flatMap(({ winner }) => (winner === null ? [] : [winner]))
     return groups.length > 1 && winners.length > 1
       ? round(winners, replies)
       : { best: winners[0] ?? null, replies }

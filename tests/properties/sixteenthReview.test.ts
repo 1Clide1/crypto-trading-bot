@@ -46,7 +46,8 @@ async function mayTradeAfter(provider: ProviderId, turns: number) {
 it('a model that fails to compare coins once may still trade', async () => {
   expect((await mayTradeAfter('claude', 1)).isActive).toBe(true)
   const local = await mayTradeAfter('local', 1)
-  expect(local.asked).toBe(3)
+  // Three groups of five coins, each asked twice.
+  expect(local.asked).toBe(6)
   expect(local.isActive).toBe(true)
 })
 it('a cloud model that is too slow to compare coins may still trade', async () => {

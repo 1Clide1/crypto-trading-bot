@@ -118,6 +118,12 @@ interface Launch {
   freeRamBytes: number
 }
 /**
+ * Some models think aloud although the question says not to, and use up their whole answer on it.
+ * Gemma 4 lost 7 of 20 answers that way and Nemotron all 20.
+ */
+const WITHOUT_THINKING: string[][] = [['--reasoning-budget', '0']]
+
+/**
  * How a model that fits on the card runs quickest. The numbers were measured in the user's own Local
  * AI Agent on a card of 8 GB. An older engine does not know every option, and gets only what it knows.
  */
@@ -144,6 +150,7 @@ export function launchArgs(
     ['--cache-ram', '512'],
     ['--checkpoint-min-step', '1024'],
     ...guessing(file),
+    ...WITHOUT_THINKING,
     ['--no-ui'],
   ]
   return [
@@ -184,6 +191,7 @@ function sharedArgs(
     ['--ctx-checkpoints', '3'],
     ['--checkpoint-min-step', '1024'],
     ...guessing(file),
+    ...WITHOUT_THINKING,
     ['--no-ui'],
   ]
   return [

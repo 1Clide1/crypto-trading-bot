@@ -63,6 +63,7 @@ export class LocalExam {
       const result = await sitExam(ask, model.id, job, {
         questions: ENOUGH_ANSWERS,
         together: model.seats,
+        provider: 'local',
       })
       state.wasDisturbed = saysNothing(result)
       if (!state.wasDisturbed && chosen()?.id === model.id) await save(result)

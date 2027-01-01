@@ -1616,6 +1616,13 @@ export const BROKEN: Broken[] = [
     'twentiethReview',
   ),
   broken(
+    'A small model that contradicts itself is asked once more',
+    'server/agents/comparing.ts',
+    'isAskedTwice ? chooseTwice : choose',
+    'choose',
+    'tests/comparing',
+  ),
+  broken(
     'Starting again is no refill',
     'shared/trial.ts',
     '.slice(1)',

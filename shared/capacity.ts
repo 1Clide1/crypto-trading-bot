@@ -7,6 +7,8 @@ export interface Capacity {
   /** The most altogether. The feed offers as many. */
   coins: number
   everyMs: number
+  /** Asked again in the reverse order. When the answers differ, one more question decides. */
+  isAskedTwice?: true
 }
 const MINUTE = 60_000
 /**
@@ -22,8 +24,11 @@ const CLOUD: Record<Exclude<ProviderId, 'local'>, Capacity> = {
 /**
  * Models of 4B to 9B were right 6 to 8 out of 8 times among 5 coins, and rarely among 20. In rounds
  * of 5 they still found it 7 out of 8 times among 15, but only 2 out of 8 times among 25.
+ *
+ * They lean towards the place in the list. Asked twice, a model of 4B found the best coin 49 out of
+ * 60 times instead of 36, in 4 seconds instead of 2.
  */
-const SMALL: Capacity = { most: 5, coins: 15, everyMs: 2 * MINUTE }
+const SMALL: Capacity = { most: 5, coins: 15, everyMs: 2 * MINUTE, isAskedTwice: true }
 /** Qwen 4 found it 8 out of 8 times among 5, 10 and 20. More was not tried. */
 const LARGE: { model: RegExp; capacity: Capacity }[] = [
   { model: /^Qwen4-35B/i, capacity: { most: 20, coins: 20, everyMs: 2 * MINUTE } },

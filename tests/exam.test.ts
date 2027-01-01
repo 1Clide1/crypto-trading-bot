@@ -45,6 +45,15 @@ describe('a model that is larger than the graphics card', () => {
   })
 })
 
+it('no local model thinks aloud, because that would use up its answer', () => {
+  const small = { ...QWEN, id: 'gemma-4-E4B-it-Q4_K_M', bytes: 5 * GIB, isMixture: false }
+  for (const file of [QWEN, small]) {
+    const start = { file, card: CARD, port: 1, seats: 1, freeRamBytes: 20 * GIB }
+    const args = launchArgs(start, () => true)
+    expect(args[args.indexOf('--reasoning-budget') + 1]).toBe('0')
+  }
+})
+
 describe('the form of an answer, as a small model gets it', () => {
   it('explains what is inside a list as well', () => {
     const text = explainForm(IDEAS_SCHEMA)
@@ -97,7 +106,7 @@ const reply = (value: unknown): Reply => ({ value, model: 'made-up', tokens: 1 }
 describe('the exam', () => {
   const sit = (job: ExamJob, answer: (request: Ask) => unknown) =>
     sitExam((request) => Promise.resolve(reply(answer(request))), 'made-up', job, {
-      ...{ questions: 6, together: 3 },
+      ...{ questions: 6, together: 3, provider: 'local' },
     })
   it.each(JOBS)(
     '%s: an answer that says nothing is never right, and counted as unusable',
@@ -140,7 +149,7 @@ describe('the exam', () => {
   })
   it('keeps going when a model gives no answer', async () => {
     const result = await sitExam(() => Promise.reject(new Error('late')), 'made-up', 'pick', {
-      ...{ questions: 5, together: 2 },
+      ...{ questions: 5, together: 2, provider: 'local' },
     })
     expect(result).toMatchObject({ right: 0, unusable: 5, usualMs: null, example: 'late' })
   })

@@ -129,7 +129,7 @@ export async function race(
           }),
         next.coins,
         USUAL_QUESTION,
-        group,
+        { most: group },
       )
       const loadMs = Math.max(0, ...replies.map((reply) => reply.loadMs ?? 0))
       done.push({ isRight: best === next.best, ms: performance.now() - askedAt - loadMs, replies })
@@ -224,12 +224,15 @@ async function saveCalls(calls: UsageCall[]) {
 }
 
 if (import.meta.main) {
-  const [kind = 'local', only = '', sizes = '3,10,20,40,80', at = '1', each = '6', most = '99'] =
+  const [kind = 'local', only = '', sizes = '3,10,20,40,80', at = '1', each = '6', last = ''] =
     process.argv.slice(2)
+  // For a race, the most coins in one question. For an exam, the jobs to ask about.
+  const most = Number(last || 99)
+  const jobs = last ? JOBS.filter((job) => last.split(',').includes(job)) : JOBS
   const plan: Size[] = at.split(',').flatMap((together) =>
     sizes.split(',').map((coins) => ({
       ...{ coins: Number(coins), together: Number(together), questions: Number(each) },
-      group: Number(most),
+      group: most,
     })),
   )
   const calls: UsageCall[] = []
@@ -267,8 +270,10 @@ if (import.meta.main) {
     model: string,
     together: number,
   ) => {
-    for (const job of JOBS) {
-      const result = await sitExam(ask, model, job, { questions: Number(each), together })
+    for (const job of jobs) {
+      const result = await sitExam(ask, model, job, {
+        ...{ questions: Number(each), together, provider },
+      })
       if (saysNothing(result)) console.info('Too few answers came, so this one is not kept.')
       else await keepExam(provider, result)
       await saveCalls(calls.splice(0))

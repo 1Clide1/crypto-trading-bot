@@ -30,21 +30,48 @@ describe('comparing coins', () => {
       fc.record({
         worth: fc.uniqueArray(fc.integer({ min: 1, max: 90 }), { minLength: 1, maxLength: 60 }),
         most: fc.integer({ min: 2, max: 80 }),
+        isTwice: fc.boolean(),
       }),
-      async ({ worth, most }) => {
+      async ({ worth, most, isTwice }) => {
         const coins = worth.map((liquidity) => candidate({ liquidityUsd: liquidity * 1_000 }))
         const ask = vi.fn(perfect)
-        const { best, replies } = await pickBest(ask, coins, USUAL_QUESTION, most)
+        const { best, replies } = await pickBest(ask, coins, USUAL_QUESTION, {
+          ...{ most, ...(isTwice ? { isAskedTwice: true as const } : {}) },
+        })
         expect(best).toBe(worth.indexOf(Math.max(...worth)))
         expect(replies).toHaveLength(ask.mock.calls.length)
         for (const [prompt] of ask.mock.calls)
           expect(prompt.match(/^C\d+:/gm)!.length).toBeLessThanOrEqual(most)
       },
     ))
+  it('asked twice, no longer falls for the place in the list', async () => {
+    const coins = Array.from({ length: 5 }, (_, index) =>
+      candidate({ liquidityUsd: 1_000 * (index + 1) }),
+    )
+    // It takes the first of a list, unless only two are left. Then it looks.
+    const lazy = vi.fn((prompt: string) =>
+      prompt.match(/^C\d+:/gm)!.length > 2 ? Promise.resolve(reply('C1')) : perfect(prompt),
+    )
+    const once = await pickBest(lazy, coins, USUAL_QUESTION, { most: 5 })
+    expect(once).toMatchObject({ best: 0, replies: [{}] })
+    const twice = await pickBest(lazy, coins, USUAL_QUESTION, { most: 5, isAskedTwice: true })
+    expect(twice.best).toBe(4)
+    expect(twice.replies).toHaveLength(3)
+  })
+  it('needs only one of the two answers to be of use', async () => {
+    const coins = [candidate(), candidate(), candidate()]
+    const answers = ['none', 'C1']
+    const ask = () => Promise.resolve(reply(answers.shift()))
+    // The second list is the other way round, so its first coin is the last one.
+    const found = await pickBest(ask, coins, USUAL_QUESTION, { most: 5, isAskedTwice: true })
+    expect(found.best).toBe(2)
+  })
   it('takes none for an answer, and an answer that makes no sense as none', async () => {
     const coins = Array.from({ length: 12 }, () => candidate())
     for (const answer of ['none', 'C13', 'C0', 7, null])
-      expect((await pickBest(async () => reply(answer), coins, USUAL_QUESTION, 5)).best).toBeNull()
+      expect(
+        (await pickBest(async () => reply(answer), coins, USUAL_QUESTION, { most: 5 })).best,
+      ).toBeNull()
     expect(readChoice({ best: 'C12' }, 12)).toBe(11)
     const { pattern } = (COMPARE_SCHEMA as { properties: { best: { pattern: string } } }).properties
       .best

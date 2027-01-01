@@ -1,8 +1,16 @@
 import { MOST_UNUSABLE } from '../shared/exams.ts'
 import type { ExamJob, ExamResult } from '../shared/exams.ts'
+import { capacityOf } from '../shared/capacity.ts'
+import type { Capacity } from '../shared/capacity.ts'
 import { USUAL_QUESTION } from '../shared/tradeQuestion.ts'
 import { DEFAULT_SETTINGS } from '../shared/types.ts'
-import type { Candidate, GroupRecord, StrategyId, StrategyRecord } from '../shared/types.ts'
+import type {
+  Candidate,
+  GroupRecord,
+  ProviderId,
+  StrategyId,
+  StrategyRecord,
+} from '../shared/types.ts'
 import { COMPARE_PROMPT, COMPARE_SCHEMA, pickBest } from './agents/comparing.ts'
 import { IDEAS_PROMPT, IDEAS_SCHEMA, ideasRequest, readIdeas } from './agents/ideas.ts'
 import type { LabInfo } from './agents/ideas.ts'
@@ -101,7 +109,10 @@ const LAB: LabInfo[] = [
 ]
 
 /** One question of each job, made from a number, so every model gets exactly the same ones. */
-const QUESTIONS: Record<ExamJob, (ask: AskModel, seed: number) => Promise<Verdict>> = {
+const QUESTIONS: Record<
+  ExamJob,
+  (ask: AskModel, seed: number, capacity: Capacity) => Promise<Verdict>
+> = {
   judge: async (ask, seed) => {
     const [good, bad] = pairOf(
       seed,
@@ -126,10 +137,10 @@ const QUESTIONS: Record<ExamJob, (ask: AskModel, seed: number) => Promise<Verdic
       `linked wallets got ${high.pManipulated}, a clean coin ${low.pManipulated}`
     )
   },
-  pick: async (ask, seed) => {
+  pick: async (ask, seed, capacity) => {
     const { coins, best } = raceCoins(10, seed)
     const one = (prompt: string) => ask({ prompt, system: COMPARE_PROMPT, schema: COMPARE_SCHEMA })
-    const found = await pickBest(one, coins, USUAL_QUESTION, 5)
+    const found = await pickBest(one, coins, USUAL_QUESTION, capacity)
     if (found.best === null) throw new Error('it picked no coin of the list')
     return found.best === best || `picked ${found.best} instead of ${best}`
   },
@@ -230,7 +241,8 @@ export async function sitExam(
   ask: (request: Ask) => Promise<Reply>,
   model: string,
   job: ExamJob,
-  { questions, together }: { questions: number; together: number },
+  /** Every model gets the same coins, compared the way the desk lets this model compare. */
+  { questions, together, provider }: { questions: number; together: number; provider: ProviderId },
 ): Promise<SatExam> {
   const waiting = Array.from({ length: questions }, (_, index) => index + 1)
   const done = { right: 0, unusable: 0, example: null as string | null }
@@ -249,7 +261,7 @@ export async function sitExam(
     const seed = waiting.shift()
     if (seed === undefined) return
     try {
-      const verdict = await QUESTIONS[job](timed, seed)
+      const verdict = await QUESTIONS[job](timed, seed, capacityOf(provider, model))
       if (verdict === true) done.right++
       else done.example ??= verdict
     } catch (error) {
