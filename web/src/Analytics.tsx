@@ -30,6 +30,7 @@ import type {
 import { LookBars, ModelBars, ResultBars, TargetLines } from './Charts.tsx'
 import { TEST_STAGES } from '../../shared/types.ts'
 import { Periods } from './Periods.tsx'
+import { ResultVersions } from './ResultVersions.tsx'
 import { ChangeHistory } from './Changes.tsx'
 import { ExamTable } from './Exams.tsx'
 import { Trial } from './Trial.tsx'
@@ -567,6 +568,12 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
         note="By the hour, day, month and year a trade ended in, in your own time. All time holds every trade, also of strategies that were replaced. Backtests are never mixed in."
       >
         <Periods />
+      </Section>
+      <Section
+        title="Results by app version"
+        note="Everything measured by the last day of each version, earlier coins included. The market was different every day, so a change is a hint and no proof that the app got better or worse."
+      >
+        <ResultVersions />
       </Section>
       <Section
         title="Tests of every strategy"
