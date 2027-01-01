@@ -2,7 +2,13 @@ import { describe, expect, it } from 'vitest'
 import type { CandleBar } from '../server/engine/candles.ts'
 import { looksAhead, replay } from '../server/engine/lab.ts'
 import { IDEA_STRATEGIES, stretchOf } from '../server/labIdeas.ts'
-import { HOLD_STRATEGIES, SWING_STRATEGIES, sampleCoins, versionOf } from '../server/lab.ts'
+import {
+  CRASH_STRATEGIES,
+  HOLD_STRATEGIES,
+  SWING_STRATEGIES,
+  sampleCoins,
+  versionOf,
+} from '../server/lab.ts'
 
 const FIVE = 5 * 60_000
 type Shape = [open: number, close: number, volume?: number]
@@ -84,7 +90,7 @@ describe('ideas for days and weeks', () => {
   const HOUR = 60 * 60_000
   const DAY = 24 * HOUR
   const longOnes = [
-    ...SWING_STRATEGIES.map((idea) => ({ idea, minutes: 60 })),
+    ...[...CRASH_STRATEGIES, ...SWING_STRATEGIES].map((idea) => ({ idea, minutes: 60 })),
     ...HOLD_STRATEGIES.map((idea) => ({ idea, minutes: 1_440 })),
   ]
   const wants = (name: string, bars: CandleBar[]) =>
@@ -147,6 +153,15 @@ describe('ideas for days and weeks', () => {
     expect(wants('Range', row([...quiet, 114], HOUR, loud))).toBe(false)
     const wild = quiet.map((price, hour) => (hour === 150 ? 70 : price))
     expect(wants('Range', row([...wild, 118], HOUR, loud))).toBe(false)
+  })
+  it('Crash wants a coin at the low of a week in which it lost 60%', () => {
+    const before = Array.from({ length: 8 * 24 }, () => 100)
+    expect(wants('Crash', row([...before, 60, 39], HOUR))).toBe(true)
+    expect(wants('Crash', row([...before, 60, 41], HOUR))).toBe(false)
+    // Half up from its low again: the chance is gone.
+    expect(wants('Crash', row([...before, 60, 20, 30], HOUR))).toBe(false)
+    // Younger than a week: nobody knows how high it was.
+    expect(wants('Crash', row([...before.slice(0, 100), 60, 39], HOUR))).toBe(false)
   })
   it('Snapback wants a deep dip that turns, and never a coin that collapsed', () => {
     const calm = Array.from({ length: 31 * 24 }, (_, hour) => (hour % 2 ? 100 : 101))

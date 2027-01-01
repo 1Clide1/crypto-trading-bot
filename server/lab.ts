@@ -102,6 +102,22 @@ function averageClose(bars: readonly CandleBar[], index: number, days: number): 
 const isBetween = (value: number | null, low: number, high: number) =>
   value !== null && value >= low && value <= high
 
+/**
+ * On hourly candles, sold within a day. Found among 2,544 patterns in the prices of 99 coins, older
+ * and newer ones alike. Those coins are all still alive, which flatters a rule that buys crashes, so
+ * only the test on prices from after it was written can tell.
+ */
+export const CRASH_STRATEGIES: LabStrategy[] = [
+  {
+    name: 'Crash: a fall of 60% in a week, at its low',
+    exit: { stopPct: 15, takeProfits: [], trail: null, maxHoldMinutes: 24 * 60 },
+    wants: (bars, index) => {
+      const week = stretchOf(bars, index, 7 * DAY)
+      const { c: close } = bars[index]!
+      return week !== null && close <= week.high * 0.4 && close <= week.low * 1.2
+    },
+  },
+]
 /** On hourly candles, one to thirty days. */
 export const SWING_STRATEGIES: LabStrategy[] = [
   {
@@ -304,6 +320,11 @@ const GROUPS: Group[] = [
     ...{ title: 'Hourly: trades within a day', style: 'day' },
     strategies: [...DAY_STRATEGIES, ...IDEA_STRATEGIES],
     ...{ minutes: 5, lowestUsd: MIN_MCAP_USD, days: 0, isOnce: true, needed: [100, 50, 50, 200] },
+  },
+  {
+    ...{ title: 'Hourly candles: trades within a day', style: 'day', strategies: CRASH_STRATEGIES },
+    // The same terms as other day trades, but hourly histories are there for many more coins.
+    ...{ minutes: 60, lowestUsd: MIN_MCAP_USD, days: 0, isOnce: true, needed: [100, 50, 50, 200] },
   },
   {
     ...{ title: 'Daily: trades of 1 to 30 days', style: 'swing', strategies: SWING_STRATEGIES },
