@@ -78,6 +78,23 @@ export const whyNotBuyable = (coin: Coin, rules: Rules): string | null =>
       ? null
       : 'how fast it rose at first is not checked yet')
 
+/**
+ * How much it moves in an hour lately, up or down: the largest of its last hour and its longer
+ * changes, scaled to an hour. It says nothing about the direction. null: unknown.
+ */
+export function recentMovePct({
+  h1,
+  h6,
+  h24,
+}: Pick<Candidate, 'h1' | 'h6' | 'h24'>): number | null {
+  const known = [
+    { change: h1.priceChangePct, scale: 1 },
+    { change: h6.priceChangePct, scale: 2.5 },
+    { change: h24.priceChangePct, scale: 5 },
+  ].flatMap(({ change, scale }) => (change === null ? [] : [Math.abs(change) / scale]))
+  return known.length ? Math.max(...known) : null
+}
+
 export const CAP_GROUPS = [
   { id: '1-3', label: '$1M to $3M', from: 1e6, to: 3e6 },
   { id: '3-10', label: '$3M to $10M', from: 3e6, to: 10e6 },

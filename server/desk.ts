@@ -46,7 +46,7 @@ import {
   byHandSoFar,
   whySwitch,
 } from './engine/pool.ts'
-import { accessOf, atPrice, whyHidden, whyNotBuyable } from '../shared/coinRules.ts'
+import { accessOf, atPrice, recentMovePct, whyHidden, whyNotBuyable } from '../shared/coinRules.ts'
 import { RULES, describePlan } from '../shared/playbook.ts'
 import type { Store } from './store.ts'
 import type { UsageTracker } from './agents/usage.ts'
@@ -631,6 +631,7 @@ export class Desk {
           !isTest &&
           (status === 'ready' || status === 'close' || status === 'waiting') &&
           priority >= bar &&
+          (recentMovePct(coin) ?? 0) >= RULES.leastMovePct &&
           whyNotBuyable(coin, this.settings) === null &&
           !this.#bought.has(coin.mint) &&
           !benched.has(coin.mint) &&

@@ -1791,6 +1791,13 @@ export const BROKEN: Broken[] = [
     'tests/candleLog',
   ),
   broken(
+    'A model picks no coin that hardly moves',
+    'server/desk.ts',
+    '(recentMovePct(coin) ?? 0) >= RULES.leastMovePct &&',
+    '',
+    'tests/learning',
+  ),
+  broken(
     'Starting again is no refill',
     'shared/trial.ts',
     '.slice(1)',

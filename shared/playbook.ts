@@ -29,6 +29,11 @@ export const RULES = {
   provenResultPct: 1,
   /** From this much of what the rules ask, a coin may be bought on paper, to learn from. */
   closeEnoughPct: 85,
+  /**
+   * Models only pick coins that lately moved this much in an hour. On 250,000 hours of 108 coins, a
+   * calmer one gained 5% in the next hour 1% to 10% of the time, which is not worth the costs.
+   */
+  leastMovePct: 4,
 } as const
 
 /** The pool is empty when even the most it may put in one coin is under the smallest trade. */
@@ -92,6 +97,7 @@ export function playbook(settings: Settings): { title: string; rules: string[] }
         'Work the one feed from the top. Ready coins first: a strategy already wants to buy those.',
         `The feed puts first whatever is working: the strategy that trades the pool, the launchpad with the best measured results, and the traits that matter now. It is reviewed every ${RULES.minutesPerFeedPlan} minutes, so each choice gets a fair try.`,
         `A coin does not have to meet every quality and entry rule exactly. From ${RULES.closeEnoughPct}% of what they ask it is a contender: it may be bought on paper at ${share(RULES.unprovenSize)} of the normal size, never with real money. Safety rules and liquidity have no such margin.`,
+        `A model that compares the whole feed gets only coins that lately moved at least ${RULES.leastMovePct}% in an hour, up or down. A calm coin hardly ever gains enough to pay for buying and selling it.`,
         'Coins worth $1M to $10M come first, because smaller coins move more in a day.',
         'A coin that was already worth $1M about an hour after it was made is a scam. It is never shown or bought. Until that is checked, a coin is not bought either.',
         'Coins under $1M are listed below the others, only to look at.',

@@ -533,6 +533,41 @@ describe('a strategy that is not proven yet', () => {
     expect(full.judge).not.toHaveBeenCalled()
   })
 
+  it('gives a model only coins that move enough to pay for the trade', async () => {
+    const world = trader(0.7)
+    const seen: string[][] = []
+    world.join(
+      {
+        picker: () => 'claude',
+        pick: async (coins) => {
+          seen.push(coins.map(({ mint }) => mint))
+          return null
+        },
+      },
+      { followPick: () => true },
+    )
+    world.funnel.mockReturnValue({ survivors: [], rejections: [] })
+    world.desk.start()
+    await world.desk.scan()
+    const moved = (h1Pct: number | null, h6Pct: number | null, h24Pct: number | null) => {
+      const { h1, h6, h24 } = candidate()
+      return {
+        h1: { ...h1, priceChangePct: h1Pct },
+        h6: { ...h6, priceChangePct: h6Pct },
+        h24: { ...h24, priceChangePct: h24Pct },
+      }
+    }
+    world.desk.onFeed([
+      wanted('CALM', [], moved(3.9, 9.9, 19.9)),
+      wanted('UNKNOWN', [], moved(null, null, null)),
+      wanted('RISING', [], moved(4, 0, 0)),
+      // Falling counts as well: it shows that the coin moves, not where to.
+      wanted('FALLING', [], moved(0, -10, null)),
+      wanted('WILD', [], moved(null, null, 20)),
+    ])
+    await world.desk.pickTurn()
+    expect(seen).toEqual([['RISING', 'FALLING', 'WILD']])
+  })
   it('marks only coins being compared and clears both after a failed pick', async () => {
     const world = trader(0.7)
     const seen: string[][] = []
