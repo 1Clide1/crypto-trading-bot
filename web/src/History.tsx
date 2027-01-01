@@ -1,3 +1,4 @@
+import { boughtByBot } from './boughtByBot.ts'
 import { memo, useEffect, useRef, useState } from 'react'
 import { LineSeries, createChart, createSeriesMarkers } from 'lightweight-charts'
 import type { Time } from 'lightweight-charts'
@@ -217,17 +218,6 @@ export function WalletResults({ history }: { history: DeskHistory | null }) {
         </p>
       ))}
     </div>
-  )
-}
-
-export function boughtByBot(
-  decision: Pick<Decision, 'action' | 'answers' | 'failures' | 'confidence'>,
-) {
-  return (
-    decision.action === 'buy' &&
-    !decision.answers.length &&
-    !decision.failures.length &&
-    decision.confidence === null
   )
 }
 

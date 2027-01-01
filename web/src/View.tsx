@@ -1,6 +1,6 @@
 import type { DeskSnapshot } from '../../shared/types.ts'
 import { currentStep, STEPS } from './activity.ts'
-import { boughtByBot } from './History.tsx'
+import { boughtByBot } from './boughtByBot.ts'
 import { TraderBadge } from './Agents.tsx'
 import { Terminal } from './Terminal.tsx'
 import { Button, TINT, Problem, nameOf, post, useAction, useNow } from './lib.tsx'

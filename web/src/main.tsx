@@ -1,4 +1,4 @@
-import { StrictMode, useEffect, useRef, useState } from 'react'
+import { StrictMode, Suspense, lazy, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { headsUps } from '../../shared/headsUp.ts'
 import type { DeskMode, DeskSnapshot } from '../../shared/types.ts'
@@ -8,7 +8,6 @@ import { CoinIcon } from './CoinIcon.tsx'
 import { distances, resultOf } from './OpenTrades.tsx'
 import { Balance, PoolBar, PoolHistory, StrategyNews } from './Pool.tsx'
 import { Guide } from './Guide.tsx'
-import { Settings } from './Settings.tsx'
 import type { Tab } from './Settings.tsx'
 import { MarketBar } from './Market.tsx'
 import { Usage } from './Usage.tsx'
@@ -27,6 +26,12 @@ import {
   when,
 } from './lib.tsx'
 import './style.css'
+
+/** With Analytics and its charts, this is half of the page. The desk shows before it is there. */
+const loadSettings = () => import('./Settings.tsx')
+const Settings = lazy(async () => ({ default: (await loadSettings()).Settings }))
+// Soon after, so the first click on Settings does not have to wait.
+setTimeout(() => void loadSettings().catch(() => {}), 2_000)
 
 const MODE: Record<DeskMode, string> = {
   idle: 'Stopped',
@@ -257,7 +262,15 @@ function App() {
         <Feed desk={desk} />
       </div>
       {tab && (
-        <Settings desk={desk} theme={theme} tab={tab} onTab={setTab} onClose={() => setTab(null)} />
+        <Suspense fallback={null}>
+          <Settings
+            desk={desk}
+            theme={theme}
+            tab={tab}
+            onTab={setTab}
+            onClose={() => setTab(null)}
+          />
+        </Suspense>
       )}
       {!desk.settings.hasSeenGuide && <Guide desk={desk} tab={tab} onTab={setTab} />}
     </main>

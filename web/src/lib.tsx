@@ -3,6 +3,11 @@ import { useEffect, useState } from 'react'
 import type { ComponentProps, ReactNode } from 'react'
 import type { DeskSnapshot, ProviderId, StrategyId } from '../../shared/types.ts'
 
+export const wholeUsd = new Intl.NumberFormat('en-US', {
+  style: 'currency',
+  currency: 'USD',
+  maximumFractionDigits: 0,
+})
 export async function post(name: string, body: unknown = {}): Promise<void> {
   const response = await fetch(`/api/${name}`, {
     method: 'POST',
