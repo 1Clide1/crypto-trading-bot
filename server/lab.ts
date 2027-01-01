@@ -316,24 +316,25 @@ export function versionOf(
 }
 
 const ESTABLISHED = { lowestUsd: ESTABLISHED_MCAP_USD, days: ESTABLISHED_DAYS, isOnce: false }
+/** Trades needed in both backtests, the blind test and the future. Longer trades are fewer and wilder. */
 const GROUPS: Group[] = [
   {
     ...{ title: 'Hourly: trades within a day', style: 'day' },
     strategies: [...DAY_STRATEGIES, ...IDEA_STRATEGIES],
-    ...{ minutes: 5, lowestUsd: MIN_MCAP_USD, days: 0, isOnce: true, needed: [100, 50, 50, 200] },
+    ...{ minutes: 5, lowestUsd: MIN_MCAP_USD, days: 0, isOnce: true, needed: [100, 50, 50, 100] },
   },
   {
     ...{ title: 'Hourly candles: trades within a day', style: 'day', strategies: CRASH_STRATEGIES },
     // The same terms as other day trades, but hourly histories are there for many more coins.
-    ...{ minutes: 60, lowestUsd: MIN_MCAP_USD, days: 0, isOnce: true, needed: [100, 50, 50, 200] },
+    ...{ minutes: 60, lowestUsd: MIN_MCAP_USD, days: 0, isOnce: true, needed: [100, 50, 50, 100] },
   },
   {
     ...{ title: 'Daily: trades of 1 to 30 days', style: 'swing', strategies: SWING_STRATEGIES },
-    ...{ minutes: 60, needed: [50, 25, 25, 30], ...ESTABLISHED },
+    ...{ minutes: 60, needed: [100, 50, 50, 150], ...ESTABLISHED },
   },
   {
     ...{ title: 'Monthly: holding for longer', style: 'hold', strategies: HOLD_STRATEGIES },
-    ...{ minutes: 1_440, needed: [50, 25, 25, 30], ...ESTABLISHED },
+    ...{ minutes: 1_440, needed: [100, 50, 50, 150], ...ESTABLISHED },
   },
 ]
 
