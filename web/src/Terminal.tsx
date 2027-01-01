@@ -28,6 +28,8 @@ import type {
   CoinListings,
   PickSummary,
 } from '../../shared/types.ts'
+import { SORT_LABELS, nextSort, sortFeed } from './feedSort.ts'
+import type { FeedSort, SortColumn } from './feedSort.ts'
 import {
   Button,
   Problem,
@@ -361,19 +363,52 @@ const SECTIONS: Record<Section, SectionInfo> = {
   },
 }
 
+function SortHead({
+  column,
+  sort,
+  onSort,
+  className = '',
+}: {
+  column: SortColumn
+  sort: FeedSort | null
+  /** null: the agents have the screen, and they read the feed in its own order. */
+  onSort: ((sort: FeedSort | null) => void) | null
+  className?: string
+}) {
+  const label = SORT_LABELS[column]
+  if (!onSort) return <span className={`text-right ${className}`}>{label}</span>
+  const own = sort?.column === column ? sort : null
+  const now = own ? (own.isHighestFirst ? 'highest first' : 'lowest first') : 'not sorted'
+  return (
+    <button
+      type="button"
+      aria-label={`Sort by ${label.toLowerCase()}, ${now}`}
+      title="Click for highest first, again for lowest first, and again for the usual order"
+      onClick={() => onSort(nextSort(sort, column))}
+      className={`cursor-pointer text-right hover:text-ink ${own ? 'font-semibold text-ink' : ''} ${className}`}
+    >
+      {label} <span aria-hidden="true">{own ? (own.isHighestFirst ? '↓' : '↑') : '↕'}</span>
+    </button>
+  )
+}
+
 function Feed({ desk, act }: { desk: DeskSnapshot; act: Act }) {
   const list = useRef<HTMLUListElement>(null)
   const [group, setGroup] = useState<CapGroup | 'small' | null>(null)
   const [launchpad, setLaunchpad] = useState('')
   const [section, setSection] = useState<Section>('all')
+  const [sort, setSort] = useState<FeedSort | null>(null)
+  const isMine = desk.control === 'user'
   const { scroll } = desk.terminal
   const { coins } = desk.marketFeed
-  const shown = coins.filter(
+  const fitting = coins.filter(
     (coin) =>
       (!group || (capGroupOf(coin.mcapUsd) ?? 'small') === group) &&
       (!launchpad || coin.launchpadId === launchpad) &&
       SECTIONS[section].has(coin, desk),
   )
+  const shown = sortFeed(fitting, isMine ? sort : null)
+  const onSort = isMine ? setSort : null
   const launchpads = [...new Set(coins.flatMap(({ launchpadId }) => launchpadId ?? []))]
   if (launchpad && !launchpads.includes(launchpad)) launchpads.push(launchpad)
   const active = new Map<string, string>()
@@ -444,9 +479,9 @@ function Feed({ desk, act }: { desk: DeskSnapshot; act: Act }) {
           <span className="max-md:hidden">Priority</span>
         </span>
         <span>Coin, and why it is here</span>
-        <span className="text-right">Market cap</span>
-        <span className="text-right max-md:hidden">Liquidity</span>
-        <span className="text-right max-md:hidden">Price</span>
+        <SortHead column="mcapUsd" sort={sort} onSort={onSort} />
+        <SortHead column="liquidityUsd" sort={sort} onSort={onSort} className="max-md:hidden" />
+        <SortHead column="priceUsd" sort={sort} onSort={onSort} className="max-md:hidden" />
         <span className="text-right">5 minutes</span>
         <span className="max-md:hidden">Trades in 5 minutes</span>
       </div>
