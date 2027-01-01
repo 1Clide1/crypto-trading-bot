@@ -1798,6 +1798,13 @@ export const BROKEN: Broken[] = [
     'tests/learning',
   ),
   broken(
+    'Time asleep is not counted as running',
+    'server/uptime.ts',
+    'if (now - this.#last > LONGEST_GAP_MS) this.#from = now',
+    '',
+    'tests/uptime',
+  ),
+  broken(
     'Starting again is no refill',
     'shared/trial.ts',
     '.slice(1)',

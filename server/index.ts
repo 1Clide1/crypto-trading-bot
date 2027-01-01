@@ -33,6 +33,7 @@ import { withAdopted } from './engine/strategies.ts'
 import { LocalExam } from './localExam.ts'
 import { adoptedNow } from './lab.ts'
 import { Store } from './store.ts'
+import { Uptime } from './uptime.ts'
 import { databaseConfig, openDatabase } from './db/connect.ts'
 import { lookAfterDatabase } from './db/care.ts'
 import { APP_DATABASE } from './db/setup.ts'
@@ -622,8 +623,8 @@ async function testStrategies() {
 }
 const MINUTE = 60_000
 const startedAt = Date.now()
-store.saveUptime(startedAt, startedAt)
-setInterval(() => store.saveUptime(startedAt, Date.now()), MINUTE)
+const uptime = new Uptime((from, to, why) => store.saveUptime(from, to, why), startedAt)
+setInterval(() => uptime.seen(Date.now()), MINUTE)
 
 const refusedAt = new Map<string, number>()
 /** One note per coin in ten minutes is enough to see what a source got wrong. */
@@ -1159,7 +1160,7 @@ async function shutdown() {
   marketFeed.stop()
   candleLog.stop()
   await vite?.close()
-  store.saveUptime(startedAt, Date.now(), 'closed')
+  uptime.seen(Date.now(), 'closed')
   await store.close()
   process.exit(0)
 }
