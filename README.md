@@ -166,10 +166,16 @@ graphics card. It needs `llama-server` from [llama.cpp](https://github.com/ggml-
 - Every model takes an exam in the seven jobs of an agent: judging a coin, checking it for tricks, picking the best
   one, choosing a strategy, running the feed, working the screen and ideas for the loop. Code knows the right answers.
   A local model gets no job it failed, and Analytics shows the marks of each model.
-- On an 8 GB graphics card, small models answered in 1 to 3 seconds. The best one so far was Qwen4 35B, with 139 of
-  140 right in 2 to 5 seconds. It is larger than the card, so it needs about 32 GB of RAM as well, and the app leaves
+- On an 8 GB graphics card, small models answered in 1 to 3 seconds. The best one so far was Qwen4 35B, with all 140
+  right in 2 to 5 seconds, as good as Claude Sonnet with 139. It is larger than the card, so it needs about 32 GB of RAM as well, and the app leaves
   at least 3 GB of that free.
+- Small models compare five coins at a time, twice in reverse order, because they lean towards the place in the list.
 - A local model buys, on paper, only while every cloud model is out of usage or none is switched on.
+
+![What each model got right in the exam](docs/exam.png)
+
+The exam shows that a model does its job properly, not that it makes money. Granite and LFM3 took it before the last
+improvements.
 
 ### The playbook
 
@@ -315,11 +321,14 @@ its targets or how long it holds.
 - A stop never gets wider than it was designed. Nothing is tried twice, and at most eight ideas a day.
 - A change that does worse afterwards is undone. Analytics lists every idea, kept or not, with the reason.
 
-- A kept change is watched further. When it also wins on prices from after it was found, the paper pool uses it. Trades
-  that are open keep the plan they were bought with.
+- The paper pool uses a change only when it passed two tests on older prices, one on hidden prices and one on prices
+  from after it was found, makes money after costs, and beats what the pool uses now. Losing less is not enough. Open
+  trades keep the plan they were bought with.
+- Coins that vanish count as a full loss, so they cannot make a strategy look better than it is.
 - Models may suggest ideas too. Code decides which of them are allowed, and tests them like any other.
 
-This has just started, and no change has reached the paper pool yet. It never touches real money.
+This has just started, and no change has reached the paper pool yet. For day trades it needs 100 coins with a
+five-minute price history, which takes weeks to collect. It never touches real money.
 
 ## Does everything work?
 
