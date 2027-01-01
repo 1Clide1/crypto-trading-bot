@@ -142,7 +142,8 @@ export interface DeskDeps {
     Partial<Pick<Judges, 'pick' | 'picker'>>
   /** Asks several models the same, to find out which is best. */
   compare?: Judges['compare']
-  terminal: Pick<Terminal, 'state' | 'look' | 'gesture' | 'showFeed' | 'reveal' | 'showCoin'>
+  terminal: Pick<Terminal, 'state' | 'look' | 'gesture' | 'showFeed' | 'reveal' | 'showCoin'> &
+    Partial<Pick<Terminal, 'onPrices'>>
   coins: {
     byMint(mints: string[], signal?: AbortSignal): Promise<Candidate[]>
   }
@@ -1761,14 +1762,22 @@ export class Desk {
       }
       const withPending = now - this.#lastPendingPrice > 10_000
       const mints = new Set(this.positions.map((position) => position.mint))
+      const selected = this.#deps.terminal.state.coin?.details.mint
       if (withPending) {
         for (const decision of this.#pending) mints.add(decision.mint)
         for (const mint of this.#deps.tryouts?.mints ?? []) mints.add(mint)
         this.#lastPendingPrice = now
       }
+      if (this.positions.length) mints.add(HEARTBEAT)
+      const displayOnly = selected && !mints.has(selected)
+      if (displayOnly) mints.add(selected)
       if (mints.size) {
-        if (this.positions.length) mints.add(HEARTBEAT)
-        const ticks = await this.#deps.engine.fetchPrices([...mints]).catch(() => [] as PriceTick[])
+        const prices = await this.#deps.engine
+          .fetchPrices([...mints])
+          .catch(() => [] as PriceTick[])
+        if (selected) this.#deps.terminal.onPrices?.(prices, this.#now())
+        // A quote requested only for the chart is not a trading heartbeat.
+        const ticks = displayOnly ? prices.filter(({ mint }) => mint !== selected) : prices
         const askedForMs = ticks.length ? Math.min(ROUND_MS, now - this.#askedAt) : 0
         this.#askedAt = now
         const at = new Map(ticks.map((tick) => [tick.mint, tick]))

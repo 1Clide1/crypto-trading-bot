@@ -467,24 +467,83 @@ function Feed({ desk, act }: { desk: DeskSnapshot; act: Act }) {
   )
 }
 
+type Quotes = NonNullable<TerminalCoin['ticks']>
+const wholeUsd = new Intl.NumberFormat('en-US', {
+  style: 'currency',
+  currency: 'USD',
+  maximumFractionDigits: 0,
+})
+export function capReading(
+  { details, ticks = [], openingPrice }: Pick<TerminalCoin, 'details' | 'ticks' | 'openingPrice'>,
+  now: number,
+) {
+  const last = ticks.at(-1)
+  const age = last ? Math.max(0, Math.floor((now - last.at) / 1000)) : null
+  const fresh = age !== null && age < 15
+  const ratio = details.mcapUsd / details.priceUsd
+  const supply = details.priceUsd > 0 && ratio > 0 && Number.isFinite(ratio) ? ratio : null
+  const value = supply === null ? null : (last?.priceUsd ?? details.priceUsd) * supply
+  const cap = value !== null && Number.isFinite(value) && value > 0 ? value : null
+  const unit = cap === null ? null : 10 ** Math.floor(Math.log10(cap))
+  const mark = unit === null || cap === null ? null : unit * (cap < 5 * unit ? 5 : 10)
+  const before = last && ticks.findLast(({ at }) => at <= last.at - 60000)
+  const change = (base?: number) =>
+    last && base && base > 0 ? (last.priceUsd / base - 1) * 100 : null
+  const minute = fresh && before && last.at - before.at < 75000 ? change(before.priceUsd) : null
+  return { age, fresh, supply, cap, mark, minute, since: change(openingPrice) }
+}
+
+function CapLine({ ticks }: { ticks: Quotes }) {
+  const end = ticks.at(-1)
+  if (!end || ticks.length < 2) return null
+  const values = ticks.map((tick) => tick.priceUsd)
+  const bottom = Math.min(...values)
+  const span = Math.max(...values) - bottom
+  const first = ticks[0]!
+  const points = ticks
+    .map(({ at, priceUsd }, index) => {
+      const x = ((at - first.at) / (end.at - first.at)) * 144
+      const y = span ? 35 - ((priceUsd - bottom) / span) * 32 : 19
+      return `${index === 0 || at - ticks[index - 1]!.at >= 15000 ? 'M' : 'L'}${x},${y}`
+    })
+    .join(' ')
+  return (
+    <svg
+      viewBox="0 0 144 38"
+      role="img"
+      aria-label="Recent prices, up to 20 minutes"
+      className={'h-10 w-36 ' + tone(end.priceUsd - first.priceUsd)}
+    >
+      <path d={points} fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
+      <circle
+        cx="144"
+        cy={span ? 35 - ((end.priceUsd - bottom) / span) * 32 : 19}
+        r="2.5"
+        fill="currentColor"
+      />
+    </svg>
+  )
+}
+
 const LOADING_MS = 3_000
 
-/** Draws once, then only moves the last candle, so new prices cost next to nothing. */
+/** Rebuild from the quoted times so a delayed price never creates a candle for now. */
 function Candles({
   bars,
-  live,
+  ticks,
+  supply,
   candleMs,
   theme,
 }: {
   bars: Bar[]
-  live: number | null
+  ticks: Quotes
+  supply: number | null
   candleMs: number
   theme: string
 }) {
   const box = useRef<HTMLDivElement>(null)
   const drawn = useRef<{ chart: IChartApi; series: ISeriesApi<'Candlestick'> } | null>(null)
-  /** The first candle that is drawn, and the last one as it is now. */
-  const shown = useRef<{ first: number; last: Bar | null }>({ first: 0, last: null })
+
   useEffect(() => {
     if (!box.current) return
     const css = getComputedStyle(document.documentElement)
@@ -506,46 +565,49 @@ function Candles({
       downColor: color('--pink'),
       wickDownColor: color('--pink'),
       borderVisible: false,
-      priceFormat: { type: 'custom', minMove: 1e-12, formatter: price },
+      priceFormat: {
+        type: 'custom',
+        minMove: supply === null ? 1e-12 : 1,
+        formatter: supply === null ? price : big,
+      },
     })
     drawn.current = { chart, series }
-    shown.current = { first: 0, last: null }
+
     return () => {
       drawn.current = null
       chart.remove()
     }
-  }, [theme])
+  }, [theme, supply])
   useEffect(() => {
     const { series } = drawn.current ?? {}
-    const newest = bars.at(-1)
-    if (!series || !newest) return
+    if (!series) return
     const zone = new Date().getTimezoneOffset() * 60
-    const drawable = ({ time, ...bar }: Bar) => ({
-      ...bar,
-      time: (time / 1000 - zone) as UTCTimestamp,
-    })
-    const [first] = bars
-    if (shown.current.first !== first!.time || !shown.current.last) {
-      series.setData(bars.map(drawable))
-      shown.current = { first: first!.time, last: newest }
+    const factor = supply ?? 1
+    const history = bars.slice()
+    for (const tick of ticks) {
+      const time = Math.floor(tick.at / candleMs) * candleMs
+      const last = history.at(-1)
+      if (last && time < last.time) continue
+      const close = tick.priceUsd
+      if (last?.time === time)
+        history[history.length - 1] = {
+          ...last,
+          high: Math.max(last.high, close),
+          low: Math.min(last.low, close),
+          close,
+        }
+      else history.push({ time, open: close, high: close, low: close, close })
     }
-    if (live === null) return
-    // The price of now belongs to the newest candle, which the source does not have yet.
-    const time = Math.floor(Date.now() / candleMs) * candleMs
-    const last = shown.current.last!
-    const candle: Bar =
-      last.time === time
-        ? {
-            ...last,
-            high: Math.max(last.high, live),
-            low: Math.min(last.low, live),
-            close: live,
-          }
-        : { time, open: last.close, high: live, low: live, close: live }
-    if (candle.time < last.time) return
-    series.update(drawable(candle))
-    shown.current.last = candle
-  }, [bars, live, candleMs, theme])
+    series.setData(
+      history.map(({ time, open, high, low, close }) => ({
+        time: (time / 1000 - zone) as UTCTimestamp,
+        open: open * factor,
+        high: high * factor,
+        low: low * factor,
+        close: close * factor,
+      })),
+    )
+  }, [bars, ticks, supply, candleMs, theme])
   return <div ref={box} className="h-[42vh] min-h-72 w-full" />
 }
 
@@ -565,16 +627,23 @@ function CoinPage({
   const { mint, symbol, name } = details
   const now = useNow()
   const isLong = range === 'year' || range === 'all'
-  const live = desk.marketFeed.coins.find((entry) => entry.mint === details.mint)
+  const [showCap, setShowCap] = useState(false)
+  const ticks = coin.ticks ?? []
+  const { cap, mark, since, minute, age, fresh, supply } = capReading(coin, now)
+  const asCap = showCap && supply !== null
+  const freshness =
+    age === null
+      ? 'Waiting for a price'
+      : fresh
+        ? `Live / ${age}s ago`
+        : `No fresh price / last quote ${age}s ago`
   const held = desk.positions.filter((position) => position.mint === details.mint)
-  // An open trade is priced every 3 seconds, the feed every 8.
-  const newest = held[0]?.lastPrice ?? live?.priceUsd ?? null
+  const newest = ticks.at(-1)?.priceUsd ?? null
   const holdings = held.map((position) => {
     const gain = (position.lastPrice / position.entryPrice - 1) * 100
     return `${STRATEGY[position.strategy]} holds ${usd(position.costUsd)}, ${pct(gain)}`
   })
   const facts: [string, string][] = [
-    ['Market cap', big(details.mcapUsd)],
     ['Liquidity', big(details.liquidityUsd)],
     ['Holders', details.holderCount?.toLocaleString() ?? 'unknown'],
     ['Top holders own', share(details.topHoldersPct)],
@@ -609,6 +678,16 @@ function CoinPage({
           <CoinIcon icon={details.icon} symbol={symbol} className="size-10" />
           <h2 className="text-3xl leading-none font-semibold">{symbol}</h2>
         </span>
+        <div className="min-w-0">
+          <p className="text-[13px] text-soft">Estimated market cap</p>
+          <strong
+            key={cap}
+            className="cap-number block text-3xl leading-tight [overflow-wrap:anywhere] tabular-nums"
+          >
+            {cap === null ? 'Unknown' : wholeUsd.format(cap)}
+          </strong>
+        </div>
+        <CapLine ticks={ticks} />
         <b className="text-xl leading-none">{price(newest ?? details.priceUsd)}</b>
         <b className={tone(details.m5.priceChangePct ?? 0)}>
           {pct(details.m5.priceChangePct)} in 5 minutes
@@ -625,33 +704,60 @@ function CoinPage({
           {isSaved ? '★ Saved' : '☆ Save this coin'}
         </button>
       </div>
-      <div
-        role="group"
-        aria-label="How far back"
-        className="mt-3 flex flex-wrap items-center gap-1"
-      >
-        {RANGE_NAMES.map((id) => (
-          <button
-            key={id}
-            type="button"
-            aria-pressed={range === id}
-            onClick={() => void run(() => post('coin/range', { range: id }))}
-            className={`min-h-9 rounded-full px-3 text-[14px] font-medium ${range === id ? 'bg-ink text-ground' : 'text-soft hover:bg-well'}`}
-          >
-            {CHART_RANGES[id].label}
-          </button>
-        ))}
-        {isLong && bars[0] && (
-          <span className="text-[13px] text-soft">
-            from {new Date(bars[0].time).toLocaleDateString()}, as far as the free source goes
+      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm tabular-nums">
+        <b className={fresh ? 'text-mint' : 'text-pink'}>{freshness}</b>
+        <span>
+          Since opening <b className={since === null ? '' : tone(since)}>{pct(since)}</b>
+        </span>
+        <span>
+          Last minute <b className={minute === null ? '' : tone(minute)}>{pct(minute)}</b>
+        </span>
+        {cap !== null && mark !== null && (
+          <span>
+            {wholeUsd.format(Math.ceil(mark - cap))} to <b>{big(mark)}</b>
           </span>
         )}
       </div>
-      {bars.length ? (
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+        <div role="group" aria-label="Chart value" className="flex rounded-full bg-well p-1">
+          {['Price', 'Market cap'].map((label, index) => (
+            <button
+              type="button"
+              key={label}
+              disabled={index === 1 && supply === null}
+              aria-pressed={asCap === (index === 1)}
+              onClick={() => setShowCap(index === 1)}
+              className="min-h-8 rounded-full px-3 text-sm font-medium disabled:opacity-50 aria-pressed:bg-ink aria-pressed:text-ground"
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <div role="group" aria-label="How far back" className="flex flex-wrap items-center gap-1">
+          {RANGE_NAMES.map((id) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={range === id}
+              onClick={() => void run(() => post('coin/range', { range: id }))}
+              className={`min-h-9 rounded-full px-3 text-[14px] font-medium ${range === id ? 'bg-ink text-ground' : 'text-soft hover:bg-well'}`}
+            >
+              {CHART_RANGES[id].label}
+            </button>
+          ))}
+          {isLong && bars[0] && (
+            <span className="text-[13px] text-soft">
+              from {new Date(bars[0].time).toLocaleDateString()}, as far as the free source goes
+            </span>
+          )}
+        </div>
+      </div>
+      {bars.length || ticks.length ? (
         <Candles
           key={`${details.mint}${range}`}
           bars={bars}
-          live={newest}
+          ticks={ticks}
+          supply={asCap ? supply : null}
           candleMs={CHART_RANGES[range].candleMs}
           theme={theme}
         />
@@ -662,6 +768,14 @@ function CoinPage({
             : 'No price history yet. Trying again.'}
         </p>
       )}
+      <p className="mt-1 text-[13px] text-soft">
+        GeckoTerminal /{' '}
+        {bars.length
+          ? 'latest candle starts ' + new Date(bars.at(-1)!.time).toLocaleString()
+          : 'no history yet'}
+        . Jupiter prices with delayed DexScreener fallback / {freshness}.{' '}
+        {asCap && 'Historical caps assume the current supply.'}
+      </p>
       <dl className="mt-2 grid grid-cols-2 gap-x-6 gap-y-2 sm:grid-cols-4">
         {facts.map(([name, value]) => (
           <div key={name}>
@@ -739,14 +853,16 @@ export function Terminal({ desk, theme }: { desk: DeskSnapshot; theme: string })
           </p>
         )}
         <span className="ml-auto text-[13px] text-soft">
-          {at === null ? '' : `Real prices, ${Math.max(0, Math.round((now - at) / 1000))}s ago`}
+          {page === 'coin' || at === null
+            ? ''
+            : `Real prices, ${Math.max(0, Math.round((now - at) / 1000))}s ago`}
         </span>
       </nav>
       <div className="px-5">
         <Problem>{error}</Problem>
       </div>
       {page === 'coin' && coin ? (
-        <CoinPage desk={desk} coin={coin} theme={theme} />
+        <CoinPage key={coin.details.mint} desk={desk} coin={coin} theme={theme} />
       ) : (
         <Feed desk={desk} act={act} />
       )}

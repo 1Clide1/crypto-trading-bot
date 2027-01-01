@@ -1,5 +1,12 @@
 import type { ChartRange } from '../shared/chartRanges.ts'
-import type { Bar, Candidate, EarlyRise, FeedCoin, TerminalState } from '../shared/types.ts'
+import type {
+  Bar,
+  Candidate,
+  EarlyRise,
+  FeedCoin,
+  PriceTick,
+  TerminalState,
+} from '../shared/types.ts'
 import { LOOK_REASONS } from '../shared/looks.ts'
 import type { LookReason } from '../shared/looks.ts'
 import type { PageView } from './agents/pilot.ts'
@@ -103,11 +110,36 @@ export class Terminal {
     if (row >= 0) this.#update({ scroll: Math.max(0, row - ROWS_ABOVE) })
   }
 
+  onPrices(prices: PriceTick[], now: number) {
+    const open = this.state.coin
+    if (!open) return
+    const cutoff = now - 20 * 60_000
+    const ticks = (open.ticks ?? []).filter(({ at }) => at >= cutoff)
+    const tick = prices.find(({ mint }) => mint === open.details.mint)
+    if (
+      tick &&
+      tick.at >= cutoff &&
+      tick.at <= now &&
+      tick.at > (ticks.at(-1)?.at ?? -Infinity) &&
+      Number.isFinite(tick.priceUsd) &&
+      tick.priceUsd > 0
+    ) {
+      ticks.push({ at: tick.at, priceUsd: tick.priceUsd })
+    } else if (ticks.length === open.ticks?.length) return
+    this.#update({
+      coin: { ...open, ticks, openingPrice: open.openingPrice ?? ticks[0]?.priceUsd },
+    })
+  }
+
   #reasonOf = (coin: Candidate) => this.#deps.reasonOf?.(coin) ?? null
   #open(details: Candidate, bars: Bar[]) {
     this.#update({
       page: 'coin',
       coin: {
+        ticks: [],
+        ...(this.state.coin?.details.mint === details.mint
+          ? { ticks: this.state.coin.ticks, openingPrice: this.state.coin.openingPrice }
+          : {}),
         details,
         bars,
         range: this.#range,

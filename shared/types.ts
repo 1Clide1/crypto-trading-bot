@@ -966,6 +966,8 @@ export interface Bar {
   close: number
 }
 export interface TerminalCoin {
+  ticks?: Pick<PriceTick, 'at' | 'priceUsd'>[]
+  openingPrice?: number
   details: Candidate
   bars: Bar[]
   range: ChartRange
