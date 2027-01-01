@@ -49,6 +49,13 @@ const attemptOn = (series: Series[], needed: [number, number] = [50, 25], triedB
   })
 
 describe('ideas about when to sell', () => {
+  it('lead back to the stop of the author, and not past it', () => {
+    const closer = { ...EXIT, stopPct: 18 }
+    const stops = exitIdeas(closer, EXIT, 'swing').map(({ exit }) => exit.stopPct)
+    // 1.4 times 18 would be more than the 20 its author allowed.
+    expect(stops).toContain(20)
+    expect(Math.max(...stops)).toBe(20)
+  })
   it('change one thing, keep the risk, and are real changes', () =>
     holds(
       fc.record({
