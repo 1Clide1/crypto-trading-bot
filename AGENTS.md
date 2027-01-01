@@ -105,6 +105,7 @@ The three X posts the user linked are inspiration, not requirements. The Jev mod
 - Do not stop between prompts while something that was asked for is still open. Go on with the next step while a review or a long check runs. Stop only for a suggestion that would make the request genuinely much better, or for what only the user can do.
 - `docs/PROGRESS.md` lists everything that was asked for and where it stands. Bring it up to date with every batch.
 - When the app is tested, the user can watch: open it in the preview of the thread and show pictures there, not only in a hidden browser.
+- The view of the app in the thread always shows the newest version that runs. After every restart or new build of the app it is loaded again and looked at. When the app is switched off, the view is closed.
 - Heavy checks run with few processes at once (`maxWorkers` in `vite.config.ts`, `AT_ONCE` in `tests/properties/broken.ts`). The PC crashed once while every core was busy.
 
 ## Testing and review
