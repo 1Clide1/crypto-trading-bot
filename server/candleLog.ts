@@ -41,6 +41,9 @@ interface CandleDeps {
 const finishedBy = (askedAt: number, bars: CandleBar[], size: BarSize) =>
   bars.filter(({ t: startedAt }) => startedAt + BAR_MS[size] <= askedAt)
 
+const isBusySource = (error: unknown) =>
+  error instanceof Error && error.message.startsWith('HTTP 429')
+
 /**
  * Reads up to six months of candles, one page at a time and only when nothing else needs the free
  * source. Every page is saved at once, so after a restart it goes on where it was. Coins that failed
@@ -76,6 +79,9 @@ export class CandleLog {
       if (!next) this.#wait('coins', NOTHING_TO_DO_MS)
       else
         await this.#readPage(next).catch((error: unknown) => {
+          // It asked others to wait, which says nothing about this coin. Blaming the coin left most
+          // histories half read for up to a day.
+          if (isBusySource(error)) throw error
           const troubles = this.#troubles.get(next.mint) ?? 0
           this.#troubles.set(next.mint, troubles + 1)
           // Longer each time, so a few coins that never work do not take every turn.

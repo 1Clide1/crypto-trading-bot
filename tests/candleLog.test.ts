@@ -111,11 +111,21 @@ describe('reading candles', () => {
     const { store, clock, asked, problem, start } = await setup(1)
     const log = start()
     await turns(log, 3)
-    problem.next = new Error('HTTP 429')
+    problem.next = new Error('HTTP 500 from the source')
     await turns(log, 5)
     expect(asked).toEqual(['1d'])
     expect(await postgres.count('candle_series where read_at is not null')).toBe(0)
     clock.now += 11 * 60_000
+    await turns(log, 6)
+    expect(asked).toEqual(['1d', '1d', '1h', '5m'])
+    await store.close()
+  })
+  it('goes on with the same coin when the source was only busy', async () => {
+    const { store, asked, problem, start } = await setup(1)
+    const log = start()
+    await turns(log, 3)
+    problem.next = new Error('HTTP 429 from the source')
+    // No time passes: asking slower is the work of whoever asks the source.
     await turns(log, 6)
     expect(asked).toEqual(['1d', '1d', '1h', '5m'])
     await store.close()

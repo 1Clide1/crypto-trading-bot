@@ -1756,6 +1756,13 @@ export const BROKEN: Broken[] = [
     'tests/comparing',
   ),
   broken(
+    'A source that is busy is not the fault of a coin',
+    'server/candleLog.ts',
+    `if (isBusySource(error)) throw error`,
+    ``,
+    'tests/candleLog',
+  ),
+  broken(
     'Starting again is no refill',
     'shared/trial.ts',
     '.slice(1)',
