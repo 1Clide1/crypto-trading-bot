@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { DeskSnapshot, SearchSettings, Settings as Values } from '../../shared/types.ts'
 import { describePlan, playbook } from '../../shared/playbook.ts'
-import { Analytics } from './Analytics.tsx'
+import { Analytics, TraderResults } from './Analytics.tsx'
 import { CloudModels } from './CloudModels.tsx'
 import { Launchpads } from './Launchpads.tsx'
 import { RealMoney } from './RealMoney.tsx'
@@ -392,12 +392,57 @@ function AgentTuning({ desk }: { desk: DeskSnapshot }) {
   )
 }
 
+export function TraderChoice({
+  trader,
+  traders,
+}: {
+  trader: Values['trader']
+  traders: DeskSnapshot['traders']
+}) {
+  const { busy, error, run } = useAction()
+  return (
+    <div className="grid gap-4 lg:grid-cols-2">
+      <fieldset className="min-w-0 space-y-2" disabled={busy}>
+        <legend className="mb-2 text-lg font-semibold">Who buys and sells</legend>
+        {(['bot', 'ai'] as const).map((choice) => (
+          <label
+            key={choice}
+            className="flex cursor-pointer items-start gap-3 rounded-xl border border-line p-3 has-checked:bg-well"
+          >
+            <input
+              className="mt-1 size-5 shrink-0 accent-violet"
+              type="radio"
+              name="trader"
+              value={choice}
+              checked={trader === choice}
+              onChange={() => void run(() => post('settings', { trader: choice }))}
+            />
+            <span>
+              <b>{choice === 'bot' ? 'Bot, by the rules' : 'AI decides'}</b>
+              <span className="block text-sm text-soft">
+                {choice === 'bot'
+                  ? 'The bot follows the strategy exactly and uses no AI quota for trading.'
+                  : 'The AI judges each coin and may sell early.'}
+              </span>
+            </span>
+          </label>
+        ))}
+        <Problem>{error}</Problem>
+      </fieldset>
+      <div className="min-w-0 rounded-xl bg-well p-4">
+        <TraderResults traders={traders} />
+      </div>
+    </div>
+  )
+}
+
 function Trading({ desk }: { desk: DeskSnapshot }) {
   const { error, busy, run } = useAction()
   const [sure, setSure] = useState(false)
   return (
     <div className="space-y-8">
-      <AgentPilot desk={desk} />
+      <TraderChoice trader={desk.settings.trader} traders={desk.traders} />
+      {desk.settings.trader === 'ai' && <AgentPilot desk={desk} />}
       <AgentTuning desk={desk} />
       <Slippage desk={desk} />
       <Numbers fields={TRADING} desk={desk} />

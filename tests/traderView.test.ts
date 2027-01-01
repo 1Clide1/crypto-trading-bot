@@ -1,3 +1,10 @@
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { TraderChoice } from '../web/src/Settings.tsx'
+import { TraderResults } from '../web/src/Analytics.tsx'
+import { boughtByBot } from '../web/src/History.tsx'
+import { TraderBadge } from '../web/src/Agents.tsx'
+import type { Traders } from '../shared/types.ts'
 import { Desk } from '../server/desk.ts'
 import { engine } from '../server/engine/index.ts'
 import { DeskWorld } from './properties/deskWorld.ts'
@@ -118,4 +125,53 @@ it('only a trading quote or heartbeat counts time against a missing held price',
   } finally {
     desk.shutdown()
   }
+})
+
+const record: Traders = {
+  bot: { trades: 12, avgPct: 0, wonPct: 50 },
+  ai: { trades: 0, avgPct: null, wonPct: null },
+  asked: 12,
+  verdict: 'needs more data',
+  why: 'Still waiting for completed trades.',
+}
+it('keeps unknown results distinct from measured zero and reports the server verdict', () => {
+  for (const verdict of ['needs more data', 'bot', 'ai'] as const) {
+    const html = renderToStaticMarkup(
+      createElement(TraderResults, { traders: { ...record, verdict } }),
+    )
+    expect(html).toContain(record.why)
+    expect(html).toContain('0.00%')
+    expect(html).toContain('50.0%')
+    expect(html.match(/unknown/g)).toHaveLength(2)
+    expect(html).toContain(
+      verdict === 'needs more data'
+        ? 'Needs more data'
+        : verdict === 'bot'
+          ? 'Bot recommended'
+          : 'AI recommended',
+    )
+  }
+})
+it('shows the selected trader independently of who leads and respects manual control', () => {
+  for (const trader of ['bot', 'ai'] as const) {
+    const html = renderToStaticMarkup(createElement(TraderChoice, { trader, traders: record }))
+    expect(html).toContain('Who buys and sells')
+    expect(html).toContain(record.why)
+    expect(html.match(/<input[^>]*checked[^>]*>/g)).toHaveLength(1)
+    expect(html.match(/<input[^>]*checked[^>]*>/)?.[0]).toContain('value="' + trader + '"')
+    for (const mine of [false, true]) {
+      const badge = renderToStaticMarkup(createElement(TraderBadge, { trader, mine }))
+      expect(badge).toContain(
+        mine ? 'You have control' : trader === 'bot' ? 'Bot, by the rules' : 'AI decides',
+      )
+      expect(badge.includes('<svg')).toBe(!mine && trader === 'bot')
+    }
+  }
+})
+
+it('distinguishes a rule buy from a skip and a measured zero', () => {
+  const decision = { answers: [], failures: [], confidence: null, action: 'buy' as const }
+  expect(boughtByBot(decision)).toBe(true)
+  expect(boughtByBot({ ...decision, action: 'skip' })).toBe(false)
+  expect(boughtByBot({ ...decision, confidence: 0 })).toBe(false)
 })

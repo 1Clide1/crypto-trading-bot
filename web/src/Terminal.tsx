@@ -568,7 +568,7 @@ function Candles({
       priceFormat: {
         type: 'custom',
         minMove: supply === null ? 1e-12 : 1,
-        formatter: supply === null ? price : big,
+        formatter: supply === null ? price : (value: number) => wholeUsd.format(value),
       },
     })
     drawn.current = { chart, series }
@@ -579,8 +579,9 @@ function Candles({
     }
   }, [theme, supply])
   useEffect(() => {
-    const { series } = drawn.current ?? {}
-    if (!series) return
+    const { series, chart } = drawn.current ?? {}
+    if (!series || !chart) return
+    const firstHistory = bars.length > 1 && series.data().length < 2
     const zone = new Date().getTimezoneOffset() * 60
     const factor = supply ?? 1
     const history = bars.slice()
@@ -607,6 +608,7 @@ function Candles({
         close: close * factor,
       })),
     )
+    if (firstHistory) chart.timeScale().fitContent()
   }, [bars, ticks, supply, candleMs, theme])
   return <div ref={box} className="h-[42vh] min-h-72 w-full" />
 }
@@ -705,7 +707,7 @@ function CoinPage({
         </button>
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm tabular-nums">
-        <b className={fresh ? 'text-mint' : 'text-pink'}>{freshness}</b>
+        <b className={fresh ? 'text-up' : 'text-down'}>{freshness}</b>
         <span>
           Since opening <b className={since === null ? '' : tone(since)}>{pct(since)}</b>
         </span>
@@ -805,12 +807,14 @@ function CoinPage({
         >
           Paper sell
         </button>
-        <p className="min-w-0 flex-1 text-soft">
+        <p className="min-w-0 flex-1 basis-56 text-soft">
           {holdings.length
             ? holdings.join('. ')
             : isMine
               ? 'You decide. The app sets the size, the stop and the profit targets. No real money.'
-              : 'The agents press these. Take over to trade yourself. No real money.'}
+              : desk.settings.trader === 'bot'
+                ? 'The bot follows the strategy. Take over to trade yourself. No real money.'
+                : 'The agents press these. Take over to trade yourself. No real money.'}
         </p>
       </div>
       <Problem>{error}</Problem>

@@ -142,7 +142,12 @@ function Held({ position, desk }: { position: Position; desk: DeskSnapshot }) {
         ? `follows ${plan.trail.trailPct}% below its best price`
         : `−${stop}% at ${price(entryPrice * (1 - stop / 100))}`,
     ],
-    ['Chosen by', CHOSEN_BY[position.pickedBy ?? 'rule']],
+    [
+      'Chosen by',
+      position.pickedBy === 'rule' && position.confidence === null
+        ? 'the bot, by the rules'
+        : CHOSEN_BY[position.pickedBy ?? 'rule'],
+    ],
     [
       'Confidence',
       position.confidence === null ? 'not asked' : `${Math.round(position.confidence * 100)}%`,

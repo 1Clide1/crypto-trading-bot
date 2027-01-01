@@ -104,6 +104,38 @@ const FIZZ = [
   [26, 6, 4.2],
 ] as const
 
+export function TraderBadge({
+  trader,
+  mine,
+}: {
+  trader: DeskSnapshot['settings']['trader']
+  mine: boolean
+}) {
+  if (mine) return <b className="text-sm">You have control</b>
+  if (trader === 'ai') return <b className="text-sm">AI decides</b>
+  return (
+    <div className="flex items-center gap-2 text-sm font-semibold">
+      <svg viewBox="0 0 60 60" className="size-11 shrink-0" aria-hidden="true">
+        <defs>
+          <radialGradient id="bot-shell" cx=".36" cy=".26" r=".8">
+            <stop stopColor="white" />
+            <stop offset=".65" stopColor="var(--mint)" />
+            <stop offset="1" stopColor="var(--sky)" />
+          </radialGradient>
+        </defs>
+        <path d="M30 15V7" stroke="currentColor" strokeWidth="3" />
+        <circle cx="30" cy="6" r="4" fill="var(--accent)" />
+        <rect x="1" y="28" width="58" height="14" rx="6" fill="var(--sky)" />
+        <rect x="6" y="12" width="48" height="44" rx="20" fill="url(#bot-shell)" />
+        <rect x="12" y="22" width="36" height="25" rx="12" fill="var(--on-fill)" />
+        <path d="M22 30v4m16-4v4" stroke="var(--mint)" strokeWidth="4" strokeLinecap="round" />
+        <path d="M26 38q4 5 8 0" fill="none" stroke="white" strokeWidth="2" strokeLinecap="round" />
+      </svg>
+      Bot, by the rules
+    </div>
+  )
+}
+
 export function Character({
   agent,
   mood,
@@ -240,6 +272,14 @@ function speech(agent: AgentActivity, mood: Mood, desk: DeskSnapshot): string {
   if (agent.said && mood !== 'resting') return agent.said.text
   if (desk.control === 'user') return 'You have the controls. I will wait.'
   if (!desk.running) return 'Ready when you are.'
+  if (desk.settings.trader === 'bot')
+    return agent.seat === 'Skeptic'
+      ? 'I test what works on new prices.'
+      : agent.seat === 'Safety'
+        ? 'I check coins for risks.'
+        : agent.provider === 'grok'
+          ? 'I look for coins that fit the strategy.'
+          : 'I help choose the strategy for the bot.'
   return IDLE[`${agent.provider} ${agent.seat}`] ?? 'On call. I join when a decision is close.'
 }
 
@@ -322,7 +362,18 @@ function Agent({ agent, desk }: { agent: AgentActivity; desk: DeskSnapshot }) {
     (mood === 'thinking' && agent.said && now - agent.said.at <= FRESH_MS)
       ? agent.said
       : null
-  const { name, color } = jobOf(agent)
+  const job = jobOf(agent)
+  const color = job.color
+  const name =
+    desk.settings.trader === 'ai'
+      ? job.name
+      : agent.seat === 'Momentum'
+        ? agent.provider === 'grok'
+          ? 'Looks for coins'
+          : 'Chooses the strategy'
+        : agent.seat === 'Skeptic'
+          ? 'Tests strategies'
+          : job.name
   const lost =
     mood === 'resting' &&
     agent.seat === 'Momentum' &&

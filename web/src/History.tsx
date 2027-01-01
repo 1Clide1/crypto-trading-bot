@@ -220,6 +220,17 @@ export function WalletResults({ history }: { history: DeskHistory | null }) {
   )
 }
 
+export function boughtByBot(
+  decision: Pick<Decision, 'action' | 'answers' | 'failures' | 'confidence'>,
+) {
+  return (
+    decision.action === 'buy' &&
+    !decision.answers.length &&
+    !decision.failures.length &&
+    decision.confidence === null
+  )
+}
+
 interface Page {
   rows: Decision[]
   more: boolean
@@ -254,9 +265,13 @@ export function Briefings({ latest }: { latest: string | undefined }) {
       {page.rows.map((decision) => (
         <details key={decision.id} className="border-t border-line py-2">
           <summary className="cursor-pointer">
-            <b>{decision.symbol}</b> · {decision.action} · {stamp(decision.at)} · {decision.reason}
+            <b>{decision.symbol}</b> ·{' '}
+            {boughtByBot(decision) ? 'Bought by the bot' : decision.action} · {stamp(decision.at)} ·{' '}
+            {decision.reason}
           </summary>
-          {!decision.answers.length && <p className="text-soft">No answer saved.</p>}
+          {!boughtByBot(decision) && !decision.answers.length && (
+            <p className="text-soft">No answer saved.</p>
+          )}
           {decision.answers.map((answer) => (
             <div key={answer.provider + answer.seat} className="mt-2 rounded-md bg-well p-3">
               <b>

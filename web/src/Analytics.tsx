@@ -12,6 +12,7 @@ import type { ModelPair, ModelPrice } from '../../shared/modelAdvice.ts'
 import { modelTitle } from '../../shared/modelNames.ts'
 import { LONG_WIN_RATE, SURE_PCT, WIN_RATE, describeProfit } from '../../shared/profit.ts'
 import type {
+  Traders,
   DeskReport,
   DeskSnapshot,
   DeskHistory,
@@ -93,6 +94,7 @@ function Table({ head, rows }: { head: string[]; rows: { key: string; cells: Rea
 const TOPICS = {
   overview: 'Overview',
   pool: 'Paper pool and holding BTC or SOL',
+  traders: 'Bot or AI: who trades better',
   outcomes: 'Trade outcomes and projections',
   briefings: 'Decision briefings',
   data: 'Data health',
@@ -532,6 +534,46 @@ function headline(report: DeskReport): string {
     : `Every strategy is losing. ${STRATEGY[best.strategy]} is losing least`
 }
 
+export function TraderResults({ traders }: { traders: Traders }) {
+  const { verdict, asked, why } = traders
+  return (
+    <div>
+      <p>
+        <strong>
+          {verdict === 'needs more data'
+            ? 'Needs more data'
+            : verdict === 'bot'
+              ? 'Bot recommended'
+              : 'AI recommended'}
+        </strong>{' '}
+        <span className="text-soft">
+          / {asked.toLocaleString()} {asked === 1 ? 'coin' : 'coins'} compared
+        </span>
+      </p>
+      <p className="mb-2 max-w-prose">{why}</p>
+      <Table
+        head={['Trader', 'Trades', 'Avg. return', 'Won']}
+        rows={(['bot', 'ai'] as const).map((key) => {
+          const { trades, avgPct, wonPct } = traders[key]
+          return {
+            key,
+            cells: [
+              key === 'bot' ? 'Bot' : 'AI',
+              trades.toLocaleString(),
+              pct(avgPct, 2),
+              share(wonPct),
+            ],
+          }
+        })}
+      />
+      <p className="mt-1 text-sm text-soft">
+        The bot takes every qualifying coin. The AI takes only the ones it approves. This comparison
+        uses no money.
+      </p>
+    </div>
+  )
+}
+
 export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }) {
   const [report, setReport] = useState<DeskReport | null>(null)
   const [test, setTest] = useState<Backtest | null>(null)
@@ -596,6 +638,9 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
         {headline(report)}
       </h2>
       <Totals report={report} />
+      <Section anchor="traders">
+        <TraderResults traders={desk.traders} />
+      </Section>
       <Section anchor="pool">
         <PoolChart desk={desk} points={report.equity} history={history} theme={theme} />
       </Section>
