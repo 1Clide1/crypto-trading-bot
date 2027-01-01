@@ -35,7 +35,7 @@ export function guideSteps(desk: Facts): GuideStep[] {
     },
     {
       ...{ id: 'pool', title: 'This is your play money', target: 'pool' },
-      text: `We start with ${money(desk.settings.poolStartUsd)} that is not real. Here you see what became of it, and which strategy trades it.`,
+      text: `We start with ${money(desk.settings.poolStartUsd)} that is not real. Here you see what it is worth now. The strategy in charge is just below.`,
     },
     {
       ...{ id: 'feed', title: 'These are the coins', target: 'feed' },
@@ -44,7 +44,7 @@ export function guideSteps(desk: Facts): GuideStep[] {
     {
       ...{ id: 'cloud', title: 'First, someone has to think', target: 'cloud' },
       tab: 'Agents and usage',
-      text: 'We need an AI model. Have a plan for Claude, Grok or ChatGPT? Pick it on the left, sign in and switch it on. It uses your own plan, and the bars show how much is left.',
+      text: 'We need an AI model. Have a plan for Claude, Grok or ChatGPT? Pick it, sign in and switch it on. It uses your own plan, and the bars show how much you have used.',
     },
     {
       ...{ id: 'local', title: 'Or use this computer', target: 'local' },

@@ -179,7 +179,7 @@ export function Panel({
   )
 }
 export const Empty = ({ children }: { children: ReactNode }) => (
-  <p className="px-4 pb-4 text-soft">{children}</p>
+  <p className="empty-state mx-4 mb-4 rounded-xl px-4 py-5 text-center text-soft">{children}</p>
 )
 
 /** Runs an action and shows its error next to the control that caused it. */

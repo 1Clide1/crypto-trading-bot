@@ -28,9 +28,9 @@ export function MarketBar({ mood }: { mood: MarketMood | null }) {
   return (
     <section
       aria-label="The whole market"
-      className="glass flex flex-wrap items-end gap-x-8 gap-y-2 rounded-2xl px-4 py-3"
+      className="market-strip flex flex-wrap items-end justify-between gap-x-6 gap-y-2 px-3"
     >
-      <dl className="flex flex-wrap gap-x-6 gap-y-2">
+      <dl>
         {facts.map(([name, value, more]) => (
           <div key={name} title={more}>
             <dt className="text-[13px] leading-tight text-soft">{name}</dt>
@@ -38,10 +38,7 @@ export function MarketBar({ mood }: { mood: MarketMood | null }) {
           </div>
         ))}
       </dl>
-      <dl
-        className="flex flex-wrap gap-x-6 gap-y-2"
-        title="Only watched. The desk never buys these."
-      >
+      <dl title="Only watched. The desk never buys these.">
         {Object.values(WATCHED).map((symbol) => {
           const coin = watched.find((entry) => entry.symbol === symbol)
           return (

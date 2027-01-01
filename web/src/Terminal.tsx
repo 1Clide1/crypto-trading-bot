@@ -130,7 +130,7 @@ function Row({ coin, act, stage }: { coin: FeedCoin; act: Act; stage: string | u
             : undefined
         }
         onClick={() => act('open', coin.mint)}
-        className="grid min-h-18 w-full grid-cols-[1.6rem_minmax(0,1fr)_4.6rem_3.4rem] items-center gap-x-2 border-t border-line px-3 py-1.5 text-left hover:bg-well md:grid-cols-[3rem_minmax(0,2.6fr)_repeat(4,minmax(0,0.8fr))_minmax(0,1.1fr)] md:gap-x-4 md:px-5"
+        className="grid min-h-18 w-full grid-cols-[1.6rem_minmax(0,1fr)_4.6rem_3.4rem] items-center gap-x-2 border-t border-line px-3 py-1.5 text-left hover:bg-well md:grid-cols-[3rem_minmax(0,2.6fr)_repeat(4,minmax(0,0.8fr))_minmax(0,1.1fr)] md:gap-x-2 md:px-4 2xl:gap-x-4"
       >
         <b
           className={`text-lg leading-none ${coin.status === 'done' || coin.status === 'small' ? 'text-soft' : ''}`}
@@ -141,7 +141,7 @@ function Row({ coin, act, stage }: { coin: FeedCoin; act: Act; stage: string | u
           <CoinIcon icon={coin.icon} symbol={coin.symbol} className="size-6 md:size-9" />
           <span className="min-w-0 flex-1">
             <span className="flex flex-wrap items-center gap-x-2">
-              {stage && <b className="text-[13px] text-violet">{stage}</b>}
+              {stage && <b className="text-[13px] text-claude">{stage}</b>}
               {coin.launchpadId && (
                 <span className="flex max-md:hidden">
                   <LaunchpadIcon id={coin.launchpadId} isTest={coin.isTest} />
@@ -268,7 +268,7 @@ function Picks({ measured, following, avgPct, wonPct, bar }: PickSummary) {
 /** What each strategy makes on every coin it wants, bought or not. This decides which one is next. */
 function Tried({ desk }: { desk: DeskSnapshot }) {
   return (
-    <dl className="flex flex-wrap gap-x-7 gap-y-1 px-5 pt-3">
+    <dl className="strategy-results">
       <Picks {...desk.agentPicks} />
       {desk.strategyRecord.map(({ strategy, measured, avgPct, following }) => {
         const isInCharge = strategy === desk.pool.strategy
@@ -435,7 +435,7 @@ function Feed({ desk, act }: { desk: DeskSnapshot; act: Act }) {
           ]}
         />
       </div>
-      <div className="grid grid-cols-[1.6rem_minmax(0,1fr)_4.6rem_3.4rem] gap-x-2 px-3 pt-3 pb-1 text-[13px] text-soft md:grid-cols-[3rem_minmax(0,2.6fr)_repeat(4,minmax(0,0.8fr))_minmax(0,1.1fr)] md:gap-x-4 md:px-5">
+      <div className="grid grid-cols-[1.6rem_minmax(0,1fr)_4.6rem_3.4rem] gap-x-2 px-3 pt-3 pb-1 text-[13px] text-soft md:grid-cols-[3rem_minmax(0,2.6fr)_repeat(4,minmax(0,0.8fr))_minmax(0,1.1fr)] md:gap-x-2 md:px-4 md:pr-8 2xl:gap-x-4">
         <span>
           <span className="max-md:hidden">Priority</span>
         </span>
@@ -446,7 +446,7 @@ function Feed({ desk, act }: { desk: DeskSnapshot; act: Act }) {
         <span className="text-right">5 minutes</span>
         <span className="max-md:hidden">Trades in 5 minutes</span>
       </div>
-      <ul ref={list} className="h-[60vh] overflow-y-auto">
+      <ul ref={list} className="max-h-[60vh] overflow-y-auto">
         {shown.map((coin) => (
           <Row key={coin.mint} coin={coin} act={act} stage={active.get(coin.mint)} />
         ))}
@@ -455,7 +455,7 @@ function Feed({ desk, act }: { desk: DeskSnapshot; act: Act }) {
         )}
         {!coins.length && (
           <li className="p-10 text-center text-soft">
-            {desk.marketFeed.error ?? 'Loading real coins.'}
+            {desk.marketFeed.error ?? 'Waiting for coin prices.'}
           </li>
         )}
       </ul>
@@ -489,7 +489,7 @@ function Candles({
       autoSize: true,
       layout: {
         background: { color: 'transparent' },
-        textColor: theme === 'dark' ? '#b5aec4' : '#544c66',
+        textColor: color('--c-soft'),
         fontFamily: 'Archivo Variable',
       },
       grid: { vertLines: { visible: false }, horzLines: { color: color('--c-line') } },

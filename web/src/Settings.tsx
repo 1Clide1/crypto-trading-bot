@@ -469,6 +469,11 @@ export function Settings(props: {
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => ref.current?.showModal(), [])
+  useEffect(() => {
+    ref.current
+      ?.querySelector('[aria-selected="true"]')
+      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [props.tab])
   const body: Record<Tab, ReactNode> = {
     Analytics: <Analytics desk={props.desk} theme={props.theme} />,
     Playbook: <Playbook desk={props.desk} />,
@@ -486,16 +491,42 @@ export function Settings(props: {
       aria-label="Settings"
       className="glass-solid m-auto h-[min(92dvh,900px)] w-[min(96vw,1080px)] max-w-none rounded-2xl p-0 text-ink backdrop:bg-black/50 open:flex open:flex-col"
     >
-      <header className="flex flex-wrap items-center gap-1 border-b border-line px-4 py-2">
-        <div role="tablist" className="flex flex-1 flex-wrap gap-1">
+      <header
+        inert={!props.desk.settings.hasSeenGuide}
+        className="flex items-center gap-1 border-b border-line px-2 py-2 sm:px-4"
+      >
+        <div
+          role="tablist"
+          aria-label="Settings"
+          className="flex min-w-0 flex-1 gap-1 overflow-x-auto p-1"
+          onKeyDown={(event) => {
+            const index = TABS.indexOf(props.tab)
+            const next =
+              event.key === 'Home'
+                ? 0
+                : event.key === 'End'
+                  ? TABS.length - 1
+                  : event.key === 'ArrowRight'
+                    ? (index + 1) % TABS.length
+                    : event.key === 'ArrowLeft'
+                      ? (index + TABS.length - 1) % TABS.length
+                      : null
+            if (next === null) return
+            event.preventDefault()
+            props.onTab(TABS[next]!)
+            event.currentTarget.querySelectorAll('button')[next]?.focus()
+          }}
+        >
           {TABS.map((tabName) => (
             <button
               key={tabName}
               type="button"
               role="tab"
+              tabIndex={tabName === props.tab ? 0 : -1}
+              aria-controls="settings-page"
               aria-selected={tabName === props.tab}
               onClick={() => props.onTab(tabName)}
-              className={`min-h-10 rounded-md px-3 font-medium ${tabName === props.tab ? 'bg-violet text-on-fill' : 'text-soft hover:bg-well'}`}
+              className={`min-h-10 shrink-0 rounded-md px-3 font-medium ${tabName === props.tab ? 'bg-violet text-on-fill' : 'text-soft hover:bg-well'}`}
             >
               {tabName}
             </button>
@@ -504,10 +535,14 @@ export function Settings(props: {
         <Button onClick={() => ref.current?.close()}>Close</Button>
       </header>
       <div
+        key={props.tab}
+        id="settings-page"
         role="tabpanel"
+        tabIndex={0}
+        inert={!props.desk.settings.hasSeenGuide}
         aria-label={props.tab}
         data-guide={GUIDED[props.tab]}
-        className="min-h-0 flex-1 overflow-y-auto p-5 sm:p-6"
+        className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-6"
       >
         {body[props.tab]}
       </div>

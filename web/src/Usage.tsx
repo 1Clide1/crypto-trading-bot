@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type { LocalCost } from '../../shared/localModels.ts'
 import type { DeskSnapshot, ProviderId, ProviderUsage } from '../../shared/types.ts'
 import {
@@ -116,14 +117,14 @@ interface MeterProps {
 /** Every limit the provider reports, with its reset. */
 export function Limits({ usage, desk, stopPct, now }: MeterProps) {
   return usage.windows.map((window) => (
-    <div key={window.label} className="mt-1.5">
+    <div key={window.label} className="limit" data-warning={window.usedPct >= 80}>
       <div
         role="meter"
         aria-label={`${nameOf(usage.provider, desk)}, ${window.label}`}
         aria-valuenow={window.usedPct}
         aria-valuemin={0}
         aria-valuemax={100}
-        className="relative h-2.5 overflow-hidden rounded-sm bg-well"
+        className="relative h-2 overflow-hidden rounded-sm bg-well"
       >
         <div
           className={`h-full ${BAR[usage.provider]}`}
@@ -136,22 +137,29 @@ export function Limits({ usage, desk, stopPct, now }: MeterProps) {
           {window.usedPct.toFixed(window.usedPct < 10 ? 1 : 0)}% of {window.label}
         </span>
         <span>
-          resets {when(window.resetsAt)} ({span(window.resetsAt - now)})
+          resets {when(window.resetsAt)}{' '}
+          <span className="countdown">({span(window.resetsAt - now)})</span>
         </span>
       </div>
     </div>
   ))
 }
 
-function Meter({ usage, desk, stopPct, now }: MeterProps) {
+function Meter({ usage, desk, stopPct, now, expanded }: MeterProps & { expanded: boolean }) {
   const condition = status(usage, now, desk.settings.usageWarnPct)
   return (
-    <div className="min-w-0 flex-1 basis-64">
+    <div
+      className="usage-meter"
+      data-compact={!usage.enabled && !usage.windows.length}
+      data-stopped={usage.enabled && usage.level === 'stop'}
+    >
       <div className="flex flex-wrap items-center justify-between gap-x-3">
         <Switch usage={usage} desk={desk} />
         <p className={`text-[13px] ${condition.tone}`}>{condition.text}</p>
       </div>
-      {usage.enabled && usage.provider === 'local' && <LocalStatus desk={desk} />}
+      {usage.enabled && usage.provider === 'local' && (
+        <LocalStatus desk={desk} expanded={expanded} />
+      )}
       {usage.enabled && !usage.configured && usage.provider !== 'local' && (
         <SignIn provider={usage.provider} desk={desk} />
       )}
@@ -162,20 +170,19 @@ function Meter({ usage, desk, stopPct, now }: MeterProps) {
         usage.provider !== 'local' &&
         usage.windows.length === 0 && (
           <div className="mt-1.5">
-            <div className="h-2.5 rounded-sm bg-well" />
-            <p className="mt-0.5 text-[13px] text-soft">No usage figure yet</p>
+            <p className="mt-0.5 text-[13px] text-soft">Usage unknown</p>
           </div>
         )}
-      {usage.enabled && usage.configured && usage.provider !== 'local' && (
+      {expanded && usage.enabled && usage.configured && usage.provider !== 'local' && (
         <p className="mt-1 text-[13px] text-soft">
           Today: {usage.calls.toLocaleString()} questions, {usage.tokens.toLocaleString()} tokens.
-          Counts again from midnight.
+          Resets at midnight.
           {usage.toldAt !== null && (
             <span
               className="block"
               title="The limits come with each answer of the model. They cannot be looked up in between."
             >
-              Limits as of {time(usage.toldAt)}, with its last answer.
+              Last answer at {time(usage.toldAt)}. Limits updated then.
             </span>
           )}
         </p>
@@ -185,21 +192,23 @@ function Meter({ usage, desk, stopPct, now }: MeterProps) {
 }
 
 const GROUPS = [
-  { name: 'Cloud', hint: 'strongest, uses your limits', isLocal: false },
-  { name: 'On this computer', hint: 'as good as the model you choose', isLocal: true },
+  { name: 'Cloud', isLocal: false },
+  { name: 'On this computer', isLocal: true },
 ]
 
 const inGb = (bytes: number) => (bytes / 1024 ** 3).toFixed(1)
-function Part({ name, share, text }: { name: string; share: number; text: string }) {
+function Part({ name, share, text }: { name: string; share: number | null; text: string }) {
   return (
     <div>
-      <div className="flex justify-between gap-2">
+      <div className="flex flex-wrap justify-between gap-x-2">
         <span>{name}</span>
         <span>{text}</span>
       </div>
-      <div className="h-1.5 overflow-hidden rounded-sm bg-well">
-        <div className="h-full bg-mint" style={{ width: `${Math.min(100, share)}%` }} />
-      </div>
+      {share !== null && (
+        <div className="h-1.5 overflow-hidden rounded-sm bg-well">
+          <div className="h-full bg-mint" style={{ width: `${Math.min(100, share)}%` }} />
+        </div>
+      )}
     </div>
   )
 }
@@ -208,10 +217,10 @@ function Cost({ cost }: { cost: LocalCost }) {
   const { contextTokens, lastTokens, mostTokens, compressed, questions, resets } = cost
   const { cardBytes, cardTotalBytes, ramBytes, ramTotalBytes, cpuPct, tokensPerSecond } = cost
   return (
-    <div className="mt-1.5 grid grid-cols-2 gap-x-4 gap-y-1.5">
+    <div className="resources mt-1.5 grid gap-x-4 gap-y-1.5">
       <Part
         name="Context"
-        share={((lastTokens ?? 0) / contextTokens) * 100}
+        share={lastTokens === null ? null : (lastTokens / contextTokens) * 100}
         text={
           lastTokens === null
             ? 'no question yet'
@@ -220,20 +229,20 @@ function Cost({ cost }: { cost: LocalCost }) {
       />
       <Part
         name="Graphics memory"
-        share={((cardBytes ?? 0) / cardTotalBytes) * 100}
+        share={cardBytes === null ? null : (cardBytes / cardTotalBytes) * 100}
         text={cardBytes === null ? 'unknown' : `${inGb(cardBytes)} of ${inGb(cardTotalBytes)} GB`}
       />
       <Part
         name="RAM"
-        share={((ramBytes ?? 0) / ramTotalBytes) * 100}
-        text={ramBytes === null ? 'measuring' : `${inGb(ramBytes)} of ${inGb(ramTotalBytes)} GB`}
+        share={ramBytes === null ? null : (ramBytes / ramTotalBytes) * 100}
+        text={ramBytes === null ? 'unknown' : `${inGb(ramBytes)} of ${inGb(ramTotalBytes)} GB`}
       />
       <Part
         name="Processor"
-        share={cpuPct ?? 0}
-        text={cpuPct === null ? 'measuring' : `${cpuPct.toFixed(0)}%`}
+        share={cpuPct}
+        text={cpuPct === null ? 'unknown' : `${cpuPct.toFixed(0)}%`}
       />
-      <p className="col-span-2">
+      <p className="col-span-full">
         {tokensPerSecond !== null && `${tokensPerSecond.toFixed(0)} tokens a second. `}
         {questions.toLocaleString()} questions
         {mostTokens !== null && `, the longest ${mostTokens.toLocaleString()} tokens`}. The context
@@ -248,7 +257,7 @@ function Cost({ cost }: { cost: LocalCost }) {
 }
 
 /** What the model on this computer is doing. It has no limit to show. */
-function LocalStatus({ desk }: { desk: DeskSnapshot }) {
+function LocalStatus({ desk, expanded }: { desk: DeskSnapshot; expanded: boolean }) {
   const { problem, loaded, loading } = desk.local
   const text =
     problem ??
@@ -256,11 +265,13 @@ function LocalStatus({ desk }: { desk: DeskSnapshot }) {
       ? `Loading ${loading}`
       : loaded
         ? `${loaded} is loaded`
-        : `${desk.settings.localModel} loads with the next question`)
+        : desk.settings.localModel
+          ? `${desk.settings.localModel} loads with the next question`
+          : 'No local model selected.')
   return (
     <div className="mt-1.5 text-[13px] text-soft">
       <p>{text}</p>
-      {desk.local.cost && <Cost cost={desk.local.cost} />}
+      {expanded && desk.local.cost && <Cost cost={desk.local.cost} />}
     </div>
   )
 }
@@ -268,23 +279,23 @@ function LocalStatus({ desk }: { desk: DeskSnapshot }) {
 /** Always on screen: how much of each model is used, when it resets, and which one is in use. */
 export function Usage({ desk }: { desk: DeskSnapshot }) {
   const now = useNow()
+  const [expanded, setExpanded] = useState(false)
   const stopped = desk.usage.some(
     (usage) => usage.configured && usage.enabled && usage.level === 'stop',
   )
   return (
-    <section aria-label="Model usage" className="glass rounded-2xl px-4 py-3">
-      <div className="grid gap-x-8 gap-y-4 xl:grid-cols-[3fr_1fr]">
-        {GROUPS.map(({ name, hint, isLocal }) => (
+    <section aria-label="Model usage" className="usage glass rounded-2xl px-4">
+      <div className="usage-groups">
+        {GROUPS.map(({ name, isLocal }) => (
           <div key={name} className="min-w-0">
-            <h2 className="font-semibold">
-              {name} <span className="text-[13px] font-normal text-soft">{hint}</span>
-            </h2>
-            <div className="mt-1 flex flex-wrap gap-x-8 gap-y-3">
+            <h2 className="eyebrow">{name}</h2>
+            <div className="usage-line">
               {desk.usage
                 .filter(({ provider }) => (provider === 'local') === isLocal)
                 .map((usage) => (
                   <Meter
                     key={usage.provider}
+                    expanded={expanded}
                     usage={usage}
                     desk={desk}
                     stopPct={desk.settings.usageStopPct}
@@ -295,12 +306,22 @@ export function Usage({ desk }: { desk: DeskSnapshot }) {
           </div>
         ))}
       </div>
-      <p
-        role={stopped ? 'alert' : undefined}
-        className={`mt-2 text-[13px] ${stopped ? 'font-semibold text-down' : 'text-soft'}`}
-      >
-        {desk.routing.detail}
-      </p>
+      <div className="flex items-center justify-between gap-2">
+        <p
+          role={stopped ? 'alert' : undefined}
+          className={`text-[13px] ${stopped ? 'font-semibold text-down' : 'text-soft'}`}
+        >
+          {desk.routing.detail}
+        </p>
+        <button
+          type="button"
+          aria-expanded={expanded}
+          className="shrink-0 px-2 text-[13px] font-semibold hover:bg-well"
+          onClick={() => setExpanded(!expanded)}
+        >
+          {expanded ? 'Hide usage details' : 'Usage details'} {expanded ? '−' : '+'}
+        </button>
+      </div>
     </section>
   )
 }

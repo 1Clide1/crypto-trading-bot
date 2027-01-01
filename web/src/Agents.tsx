@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import type { AgentActivity, DeskSnapshot, ProviderId, ProviderUsage } from '../../shared/types.ts'
-import { isNews } from './activity.ts'
+import { currentStep, isNews } from './activity.ts'
 import { nameOf, when, STRATEGY, useNow } from './lib.tsx'
 
 /** Each kind of work has its own colour, whichever model does it. */
@@ -43,7 +43,7 @@ const IDLE: Record<string, string> = {
 }
 const FRESH_MS = 10 * 60_000
 
-type Mood = 'asleep' | 'spent' | 'resting' | 'thinking' | 'keen' | 'doubtful' | 'worried'
+type Mood = 'asleep' | 'spent' | 'resting' | 'thinking' | 'keen' | 'doubtful' | 'worried' | 'loss'
 
 function moodOf(agent: AgentActivity, usage: ProviderUsage | undefined): Mood {
   if (!usage?.configured) return 'asleep'
@@ -56,12 +56,13 @@ function moodOf(agent: AgentActivity, usage: ProviderUsage | undefined): Mood {
 
 const MOUTH: Record<Mood, string> = {
   asleep: 'M42 66 Q50 69 58 66',
-  spent: 'M42 67 Q50 65 58 67',
+  spent: 'M42 67 Q50 69 58 67',
   resting: 'M41 64 Q50 70 59 64',
-  thinking: 'M45 67 Q50 64 55 67',
+  thinking: 'M43 64 Q50 71 58 62',
   keen: 'M37 62 Q50 77 63 62',
-  doubtful: 'M41 69 Q50 63 59 68',
-  worried: 'M40 70 Q50 61 60 70',
+  doubtful: 'M42 66 L58 65',
+  loss: 'M40 70 Q50 61 60 70',
+  worried: 'M45 66 a5 4 0 1 0 10 0 a5 4 0 1 0 -10 0',
 }
 
 /** Each job carries its own prop, so the three can be told apart without reading. */
@@ -226,7 +227,15 @@ function speech(agent: AgentActivity, mood: Mood, desk: DeskSnapshot): string {
   }
   if (own?.level === 'warn' && mood !== 'thinking')
     return `I am getting tired: ${Math.floor(own.usedPct ?? 0)}% of my ${own.windowLabel} is used. Better switch me off soon.`
-  if (mood === 'thinking') return `Looking at ${agent.thinkingAbout.join(' and ')}`
+  if (mood === 'thinking') {
+    return jobOf(agent).name === CATCH.name
+      ? 'What could go wrong?'
+      : agent.seat === 'Safety'
+        ? 'Checking for risks.'
+        : agent.provider === 'grok'
+          ? 'Sorting the feed.'
+          : 'Weighing the evidence.'
+  }
   if (mood === 'worried') return `Something went wrong: ${agent.problem}`
   if (agent.said && mood !== 'resting') return agent.said.text
   if (desk.control === 'user') return 'You have the controls. I will wait.'
@@ -270,7 +279,8 @@ function Bubble({ words, isLeaving }: { words: Words; isLeaving: boolean }) {
   )
 }
 
-const keyOf = ({ text, symbol, odds }: Words) => `${symbol}|${odds}|${text}`
+const keyOf = ({ text, symbol, odds, isThinking }: Words) =>
+  `${symbol}|${odds}|${text}|${isThinking}`
 
 /** Long enough to read a few words, and for one bubble to be gone before the next one goes. */
 const SHOWN_MS = 1_800
@@ -305,21 +315,32 @@ function Agent({ agent, desk }: { agent: AgentActivity; desk: DeskSnapshot }) {
     latest?.from && isNews(latest, now) && mood === 'resting' && usage?.level === 'ok'
       ? `${STRATEGY[latest.from]} to ${STRATEGY[latest.to]}. ${latest.reason}`
       : null
-  const said = mood === 'keen' || mood === 'doubtful' ? agent.said : null
+  const said =
+    mood === 'keen' ||
+    mood === 'doubtful' ||
+    (mood === 'thinking' && agent.said && now - agent.said.at <= FRESH_MS)
+      ? agent.said
+      : null
   const { name, color } = jobOf(agent)
+  const lost =
+    mood === 'resting' &&
+    agent.seat === 'Momentum' &&
+    currentStep(desk, now).step === 'Result' &&
+    desk.trades[0] &&
+    desk.trades[0].pnlUsd < 0
   return (
     <div
       className={`mx-auto flex max-w-60 min-w-0 flex-col items-center transition duration-500 ${mood === 'spent' ? 'opacity-45 grayscale' : ''}`}
     >
       <Speech
         words={{
-          text: change ?? speech(agent, mood, desk),
+          text: change ?? (mood === 'thinking' && said ? said.text : speech(agent, mood, desk)),
           symbol: said?.symbol ?? null,
           odds: said?.pUpFirst ?? null,
           isThinking: mood === 'thinking',
         }}
       />
-      <Character agent={agent} mood={mood} model={nameOf(agent.provider, desk)} />
+      <Character agent={agent} mood={lost ? 'loss' : mood} model={nameOf(agent.provider, desk)} />
       <p className="mt-0.5 text-center text-[13px] leading-tight">
         {/* A new key lets a new name fade in. */}
         <b key={nameOf(agent.provider, desk)} className="speech-in block">

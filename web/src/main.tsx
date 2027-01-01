@@ -5,7 +5,8 @@ import type { DeskMode, DeskSnapshot } from '../../shared/types.ts'
 import { AgentRing } from './Agents.tsx'
 import { Coins, Feed, Judges, Trades } from './Desk.tsx'
 import { CoinIcon } from './CoinIcon.tsx'
-import { PoolBar, PoolHistory, StrategyNews } from './Pool.tsx'
+import { distances, resultOf } from './OpenTrades.tsx'
+import { Balance, PoolBar, PoolHistory, StrategyNews } from './Pool.tsx'
 import { Guide } from './Guide.tsx'
 import { Settings } from './Settings.tsx'
 import type { Tab } from './Settings.tsx'
@@ -19,6 +20,7 @@ import {
   Stat,
   post,
   signed,
+  tone,
   useAction,
   useDesk,
   useNow,
@@ -86,14 +88,44 @@ function Bar({
       void Notification.requestPermission()
     void run(() => post('desk/start'))
   }
+  const modeLabel = theme === 'dark' ? 'Light mode' : 'Dark mode'
   return (
-    <header className="glass flex flex-wrap items-center gap-x-8 gap-y-3 rounded-2xl px-4 py-3">
-      <h1 className="sr-only">Trading desk, paper money</h1>
-      <div data-guide="pool" className="flex flex-wrap items-center gap-x-8 gap-y-3">
+    <header className="overview glass rounded-2xl">
+      <h1 className="desk-brand">
+        <svg aria-hidden="true" viewBox="0 0 44 44" width="42" height="42">
+          <circle cx="22" cy="24" r="17" fill="var(--accent)" />
+          <path
+            d="M22 10V2m-5 5 5-5 5 5"
+            fill="none"
+            stroke="var(--c-ink)"
+            strokeWidth="2.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M15 21v5m14-5v5"
+            stroke="var(--on-fill)"
+            strokeWidth="4.5"
+            strokeLinecap="round"
+          />
+          <path
+            d="M19 30q3 3 6 0"
+            stroke="var(--on-fill)"
+            strokeWidth="2"
+            fill="none"
+            strokeLinecap="round"
+          />
+        </svg>
+        Trading desk<span className="sr-only">, paper money</span>
+      </h1>
+      <div data-guide="pool">
+        <Balance desk={desk} />
+      </div>
+      <div className="pool-strip">
         <PoolBar desk={desk} />
       </div>
       <Stat
-        className="flex-1 basis-56"
+        className="desk-state"
         label={
           desk.running && desk.mode === 'scanning' && next !== null && next > 0
             ? `${MODE[desk.mode]}, next look in ${next}s`
@@ -102,22 +134,37 @@ function Bar({
       >
         <span className="min-w-0">{desk.modeDetail}</span>
       </Stat>
-      <Stat label="Holding now">
+      <Stat className="desk-held" label="Holding now">
         {desk.positions.length === 0 ? (
           'nothing'
         ) : (
           <button
             type="button"
-            title="Show what is held, and what will sell it"
-            className="flex flex-wrap items-center gap-x-3 underline decoration-line underline-offset-4 hover:decoration-ink"
+            title="Show what is held, and what will sell it. Results are before remaining sale costs. Percentages are moves from the last price."
+            className="flex flex-wrap items-center gap-x-3 hover:underline"
             onClick={() => document.getElementById('holding')?.scrollIntoView({ block: 'center' })}
           >
-            {desk.positions.map(({ id, icon, symbol }) => (
-              <span key={id} className="flex items-center gap-1.5">
-                <CoinIcon icon={icon} symbol={symbol} className="size-5" />
-                {symbol}
-              </span>
-            ))}
+            {desk.positions.map((position) => {
+              const { id, icon, symbol, strategy, exitPlan } = position
+              const result = resultOf([position])
+              const distance = distances(
+                position,
+                exitPlan ??
+                  desk.strategies.find((info) => info.id === strategy && !info.changed)?.exit,
+                desk.settings.hardStopPct,
+              )
+              return (
+                <span key={id} className="flex min-w-0 flex-col items-start">
+                  <span className="flex max-w-full flex-wrap items-center gap-1.5 text-lg">
+                    <CoinIcon icon={icon} symbol={symbol} className="size-5" />
+                    {symbol} <b className={tone(result)}>{signed(result)}</b>
+                  </span>
+                  <span className="text-[13px] text-soft">
+                    Stop {distance.stop} · Target {distance.target}
+                  </span>
+                </span>
+              )
+            })}
           </button>
         )}
       </Stat>
@@ -126,7 +173,7 @@ function Bar({
           Real money on, {signed(desk.live.resultUsd)}
         </b>
       )}
-      <div className="flex flex-wrap gap-2">
+      <div className="desk-actions flex flex-wrap gap-2">
         {desk.running ? (
           <Button disabled={busy} onClick={() => void run(() => post('desk/stop'))}>
             Stop
@@ -141,7 +188,29 @@ function Bar({
             Close everything
           </Button>
         )}
-        <Button onClick={onTheme}>{theme === 'dark' ? 'Light mode' : 'Dark mode'}</Button>
+        <Button className="theme-button" aria-label={modeLabel} title={modeLabel} onClick={onTheme}>
+          <svg
+            aria-hidden="true"
+            className="shrink-0"
+            width="20"
+            height="20"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            {theme === 'dark' ? (
+              <>
+                <circle cx="12" cy="12" r="4" />
+                <path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5" />
+              </>
+            ) : (
+              <path d="M21 13a9 9 0 1 1-10-10 7 7 0 0 0 10 10Z" />
+            )}
+          </svg>
+        </Button>
         <Button onClick={onSettings}>Settings</Button>
       </div>
       <Problem>{error}</Problem>
@@ -156,7 +225,7 @@ function App() {
   useUsageAlerts(desk)
   if (!desk)
     return (
-      <p className="p-6">
+      <p role="status" className="glass mx-auto mt-12 max-w-md rounded-2xl p-6 text-center">
         {online ? 'Connecting to the desk.' : 'The desk is not running. Start it with "npm start".'}
       </p>
     )
@@ -167,7 +236,7 @@ function App() {
     setTheme(next)
   }
   return (
-    <main className="mx-auto flex min-h-full max-w-[1800px] flex-col gap-3 overflow-x-clip p-3">
+    <main className="mx-auto flex min-h-full max-w-[1800px] flex-col gap-2 overflow-x-clip p-3">
       {!online && (
         <p role="alert" className="rounded-2xl bg-pink px-4 py-2 font-semibold text-on-fill">
           Lost contact with the desk. Figures below are out of date.

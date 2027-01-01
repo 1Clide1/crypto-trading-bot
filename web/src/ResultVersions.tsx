@@ -78,7 +78,7 @@ export function ResultVersions() {
           </p>
           <div className="overflow-x-auto">
             <table
-              className="w-full text-right tabular-nums"
+              className="w-full bg-panel text-right tabular-nums"
               aria-label={`${title} by app version, oldest first`}
             >
               <thead>

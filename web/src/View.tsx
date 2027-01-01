@@ -13,11 +13,11 @@ export function View({ desk, theme }: { desk: DeskSnapshot; theme: string }) {
     <section
       aria-label="Trading screen"
       data-guide="feed"
-      className="glass flex min-h-[26rem] w-full min-w-0 flex-col overflow-hidden rounded-3xl"
+      className="terminal glass flex min-h-[26rem] w-full min-w-0 flex-col overflow-hidden rounded-2xl"
     >
       <header
         role="status"
-        className={`flex flex-wrap items-center gap-2 px-4 py-2 ${mine ? 'bg-pink text-on-fill' : ''}`}
+        className={`flex flex-wrap items-center gap-2 border-b border-line px-4 py-3 ${mine ? 'bg-pink text-on-fill' : ''}`}
       >
         <div className="min-w-0 flex-1 basis-64">
           <ol

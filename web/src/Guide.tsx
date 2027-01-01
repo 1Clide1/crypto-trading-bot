@@ -13,16 +13,26 @@ const HOST = {
 }
 const FRIEND = { ...HOST, provider: 'grok' as const, seat: 'Safety' }
 
-function Splash({ onStart, onSkip }: { onStart: () => void; onSkip: () => void }) {
+function Splash({
+  onStart,
+  onSkip,
+  error,
+  busy,
+}: {
+  onStart: () => void
+  onSkip: () => void
+  error: string | null
+  busy: boolean
+}) {
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="splash-title"
-      className="splash fixed inset-0 z-50 grid place-items-center overflow-auto p-6 text-center"
+      className="splash fixed inset-0 z-50 grid place-items-center overflow-x-hidden overflow-y-auto p-4 text-center"
     >
       <div>
-        <div className="flex justify-center gap-6">
+        <div className="splash-pair flex justify-center gap-6">
           <div className="splash-one">
             <Character agent={HOST} mood="keen" model="Your guide" />
           </div>
@@ -30,18 +40,21 @@ function Splash({ onStart, onSkip }: { onStart: () => void; onSkip: () => void }
             <Character agent={FRIEND} mood="keen" model="Another agent" />
           </div>
         </div>
-        <h1 id="splash-title" className="splash-title mt-6 text-4xl font-semibold sm:text-6xl">
+        <h1 id="splash-title" className="splash-title mt-8 text-4xl font-semibold sm:text-6xl">
           The trading desk
         </h1>
         <p className="splash-text mx-auto mt-3 max-w-md text-lg text-soft">
           AI agents that hunt for crypto coins, with play money. They learn from every trade.
         </p>
         <div className="splash-text mt-7 flex flex-wrap justify-center gap-3">
-          <Button look="main" onClick={onStart}>
+          <Button autoFocus disabled={busy} look="main" onClick={onStart}>
             Show me around
           </Button>
-          <Button onClick={onSkip}>Skip the tour</Button>
+          <Button disabled={busy} onClick={onSkip}>
+            Skip the tour
+          </Button>
         </div>
+        <Problem>{error}</Problem>
       </div>
     </div>
   )
@@ -60,15 +73,21 @@ function usePlace(target: string | undefined, layer: HTMLElement | null) {
     if (!layer) return
     const find = () =>
       target ? document.querySelector<HTMLElement>(`[data-guide="${target}"]`) : null
-    find()?.scrollIntoView({ block: 'center', behavior: 'instant' })
+    const subject = find()
+    subject?.scrollIntoView({
+      block: subject.offsetHeight > layer.clientHeight * 0.6 ? 'start' : 'center',
+      behavior: 'instant',
+    })
     const look = () => {
       const found = find()?.getBoundingClientRect()
       const own = layer.getBoundingClientRect()
+      const left = Math.max(4, (found?.left ?? 0) - own.left - 6)
+      const top = Math.max(4, (found?.top ?? 0) - own.top - 6)
       const next = found && {
-        left: Math.max(4, found.left - own.left - 6),
-        top: Math.max(4, found.top - own.top - 6),
-        width: Math.min(own.width - 8, found.width + 12),
-        height: Math.min(own.height - 8, found.height + 12),
+        left,
+        top,
+        width: Math.max(0, Math.min(own.width - 4, found.right - own.left + 6) - left),
+        height: Math.max(0, Math.min(own.height - 4, found.bottom - own.top + 6) - top),
       }
       setPlace((before) =>
         JSON.stringify(before) === JSON.stringify(next ?? null) ? before : (next ?? null),
@@ -103,8 +122,8 @@ export function Guide({
   const place = usePlace(step?.target, layer)
 
   useEffect(() => {
-    if (index >= 0 && tab !== wanted) onTab(wanted)
-  }, [index, tab, wanted, onTab])
+    if (tab !== wanted) onTab(wanted)
+  }, [tab, wanted, onTab])
   useEffect(() => {
     // Settings are a window of their own, and nothing outside of it can be pressed.
     const frame = requestAnimationFrame(() =>
@@ -112,13 +131,26 @@ export function Guide({
     )
     return () => cancelAnimationFrame(frame)
   }, [wanted, tab])
-  useEffect(() => card.current?.focus(), [index])
+  useLayoutEffect(() => {
+    const root = document.getElementById('root')
+    if (!root) return
+    root.inert = true
+    return () => {
+      root.inert = false
+    }
+  }, [])
+  useEffect(() => card.current?.focus({ preventScroll: true }), [index, parent])
 
   const finish = () => {
     onTab(null)
     void run(() => post('settings', { hasSeenGuide: true }))
   }
-  if (index < 0) return <Splash onStart={() => setIndex(0)} onSkip={finish} />
+  if (index < 0 && tab) return null
+  if (index < 0)
+    return createPortal(
+      <Splash onStart={() => setIndex(0)} onSkip={finish} error={error} busy={busy} />,
+      document.body,
+    )
   if (!step) return null
   const isLast = index === steps.length - 1
   // The card goes where the thing it talks about is not.
@@ -146,7 +178,7 @@ export function Guide({
         >
           <path
             d="M4 2 20 11 12.500 13 9.500 20.500Z"
-            fill="var(--pink)"
+            fill="var(--accent)"
             stroke="white"
             strokeWidth="1.500"
             strokeLinejoin="round"
@@ -161,15 +193,28 @@ export function Guide({
           key={step.id}
           tabIndex={-1}
           role="dialog"
+          aria-modal="true"
           aria-labelledby="guide-title"
           aria-describedby="guide-text"
-          className="guide-card glass pointer-events-auto flex max-w-2xl flex-wrap items-center gap-x-5 rounded-3xl p-5 outline-none sm:flex-nowrap"
+          className="guide-card glass-solid pointer-events-auto relative flex max-w-2xl flex-wrap items-center gap-x-5 rounded-3xl p-4 outline-none sm:flex-nowrap sm:p-5"
         >
-          <Character agent={HOST} mood={isLast ? 'keen' : 'resting'} model="Your guide" />
+          <div className="guide-host">
+            <Character agent={HOST} mood={isLast ? 'keen' : 'resting'} model="Your guide" />
+          </div>
           <div className="min-w-0 flex-1 basis-64">
-            <p className="text-[13px] text-soft">
-              {index + 1} of {steps.length}
-            </p>
+            <div className="mb-2 flex items-center gap-3">
+              <p className="eyebrow">
+                {index + 1} of {steps.length}
+              </p>
+              <div aria-hidden="true" className="flex flex-1 gap-1">
+                {steps.map((item, number) => (
+                  <span
+                    key={item.id}
+                    className={`h-1 flex-1 rounded-sm ${number <= index ? 'bg-violet' : 'bg-well'}`}
+                  />
+                ))}
+              </div>
+            </div>
             <h2 id="guide-title" className="text-xl leading-tight font-semibold">
               {step.title}
             </h2>

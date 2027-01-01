@@ -39,32 +39,38 @@ function StrategyName({ strategy }: { strategy: StrategyId }) {
 }
 
 /** The one paper balance, who trades it, and what every pool together came to. */
+export function Balance({ desk }: { desk: DeskSnapshot }) {
+  const { pool, pools } = desk
+  const change = pool.equityUsd - pool.startUsd
+  const refills = pools.length - 1
+  return (
+    <Stat label={`Paper pool${refills > 0 ? ` ${pool.number}` : ''}, peak ${usd(pool.peakUsd)}`}>
+      <b className="balance leading-none font-semibold">{usd(pool.equityUsd)}</b>
+      <b className={tone(change)}>{signed(change)}</b>
+    </Stat>
+  )
+}
 export function PoolBar({ desk }: { desk: DeskSnapshot }) {
   const { pool, pools, failure, recentTrades } = desk
-  const change = pool.equityUsd - pool.startUsd
   const total = pools.reduce((sum, { valueUsd, startUsd }) => sum + valueUsd - startUsd, 0)
   const refills = pools.length - 1
   return (
     <>
-      <Stat label={`Paper pool${refills > 0 ? ` ${pool.number}` : ''}, peak ${usd(pool.peakUsd)}`}>
-        <b className="text-4xl leading-none font-semibold">{usd(pool.equityUsd)}</b>
-        <b className={tone(change)}>{signed(change)}</b>
-      </Stat>
       <Stat label={`Strategy in charge · since ${when(pool.strategySince)}`}>
-        <span className="text-2xl leading-none font-semibold">
+        <span className="text-lg leading-none font-semibold">
           <StrategyName strategy={pool.strategy} />
         </span>
       </Stat>
-      <div className="min-w-52">
+      <div className="failure-line flex flex-1 flex-wrap items-center gap-x-3">
         <div className="flex items-baseline justify-between gap-3 text-[13px]">
           <span>
-            Failed <b>{failure.pct === null ? '—' : failure.pct.toFixed(1) + '%'}</b> of{' '}
+            Failed <b>{failure.pct === null ? 'unknown' : failure.pct.toFixed(1) + '%'}</b> of{' '}
             {failure.trades}
           </span>
           <span className="text-soft">Limit {failure.limitPct.toFixed(1)}%</span>
         </div>
         <div
-          className="relative my-1 h-1.5 rounded-sm bg-well"
+          className="relative my-1 h-1.5 min-w-24 flex-1 rounded-sm bg-well"
           title={`Switches above the limit after at least ${RULES.switchAfterTrades} trades.`}
         >
           {failure.pct !== null && (
@@ -80,7 +86,7 @@ export function PoolBar({ desk }: { desk: DeskSnapshot }) {
         </div>
         {recentTrades.length ? (
           <ol
-            className="flex gap-0.5 pt-1"
+            className="flex flex-wrap gap-0.5"
             aria-label={`Last ${RULES.failureWindow} qualifying trades, oldest first`}
           >
             {recentTrades.map((trade) => {

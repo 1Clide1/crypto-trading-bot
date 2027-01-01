@@ -31,6 +31,35 @@ const worthOf = ({ tokensRemaining, lastPrice, realizedUsd }: Position) =>
 export const resultOf = (positions: Position[]): number =>
   positions.reduce((total, position) => total + worthOf(position) - position.costUsd, 0)
 
+/** Price moves from the last quote, including a tighter trailing stop once armed. */
+export function distances(
+  position: Pick<Position, 'entryPrice' | 'lastPrice' | 'peakPrice' | 'takeProfitsHit'>,
+  plan: StrategyInfo['exit'] | undefined,
+  hardStopPct: number,
+) {
+  const { entryPrice, lastPrice, peakPrice, takeProfitsHit } = position
+  if (!plan || lastPrice <= 0 || entryPrice <= 0) return { stop: 'unknown', target: 'unknown' }
+  // Same tolerance as the paper engine at a price boundary.
+  const epsilon = 1e-9
+  const gain = (price: number) => ((price - entryPrice) / entryPrice) * 100
+  const fixed = entryPrice * (1 - Math.min(plan.stopPct, hardStopPct) / 100)
+  const trailing =
+    plan.trail && gain(peakPrice) + epsilon >= plan.trail.armPct
+      ? peakPrice * (1 - plan.trail.trailPct / 100)
+      : fixed
+  const stopPrice = Math.max(fixed, trailing)
+  const next = plan.takeProfits[takeProfitsHit]
+  return {
+    stop:
+      lastPrice <= stopPrice * (1 + epsilon) ? 'reached' : pct((stopPrice / lastPrice - 1) * 100),
+    target: next
+      ? gain(lastPrice) + epsilon >= next.atPct
+        ? 'reached'
+        : pct(((entryPrice * (1 + next.atPct / 100)) / lastPrice - 1) * 100)
+      : 'none left',
+  }
+}
+
 /** What similar coins made, as it was known when this one was bought. */
 function Expected({ projection }: Pick<Position, 'projection'>) {
   if (!projection)

@@ -33,3 +33,9 @@ it('keeps cloud and local models apart, and uses the newest exam', () => {
 it('says when there is nothing yet', () => {
   expect(show([])).toContain('No model was examined yet')
 })
+
+it.each(['sonnet', 'haiku', 'opus'])('names Claude and draws its rays for %s', (model) => {
+  const page = show([result({ model })])
+  expect(page).toContain('Claude ' + model.charAt(0).toUpperCase() + model.slice(1))
+  expect(page).toContain('rotate(45')
+})

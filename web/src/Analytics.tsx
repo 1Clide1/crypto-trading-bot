@@ -66,6 +66,13 @@ function Table({ head, rows }: { head: string[]; rows: { key: string; cells: Rea
           </tr>
         </thead>
         <tbody>
+          {!rows.length && (
+            <tr>
+              <td colSpan={head.length} className="border-t border-line py-3 text-soft">
+                No results yet.
+              </td>
+            </tr>
+          )}
           {rows.map((row) => (
             <tr key={row.key} className="border-t border-line">
               {row.cells.map((cell, index) => (
@@ -83,17 +90,83 @@ function Table({ head, rows }: { head: string[]; rows: { key: string; cells: Rea
     </div>
   )
 }
+const TOPICS = {
+  overview: 'Overview',
+  pool: 'Paper pool and holding BTC or SOL',
+  outcomes: 'Trade outcomes and projections',
+  briefings: 'Decision briefings',
+  data: 'Data health',
+  changes: 'Changes the desk tried',
+  periods: 'Results over time',
+  versions: 'Results by app version',
+  tests: 'Tests of every strategy',
+  recent: 'Recent trades',
+  sales: 'Which multiple to sell at',
+  trial: 'Two weeks on trial',
+  profit: 'Does it make money?',
+  readiness: 'Real money readiness',
+  strategies: 'Strategies compared',
+  coins: 'What each strategy makes on every coin it wants',
+  origins: 'Does it matter where a coin comes from?',
+  wallets: 'Coins bought by tracked wallets',
+  forecasts: 'If results stay the same',
+  expectations: 'Did trades bring what was expected?',
+  feed: 'Does the feed put the right coins first?',
+  skipped: 'Was it right to pass on them?',
+  caps: 'Results by market cap',
+  picks: 'Who picks better trades',
+  agents: 'How accurate each agent is',
+  judges: 'Which model is best at judging coins',
+  exams: 'Which model can do the work of an agent',
+  cost: 'What each model costs, and how well it works',
+  replay: 'Replay on past prices',
+  trades: 'Buys and sells',
+}
+function Contents({ recent, replay }: { recent: boolean; replay: boolean }) {
+  return (
+    <nav className="analytics-nav" aria-label="Analytics">
+      <label className="flex min-w-0 items-center gap-3">
+        <span className="eyebrow shrink-0">Jump to</span>
+        <select
+          className="min-h-9 min-w-0 flex-1 border border-line bg-panel px-2 font-medium"
+          value=""
+          onChange={(event) => {
+            const target = document.getElementById('analytics-' + event.target.value)
+            target?.focus({ preventScroll: true })
+            target?.scrollIntoView({ block: 'start' })
+          }}
+        >
+          <option disabled value="">
+            Analytics sections
+          </option>
+          {Object.entries(TOPICS)
+            .filter(([key]) => (key !== 'recent' || recent) && (key !== 'replay' || replay))
+            .map(([key, title]) => (
+              <option key={key} value={key}>
+                {title}
+              </option>
+            ))}
+        </select>
+      </label>
+    </nav>
+  )
+}
 const Section = ({
+  anchor,
   title,
   note,
   children,
 }: {
-  title: string
+  anchor: keyof typeof TOPICS
+  title?: string
   note?: string
   children: ReactNode
 }) => (
-  <section className="mt-8">
-    <h3 className="text-lg font-semibold">{title}</h3>
+  <section className="analytics-section">
+    <h3 id={'analytics-' + anchor} tabIndex={-1} className="text-lg font-semibold">
+      {title ?? TOPICS[anchor]}
+    </h3>
+
     {note && <p className="mb-2 max-w-prose text-soft">{note}</p>}
     {children}
   </section>
@@ -508,19 +581,26 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
   }, [])
 
   if (!report)
-    return <p className="text-soft">{failed ? 'Analytics could not be loaded.' : 'Loading.'}</p>
+    return (
+      <p role="status" className="empty-state rounded-xl p-6 text-center text-soft">
+        {failed ? 'Analytics could not be loaded.' : 'Loading trade results?'}
+      </p>
+    )
   const pads = splitLaunchpads(desk.originRecord.launchpads, desk.launchpads)
   const readiness = report.readiness
   const passed = readiness.checks.filter((check) => check.passed).length
   return (
     <div>
-      <h2 className="text-2xl leading-tight font-semibold">{headline(report)}</h2>
+      <Contents recent={desk.trades.length > 0} replay={!!test} />
+      <h2 tabIndex={-1} id="analytics-overview" className="text-2xl leading-tight font-semibold">
+        {headline(report)}
+      </h2>
       <Totals report={report} />
-      <Section title="Paper pool and holding BTC or SOL">
+      <Section anchor="pool">
         <PoolChart desk={desk} points={report.equity} history={history} theme={theme} />
       </Section>
       <Section
-        title="Trade outcomes and projections"
+        anchor="outcomes"
         note="Latest finished paper trades. Low, average and high come from similar coins before entry. Actual returns include costs."
       >
         {desk.trades.length ? (
@@ -549,34 +629,34 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
         )}
       </Section>
       <Section
-        title="Decision briefings"
+        anchor="briefings"
         note="Open a decision to see the exact text saved for each answer."
       >
         <Briefings latest={desk.decisions[0]?.id} />
       </Section>
-      <Section title="Data health">
+      <Section anchor="data">
         <Health desk={desk} history={history} />
       </Section>
       <Section
-        title="Changes the desk tried"
+        anchor="changes"
         note="The latest 50 attempts, newest first. Before and after compare average returns per trade after costs on the same newer prices."
       >
         <ChangeHistory connected={desk.database.isUp} />
       </Section>
       <Section
-        title="Results over time"
+        anchor="periods"
         note="By the hour, day, month and year a trade ended in, in your own time. All time holds every trade, also of strategies that were replaced. Backtests are never mixed in."
       >
         <Periods />
       </Section>
       <Section
-        title="Results by app version"
+        anchor="versions"
         note="Everything measured by the last day of each version, earlier coins included. The market was different every day, so a change is a hint and no proof that the app got better or worse."
       >
         <ResultVersions />
       </Section>
       <Section
-        title="Tests of every strategy"
+        anchor="tests"
         note="Run again once a day. Both backtests use older prices, the blind test prices that were hidden, and the future test only prices from after the rules were fixed. The future test counts most. Point at a result to see why."
       >
         {tests.length ? (
@@ -589,12 +669,12 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
         )}
       </Section>
       {desk.trades.length > 0 && (
-        <Section title="Recent trades" note="How much each one made or lost, after costs.">
+        <Section anchor="recent" note="How much each one made or lost, after costs.">
           <ResultBars trades={desk.trades} />
         </Section>
       )}
       <Section
-        title="Which multiple to sell at"
+        anchor="sales"
         note="What each strategy would have made on every coin it followed by selling everything at one price multiple, with the same stop and time limit. 1.10× means a 10% gain. Under 20 coins, the best one is mostly luck."
       >
         {desk.targetRecord.some((record) => record.coins > 0) && (
@@ -606,13 +686,13 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
         />
       </Section>
       <Section
-        title="Two weeks on trial"
+        anchor="trial"
         note="Everything the desk made since the trial began, in one report you can keep or print. Trades by hand are left out, and a refill never counts as profit."
       >
         <Trial desk={desk} />
       </Section>
       <Section
-        title="Does it make money?"
+        anchor="profit"
         note={`Profitable means that at least ${WIN_RATE.profitable}% of its trades win and that it makes money after costs. The goal is ${WIN_RATE.goal}% or more. Real money is only recommended from ${WIN_RATE.realMoney}%, when the other checks below pass as well. Strategies that hold for days or longer need at least ${LONG_WIN_RATE.profitable}%, ideally ${LONG_WIN_RATE.goal}%, and it has to be ${SURE_PCT}% sure that their profit is no luck. For real money they also have to beat random buying, Bitcoin and Solana.`}
       >
         <ul className="mt-2">
@@ -629,6 +709,7 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
         </ul>
       </Section>
       <Section
+        anchor="readiness"
         title={
           readiness.ready
             ? 'Ready for a small real-money test'
@@ -650,7 +731,7 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
           ))}
         </ul>
       </Section>
-      <Section title="Strategies compared">
+      <Section anchor="strategies">
         <Table
           head={[
             'Strategy',
@@ -684,7 +765,7 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
         />
       </Section>
       <Section
-        title="What each strategy makes on every coin it wants"
+        anchor="coins"
         note="Each coin a strategy wants is followed with its real stop, targets and costs, bought or not. The agents use this to decide what the feed looks for and how likely a coin is to rise. Under 20 coins, a difference is mostly luck."
       >
         <Table
@@ -720,7 +801,7 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
         />
       </Section>
       <Section
-        title="Does it matter where a coin comes from?"
+        anchor="origins"
         note="The same followed coins, split by launchpad and by how much linked wallets hold. Coins above your limit are never bought, but they are still followed, to see whether that rule helps."
       >
         <p className="mb-2 text-soft">
@@ -766,13 +847,13 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
         </div>
       </Section>
       <Section
-        title="Coins bought by tracked wallets"
+        anchor="wallets"
         note="Wallets are numbered in the order added. Counts distinct coins followed within 15 minutes of seeing a buy, graded by whether they rose 10% before falling 10%."
       >
         <WalletResults history={history} />
       </Section>
       <Section
-        title="If results stay the same"
+        anchor="forecasts"
         note="Repeats the results of the strategy in charge at the same pace. Nine times out of ten the balance should land inside the range, but only if the market keeps behaving the same way."
       >
         <Table
@@ -788,7 +869,7 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
         />
       </Section>
       <Section
-        title="Did trades bring what was expected?"
+        anchor="expectations"
         note="Before each buy the app writes down what similar coins made. Eight in ten trades should end between its low and its high."
       >
         {report.forecasts.withinPct === null ? (
@@ -819,7 +900,7 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
         )}
       </Section>
       <Section
-        title="Does the feed put the right coins first?"
+        anchor="feed"
         note="What each listed coin would have made one hour later, bought or not, after the expected cost of trading. The order works if Ready does best and the rest does worst. Below about 100 coins, a difference is mostly luck."
       >
         <Table
@@ -851,7 +932,7 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
         />
       </Section>
       <Section
-        title="Was it right to pass on them?"
+        anchor="skipped"
         note="Every coin that reaches the lists is followed for four hours, wanted or not. If coins with one reason rise as often as the ones a strategy wanted, that rule may be too strict. The app only shows it: no safety rule gets looser by itself. A quick rise is not always one you could have sold into."
       >
         <LookBars results={inOrder(desk.lookResults)} />
@@ -873,7 +954,7 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
         )}
       </Section>
       <Section
-        title="Results by market cap"
+        anchor="caps"
         note="Shows whether smaller or larger coins work better for your own trades."
       >
         <Table
@@ -893,7 +974,7 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
         />
       </Section>
       <Section
-        title="Who picks better trades"
+        anchor="picks"
         note="Compares trades the strategy rule asked for with trades the agents chose themselves."
       >
         {desk.trades.some((trade) => trade.pickedBy) ? (
@@ -909,7 +990,7 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
         )}
       </Section>
       <Section
-        title="How accurate each agent is"
+        anchor="agents"
         note="When an agent says 70%, it should be right about 70% of the time. Error runs from 0 (perfect) to 1. Guessing is the better of two: naming the odds of pure chance, or the share that really came true. So an error above that is worse than guessing."
       >
         <Table
@@ -934,7 +1015,7 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
         />
       </Section>
       <Section
-        title="Which model is best at judging coins"
+        anchor="judges"
         note="Every ten minutes all models, in the cloud and on this computer, get exactly the same question about the same coin, and nothing is traded on it. Four hours later the price shows who was right. Models on this computer also answer older questions they missed, without being told how it ended. The best model is the one that makes the fewest mistakes and is still quick; being cheap only decides between equals."
       >
         {desk.trialScores.length ? (
@@ -977,13 +1058,13 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
         <p className="mt-3 max-w-prose text-[13px] text-soft">{describeBriefing(desk.briefing)}</p>
       </Section>
       <Section
-        title="Which model can do the work of an agent"
+        anchor="exams"
         note="Every model gets the same made-up situations in all seven jobs, and code knows the right answer. A job is passed with at least 70% right and nearly every answer usable. A local model does not get a job it failed. Point at a mark to see its first mistake."
       >
         <ExamTable isLocal={isLocal} />
       </Section>
       <Section
-        title="What each model costs, and how well it works"
+        anchor="cost"
         note="Cloud models and models on this computer are listed apart. Error works as above, with that of pure chance on the same questions next to it."
       >
         {models.length ? (
@@ -1022,7 +1103,7 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
       </Section>
       {test && (
         <Section
-          title="Replay on past prices"
+          anchor="replay"
           note={`${test.pools.length} coins, run ${new Date(test.generatedAt).toLocaleDateString()}. These coins were still trending when tested, so real results would likely be worse. No agents were involved.`}
         >
           <Table
@@ -1042,7 +1123,7 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
           />
         </Section>
       )}
-      <Section title="Buys and sells">
+      <Section anchor="trades">
         {desk.trades.length ? (
           <>
             <Table

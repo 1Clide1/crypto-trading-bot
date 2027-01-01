@@ -61,7 +61,13 @@ export function Exams({
               .map(({ model, mark }) => (
                 <tr key={model} className="border-t border-line align-top">
                   <td className="py-1.5 pr-4 font-semibold whitespace-nowrap">
-                    <ModelLabel model={model} />
+                    <ModelLabel
+                      model={
+                        /^(sonnet|haiku|opus)(-|$)/i.test(model)
+                          ? `claude-${model.toLowerCase()}`
+                          : model
+                      }
+                    />
                     <span className="block text-[13px] font-normal text-soft">
                       {local ? 'on this computer' : 'cloud'}
                     </span>

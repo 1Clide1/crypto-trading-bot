@@ -156,7 +156,7 @@ function GrokBudget({ tokens }: { tokens: number }) {
       }
     >
       <form
-        className="flex items-center gap-2"
+        className="flex flex-wrap items-center gap-2"
         onSubmit={(event) => {
           event.preventDefault()
           void run(() => post('settings', { grokDailyTokenBudget: Number(typed) })).then((ok) => {
@@ -218,7 +218,7 @@ export function CloudModels({ desk }: { desk: DeskSnapshot }) {
                 role="tab"
                 aria-selected={cloud.provider === provider}
                 onClick={() => setPicked(cloud.provider)}
-                className={`flex min-w-0 items-center gap-3 rounded-xl px-3 py-2 text-left max-sm:flex-1 ${cloud.provider === provider ? 'bg-well' : 'hover:bg-well/60'}`}
+                className={`flex min-w-0 items-center gap-3 rounded-xl px-3 py-2 text-left max-sm:flex-1 max-sm:flex-col max-sm:gap-1 max-sm:px-1 max-sm:text-center ${cloud.provider === provider ? 'bg-well' : 'hover:bg-well/60'}`}
               >
                 <ModelIcon model={cloud.provider} />
                 <span className="min-w-0">
