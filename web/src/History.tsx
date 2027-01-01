@@ -77,9 +77,14 @@ export const PoolChart = memo(
           segments.at(-1)?.push({ time: asTime(row.at), value })
         }
         for (const [index, segment] of segments.entries()) {
-          const series = line(key === 'btc' ? 'runner' : 'pullback', key.toUpperCase())
+          // After a gap a new line begins. Only the last one carries the name.
+          const isLast = index === segments.length - 1
+          const series = line(
+            key === 'btc' ? 'runner' : 'pullback',
+            isLast ? key.toUpperCase() : '',
+          )
           series.applyOptions({
-            lastValueVisible: index === segments.length - 1 && quotes.at(-1)?.[key] !== null,
+            lastValueVisible: isLast && quotes.at(-1)?.[key] !== null,
             pointMarkersVisible: segment.length === 1,
           })
           series.setData(segment)
