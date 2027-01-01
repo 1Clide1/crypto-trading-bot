@@ -1,8 +1,9 @@
 # Crypto trading bot
 
-A trading terminal that runs on your own computer. Claude decides what to buy and sell, Grok runs the
-feed of Solana coins and checks each one for tricks, and free models on your own graphics card help or take over
-when a limit is used up. Code runs the trades, and every result is recorded so you can see which strategy works.
+A trading terminal that runs on your own computer. AI models look for good Solana coins and choose the trading
+strategy. A bot then buys and sells those coins exactly at the rules, targets and stop of that strategy. The models can
+be Claude, Grok or ChatGPT with your own plan, or free ones on your own graphics card. Every result is recorded, so you
+can see what works.
 
 **It trades with pretend money unless you turn real money on yourself.** See [Real money](#real-money).
 
@@ -10,7 +11,9 @@ when a limit is used up. Code runs the trades, and every result is recorded so y
 > and won 2. It is being rebuilt to learn from its own results. The plan is in
 > [docs/LEARNING_LOOP.md](docs/LEARNING_LOOP.md).
 
-![Agents working the trading screen](docs/agents.gif)
+![Agents around the feed of coins](docs/agents.png)
+
+_The coins in this picture are made up._
 
 ## Start it
 
@@ -67,9 +70,9 @@ skip it. **Settings, Agents and usage** shows it again.
 flowchart LR
   A[Trending Solana coins] --> B[Cheap checks<br>size, liquidity, score]
   B --> C[Safety facts<br>holders, authorities, risks]
-  C --> D[Claude decides<br>Grok checks for tricks]
+  C --> D[AI chooses the coin<br>and the strategy]
   D --> E[Hard limits<br>size, daily loss, fees]
-  E --> F[Paper buy]
+  E --> F[The bot buys on paper<br>once every rule is met]
   F --> G[Prices checked every 3 seconds<br>stop, take profit, time limit]
   G --> H[Analytics]
 ```
@@ -107,21 +110,33 @@ A sudden drop can fill below the stop. Paper trades copy that, along with fees a
   that happened, and a refill is never shown as profit.
 - A strategy that has not proven itself trades at half size.
 
+### Who buys and sells
+
+![Who buys and sells](docs/trading.png)
+
+- **AI chooses, the bot trades** is the default. A model compares the feed every few minutes and chooses the best coin.
+  The bot waits up to six hours with it, and buys only when it meets every rule of the strategy. It never acts by
+  itself, and asks no model again, so a made-up number of a model cannot spoil a trade. This needs less usage.
+- **AI decides every trade** asks the models about each coin before it is bought, and lets them sell early.
+
+Both are followed on the same coins without money, and the app says which one trades better once there is enough data.
+Real money copies only trades that Claude and Grok both checked, so never one of the bot alone.
+
 ### Meet the agents
 
 Claude and Grok characters hover around the live feed and say what they concluded. Each model has a switch: turn
 one off and its characters leave. When a model is out of usage, they stay, dimmed, with the time it is back.
 
-- **Claude buys and sells.** It answers in about 3 seconds, so it runs the screen and decides every trade.
-  When a decision is close, two more Claude agents join.
+- **Claude chooses the coins and the strategy.** When you let the AI decide every trade, it also judges each coin, in
+  about 3 seconds, and may sell early.
 - **Grok runs the feed and checks for tricks.** It takes 2 to 10 seconds, so it works alongside. It decides
   what the feed looks for, and can block a coin it thinks is manipulated. After 11 seconds Claude goes ahead
   on paper without it, and the coin is sold again if Grok then objects.
 - **They cover for each other.** If Grok gets stuck, Claude looks after the feed too. If either runs out of
-  usage, the other does both jobs.
+  usage, the other does both jobs. When all are asleep, the bot goes on with the coins that were chosen before.
 - **ChatGPT can join** if you have a ChatGPT plan. It is off until you switch it on, and works through OpenAI's own
   Codex program with your sign-in, never with a paid API key. It steps in after Claude and Grok, and its word never
-  counts for real money. It is new: so far it has only been tried with a practice question.
+  counts for real money.
 - **A model on your computer helps**, and is named after the model it runs. It works the screen and the feed. Only
   when no cloud model is available does it decide on trades, and then only with paper money.
 
@@ -325,6 +340,11 @@ its targets or how long it holds.
   from after it was found, makes money after costs, and beats what the pool uses now. Losing less is not enough. Open
   trades keep the plan they were bought with.
 - Coins that vanish count as a full loss, so they cannot make a strategy look better than it is.
+- **Luck gets little room.** All coins rise and fall together, so a result needs at least eight different days, has to
+  make money without its three best coins, and also with a slightly different stop, target and time. On random prices,
+  3% of strategies pass the test by luck. Before these rules it was 30%.
+- **Costs are a little too high on purpose.** Every test and every paper trade counts fees 25% higher than measured, and
+  a stop sells 1% under its price.
 - Models may suggest ideas too. Code decides which of them are allowed, and tests them like any other.
 
 This has just started, and no change has reached the paper pool yet. For day trades it needs 100 coins with a
@@ -402,8 +422,9 @@ strategies on the rest and compares them with buying at random and with holding 
 enough candles yet for a result. Among them are trends above a 50-day average, breakouts after quiet days and deep dips
 that turn, all only on established coins.
 
-Smaller coins did worse, not better. Getting in and out of a $10 trade cost about 19% under $1M market
-cap, 10% from $1M to $10M and 4% above $10M, so the minimum stays at $1M.
+Coins under $1M are shown and not bought yet. Live quotes say that $10 in and out again costs 2.3% to 2.7% there. But
+on 739 such coins of two days, buying one only because it rose lost 7% to 17% a trade. Which coin runs, and why, is
+measured next.
 
 `npm run research` covers every coin, including ones the app would reject, so its losses look larger.
 
