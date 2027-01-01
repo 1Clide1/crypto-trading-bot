@@ -119,7 +119,7 @@ export function Character({
   const glance = mood === 'thinking' ? -3 : 0
   return (
     <div
-      className={`relative mt-3 size-30 shrink-0 ${mood === 'asleep' ? 'opacity-60 saturate-50' : ''}`}
+      className={`agent-face relative mt-3 size-30 shrink-0 ${mood === 'asleep' ? 'opacity-60 saturate-50' : ''}`}
       style={{ '--job': color } as CSSProperties}
     >
       <span className={`aura ${mood === 'thinking' || mood === 'keen' ? 'aura-bright' : ''}`} />
@@ -255,6 +255,7 @@ function Bubble({ words, isLeaving }: { words: Words; isLeaving: boolean }) {
   return (
     <div
       aria-hidden={isLeaving}
+      title={text}
       className={`speech glass w-full rounded-3xl px-3.5 py-2.5 text-[13px] leading-snug ${isLeaving ? 'speech-out' : 'speech-in'}`}
     >
       {symbol !== null && odds !== null && (
@@ -299,7 +300,7 @@ function Speech({ words }: { words: Words }) {
   }, [isNew, words, said])
   const { now, before } = said
   return (
-    <div className="relative z-1 flex min-h-26 w-full items-end">
+    <div className="agent-speech relative z-1 flex min-h-26 w-full items-end">
       {before && <Bubble key={keyOf(before)} words={before} isLeaving />}
       <Bubble key={keyOf(now)} words={now} isLeaving={false} />
     </div>
@@ -330,7 +331,7 @@ function Agent({ agent, desk }: { agent: AgentActivity; desk: DeskSnapshot }) {
     desk.trades[0].pnlUsd < 0
   return (
     <div
-      className={`mx-auto flex max-w-60 min-w-0 flex-col items-center transition duration-500 ${mood === 'spent' ? 'opacity-45 grayscale' : ''}`}
+      className={`agent-seat mx-auto flex max-w-60 min-w-0 flex-col items-center transition duration-500 ${mood === 'spent' ? 'opacity-45 grayscale' : ''}`}
     >
       <Speech
         words={{
@@ -341,7 +342,10 @@ function Agent({ agent, desk }: { agent: AgentActivity; desk: DeskSnapshot }) {
         }}
       />
       <Character agent={agent} mood={lost ? 'loss' : mood} model={nameOf(agent.provider, desk)} />
-      <p className="mt-0.5 text-center text-[13px] leading-tight">
+      <p
+        className="agent-label mt-0.5 text-center text-[13px] leading-tight"
+        title={nameOf(agent.provider, desk)}
+      >
         {/* A new key lets a new name fade in. */}
         <b key={nameOf(agent.provider, desk)} className="speech-in block">
           {nameOf(agent.provider, desk)}
@@ -449,10 +453,12 @@ export function AgentRing({ desk, children }: { desk: DeskSnapshot; children: Re
     <div
       ref={ring}
       className="ring-grid"
+      data-agents={mixed.length}
+      data-side-rows={rows}
       style={
         {
           '--feed-columns': feedColumns(mixed.length),
-          '--feed-rows': `1 / span ${Math.max(1, rows)}`,
+          '--side-rows': Math.max(1, rows),
         } as CSSProperties
       }
     >
@@ -462,6 +468,7 @@ export function AgentRing({ desk, children }: { desk: DeskSnapshot; children: Re
           key={`${agent.provider} ${agent.seat}`}
           data-glide={`${agent.provider} ${agent.seat}`}
           className="ring-agent self-center"
+          data-under={index >= 2 * rows}
           style={
             { '--column': places[index]!.column, '--row': places[index]!.row } as CSSProperties
           }

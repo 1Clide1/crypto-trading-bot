@@ -13,7 +13,7 @@ export function View({ desk, theme }: { desk: DeskSnapshot; theme: string }) {
     <section
       aria-label="Trading screen"
       data-guide="feed"
-      className="terminal glass flex min-h-[26rem] w-full min-w-0 flex-col overflow-hidden rounded-2xl"
+      className="terminal glass flex w-full min-w-0 flex-col overflow-hidden rounded-2xl max-xl:min-h-[26rem]"
     >
       <header
         role="status"
@@ -61,7 +61,7 @@ export function View({ desk, theme }: { desk: DeskSnapshot; theme: string }) {
       </header>
       <Terminal desk={desk} theme={theme} />
       {step && (
-        <p className="border-t border-line px-4 py-2 text-[13px]" aria-live="polite">
+        <p className="terminal-event border-t border-line px-4 py-2 text-[13px]" aria-live="polite">
           <b className={TINT[step.provider]}>{nameOf(step.provider, desk)}</b> <b>{step.text}.</b>{' '}
           {step.reason} <span className="text-soft">{step.result}.</span>
         </p>

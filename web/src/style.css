@@ -141,7 +141,6 @@
     }
     .ring-feed {
       grid-column: 2 / -2;
-      grid-row: var(--feed-rows);
     }
     .ring-agent {
       grid-column: var(--column);
@@ -341,9 +340,6 @@
     background: var(--c-well);
   }
 
-  .ring-grid:not(:has(.ring-agent)) .ring-feed {
-    grid-column: 1/-1;
-  }
   @media (width<48rem) {
     .desk-state {
       order: 1;
@@ -837,4 +833,211 @@ button:nth-of-type(3n) {
 /* The knob follows the corners of its switch, less the gap between them. */
 [role='switch']::after {
   --corner: calc(clamp(5px, 0.6em, 10px) - 4px);
+}
+
+/* The sides share the full viewport. The bottom seats use the space reserved
+   below the coin list, so another agent never pushes the desk down. */
+@media (width >= 80rem) {
+  .ring-grid {
+    --bottom-seats: clamp(9.5rem, 21dvh, 13rem);
+    height: calc(100dvh - 1rem);
+    min-height: 36rem;
+    grid-template-rows: repeat(var(--side-rows), minmax(0, 1fr));
+    row-gap: 0.5rem;
+    scroll-margin-block: 0.5rem;
+  }
+  .ring-feed {
+    grid-row: 1/-1;
+    min-height: 0;
+  }
+  .ring-grid:has([data-under='true']) .ring-feed {
+    margin-bottom: var(--bottom-seats);
+  }
+  .ring-agent {
+    container-type: size;
+    min-width: 0;
+    align-self: stretch;
+  }
+  .ring-agent[data-under='true'] {
+    grid-row: 1/-1;
+    align-self: end;
+    height: calc(var(--bottom-seats) - 0.5rem);
+  }
+  .ring-grid[data-agents='1'] .ring-feed {
+    grid-column: 2/-1;
+  }
+  .ring-grid[data-agents='0'] .ring-feed {
+    grid-column: 1/-1;
+  }
+  .agent-seat {
+    height: 100%;
+    justify-content: center;
+  }
+  .ring-grid[data-side-rows='1'] .ring-agent[data-under='false'] .agent-seat {
+    justify-content: start;
+    padding-top: 0.75rem;
+  }
+  .agent-speech {
+    min-height: 0;
+    flex-shrink: 0;
+  }
+  .agent-label {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+  .agent-label b {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .agent-seat .speech {
+    padding: 0.45rem 0.7rem;
+    overflow-wrap: anywhere;
+  }
+  .agent-seat .agent-face {
+    width: clamp(4.25rem, 36cqh, 7.5rem);
+    height: auto;
+    aspect-ratio: 1;
+    margin-top: 0.45rem;
+  }
+  .terminal {
+    min-height: 0;
+    overflow-y: auto;
+  }
+  .terminal-body {
+    min-height: 10rem;
+    overflow-y: auto;
+  }
+  .terminal-body > *:not(.coin-list) {
+    flex-shrink: 0;
+  }
+  .terminal-body > .coin-list {
+    min-height: 5rem;
+    max-height: none;
+    flex: 1;
+    scrollbar-gutter: stable;
+  }
+  .terminal-event {
+    max-height: 4rem;
+    overflow-y: auto;
+    flex-shrink: 0;
+  }
+  .saved-coins {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .saved-coins h3 {
+    flex-shrink: 0;
+  }
+  .saved-coins ul {
+    margin: 0;
+    scrollbar-width: thin;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    white-space: nowrap;
+    padding-bottom: 0.2rem;
+  }
+  .saved-coins li {
+    flex-shrink: 0;
+  }
+  .terminal > header {
+    padding-block: 0.5rem;
+  }
+  .terminal nav,
+  .terminal .strategy-results,
+  .feed-filters,
+  .feed-head,
+  .saved-coins {
+    padding-top: 0.45rem;
+  }
+  .feed-filters button {
+    min-height: 2rem;
+  }
+  .coin-list button[data-target] {
+    min-height: 4rem;
+  }
+}
+@container (height < 16rem) {
+  .agent-seat {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    align-content: center;
+    gap: 0.35rem 0.2rem;
+    max-width: 18rem;
+  }
+  .agent-seat .agent-speech {
+    grid-column: 1/-1;
+  }
+  .agent-seat .agent-label b {
+    padding-left: 0.4rem;
+  }
+  .agent-seat .agent-face {
+    width: clamp(3.375rem, 39cqh, 5rem);
+    margin-top: 0;
+  }
+  .agent-seat .speech::after {
+    left: calc(min(18cqh, 2.5rem) - 7px);
+  }
+  .agent-seat .speech {
+    padding: 0.35rem 0.6rem;
+    font-size: 0.8125rem;
+    line-height: 1.25;
+  }
+  .agent-seat .agent-label {
+    margin: 0;
+    min-width: 0;
+    justify-self: start;
+    text-align: left;
+    max-width: 100%;
+  }
+  .agent-seat .agent-label span {
+    padding-inline: 0.4rem;
+    font-size: 0.75rem;
+    border-radius: 0.55rem;
+  }
+}
+@container (height < 10.75rem) {
+  .agent-seat .speech {
+    padding: 0.25rem 0.5rem;
+    font-size: 0.75rem;
+    line-height: 1.2;
+  }
+  .agent-seat .speech b {
+    font-size: 0.8125rem;
+  }
+  .agent-seat .agent-face {
+    width: clamp(2.75rem, 37cqh, 4rem);
+  }
+}
+@media (width>=80rem) and (height<50rem) {
+  .terminal > header {
+    padding-block: 0.3rem;
+  }
+  .terminal nav {
+    gap: 0.25rem;
+  }
+  .saved-coins button {
+    min-height: 1.875rem;
+  }
+  .terminal nav,
+  .terminal .strategy-results,
+  .feed-filters,
+  .feed-head,
+  .saved-coins {
+    padding-top: 0.3rem;
+  }
+  .terminal .strategy-results b {
+    font-size: 1rem;
+  }
+  .feed-filters button {
+    min-height: 1.875rem;
+    padding-inline: 0.6rem;
+    font-size: 0.8125rem;
+  }
+  .coin-list button[data-target] {
+    min-height: 3.75rem;
+    padding-block: 0.2rem;
+  }
 }

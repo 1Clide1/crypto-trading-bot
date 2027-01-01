@@ -94,7 +94,7 @@ function Pointer({ desk }: { desk: DeskSnapshot }) {
     const [box, around] = [wanted.getBoundingClientRect(), frame.getBoundingClientRect()]
     setSpot({
       left: box.left - around.left + Math.min(box.width / 2, 120),
-      top: box.top - around.top + box.height / 2,
+      top: frame.scrollTop + box.top - around.top + box.height / 2,
     })
   }, [target, at])
   const isShown = spot !== null && desk.control === 'agents' && desk.running
@@ -296,7 +296,7 @@ function Tried({ desk }: { desk: DeskSnapshot }) {
 function Saved({ desk, act }: { desk: DeskSnapshot; act: Act }) {
   if (!desk.saved.length) return null
   return (
-    <div className="px-5 pt-3">
+    <div className="saved-coins px-5 pt-3">
       <h3 className="text-[13px] font-semibold">Your saved coins</h3>
       <ul className="mt-1 flex flex-wrap gap-2">
         {desk.saved.map(({ mint, symbol, name, icon, priceUsd, change24hPct }) => (
@@ -392,7 +392,11 @@ function Feed({ desk, act }: { desk: DeskSnapshot; act: Act }) {
     <>
       <Tried desk={desk} />
       <Saved desk={desk} act={act} />
-      <div role="group" aria-label="Part of the feed" className="flex flex-wrap gap-1 px-5 pt-3">
+      <div
+        role="group"
+        aria-label="Part of the feed"
+        className="feed-filters flex flex-wrap gap-1 px-5 pt-3"
+      >
         {SECTION_NAMES.map((id) => (
           <button
             key={id}
@@ -406,7 +410,7 @@ function Feed({ desk, act }: { desk: DeskSnapshot; act: Act }) {
           </button>
         ))}
       </div>
-      <div className="flex flex-wrap items-center gap-2 px-5 pt-3">
+      <div className="feed-filters flex flex-wrap items-center gap-2 px-5 pt-3">
         <div role="group" aria-label="Show coins worth" className="flex flex-wrap gap-1">
           {[{ id: null, label: 'All sizes' }, ...CAP_GROUPS, SMALL_GROUP].map(({ id, label }) => (
             <button
@@ -435,7 +439,7 @@ function Feed({ desk, act }: { desk: DeskSnapshot; act: Act }) {
           ]}
         />
       </div>
-      <div className="grid grid-cols-[1.6rem_minmax(0,1fr)_4.6rem_3.4rem] gap-x-2 px-3 pt-3 pb-1 text-[13px] text-soft md:grid-cols-[3rem_minmax(0,2.6fr)_repeat(4,minmax(0,0.8fr))_minmax(0,1.1fr)] md:gap-x-2 md:px-4 md:pr-8 2xl:gap-x-4">
+      <div className="feed-head grid grid-cols-[1.6rem_minmax(0,1fr)_4.6rem_3.4rem] gap-x-2 px-3 pt-3 pb-1 text-[13px] text-soft md:grid-cols-[3rem_minmax(0,2.6fr)_repeat(4,minmax(0,0.8fr))_minmax(0,1.1fr)] md:gap-x-2 md:px-4 md:pr-8 2xl:gap-x-4">
         <span>
           <span className="max-md:hidden">Priority</span>
         </span>
@@ -446,7 +450,7 @@ function Feed({ desk, act }: { desk: DeskSnapshot; act: Act }) {
         <span className="text-right">5 minutes</span>
         <span className="max-md:hidden">Trades in 5 minutes</span>
       </div>
-      <ul ref={list} className="max-h-[60vh] overflow-y-auto">
+      <ul ref={list} className="coin-list max-h-[60vh] overflow-y-auto">
         {shown.map((coin) => (
           <Row key={coin.mint} coin={coin} act={act} stage={active.get(coin.mint)} />
         ))}
@@ -708,7 +712,7 @@ export function Terminal({ desk, theme }: { desk: DeskSnapshot; theme: string })
   const { at } = desk.marketFeed
   const act: Act = (action, target = '') => void run(() => post('terminal/act', { action, target }))
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
+    <div className="terminal-body relative flex min-h-0 flex-1 flex-col">
       <nav aria-label="Market" className="flex flex-wrap items-center gap-2 px-4 pt-3">
         {page === 'coin' && (
           <Button data-target="feed" onClick={() => act('feed')}>
