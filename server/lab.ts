@@ -32,7 +32,7 @@ import { APP_DATABASE } from './db/setup.ts'
 import type { CandleBar } from './engine/candles.ts'
 import { describeStep, exitIdeas, isProvenBetter, isRegretted, tryOne } from './engine/improve.ts'
 import type { Attempt } from './engine/improve.ts'
-import { judge, randomFrom, replay, stagesOf } from './engine/lab.ts'
+import { judge, pairedReplay, randomFrom, replay, stagesOf } from './engine/lab.ts'
 import type { Entry, Judgement, LabStrategy, Series } from './engine/lab.ts'
 import { IDEA_STRATEGIES, stretchOf } from './labIdeas.ts'
 import { STRATEGIES, signalsFor } from './engine/strategies.ts'
@@ -328,9 +328,9 @@ interface Market {
   mayOnceMet: Entry
 }
 /** The coins of a group, with the rule that says when each may be bought. */
-async function marketOf(
+export async function marketOf(
   database: Database,
-  { minutes, lowestUsd, days }: Group,
+  { minutes, lowestUsd, days }: Pick<Group, 'minutes' | 'lowestUsd' | 'days'>,
   isBlind = false,
 ): Promise<Market> {
   const all = await readSeries(database, minutes, isBlind)
@@ -347,9 +347,20 @@ async function marketOf(
     ),
   )
   const may = whileAllowed(supplyOf, lowestUsd, days)
+  const observations = new Map(coins.map(({ bars, observed }) => [bars[0], observed]))
   /** Without hindsight: a coin counts only from the moment the app had really met it. */
-  const mayOnceMet: Entry = (bars, index) =>
-    bars[index]!.t >= (metAt.get(bars[0]!) ?? Infinity) && may(bars, index)
+  const mayOnceMet: Entry = (bars, index) => {
+    const first = bars[0]!
+    const current = bars[index]!
+    const supply = observations.get(first)?.[index]
+    return (
+      supply !== null &&
+      supply !== undefined &&
+      current.t >= (metAt.get(first) ?? Infinity) &&
+      current.t - first.t >= days * DAY &&
+      current.c * supply >= lowestUsd
+    )
+  }
   return { coins, others, may, mayOnceMet }
 }
 
@@ -405,7 +416,12 @@ async function futureTest(
 ) {
   const from = await fixedSince(database, version.versionId)
   if (from === null) return
-  const options = { costPct: COST_PCT, ...termsOf(group), period: { from, to: Infinity } }
+  const options = {
+    costPct: COST_PCT,
+    futureMinutes: group.minutes,
+    ...termsOf(group),
+    period: { from, to: Infinity },
+  }
   const needed = group.needed[3]
   const found = judge({ ...strategy, may: mayOnceMet }, coins, options, needed, others)
   await saveResult(database, version, 'future', found, Date.now())
@@ -431,8 +447,9 @@ export async function currentOf(
   const changes = await keptChanges(database, versionOf(strategyId, strategy, group))
   const [newest] = changes
   if (!newest) return strategy
-  const since = (from: number, exit: ExitPlan) =>
-    replay({ ...strategy, exit, may: market.mayOnceMet }, market.coins, {
+  const since = (from: number, exit: ExitPlan, other: ExitPlan) =>
+    pairedReplay({ ...strategy, exit, may: market.mayOnceMet }, other, market.coins, {
+      futureMinutes: group.minutes,
       ...{ costPct: COST_PCT, isOnce: group.isOnce, period: { from, to: Infinity } },
     })
   const undoIt = async (id: string, than: string) => {
@@ -443,17 +460,16 @@ export async function currentOf(
   if (deployed?.inUse) {
     // Only what came after it was put to use counts, so earlier wins cannot hide later losses.
     const { since: from, instead } = deployed.inUse
-    if (isRegretted(since(from, deployed.exit), since(from, instead), needed))
+    if (isRegretted(...since(from, deployed.exit, instead), needed))
       return undoIt(deployed.id, 'what the desk used before')
   }
   if (newest.inUse) return { ...strategy, exit: newest.exit }
-  const after = since(newest.since, newest.exit)
-  if (isRegretted(after, since(newest.since, newest.before), needed))
+  if (isRegretted(...since(newest.since, newest.exit, newest.before), needed))
     return undoIt(newest.id, 'before')
   const used = deployed?.exit ?? strategy.exit
   const version = versionOf(strategyId, { ...strategy, exit: newest.exit }, group)
   if (
-    isProvenBetter(after, since(newest.since, used), needed) &&
+    isProvenBetter(...since(newest.since, newest.exit, used), needed) &&
     (await hasPassedAll(database, version))
   ) {
     const why =

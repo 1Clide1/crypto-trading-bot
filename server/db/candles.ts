@@ -142,8 +142,9 @@ export async function benchmarkReadAt(
 interface SeriesRow {
   name: string
   supply: number | null
+  latest: number | null
   met_at: Date | null
-  bars: [number, number, number, number, number, number | null][]
+  bars: [number, number, number, number, number, number | null, number | null][]
 }
 async function readOne(database: Database, id: number, isBlind: boolean): Promise<SeriesRow[]> {
   // The candles from before are needed too: a strategy looks back.
@@ -153,10 +154,16 @@ async function readOne(database: Database, id: number, isBlind: boolean): Promis
   const { rows } = await sql<SeriesRow>`
     select coalesce(benchmark, mint) as name,
       (select (mcap_usd / price_usd)::float8 from prices
-        where prices.mint = candle_series.mint and mcap_usd > 0 order by at desc limit 1) as supply,
+        where prices.mint = candle_series.mint and mcap_usd > 0 order by at, source limit 1) as supply,
+      (select (mcap_usd / price_usd)::float8 from prices
+        where prices.mint = candle_series.mint and mcap_usd > 0 order by at desc, source limit 1) as latest,
       (select first_seen_at from coins where coins.mint = candle_series.mint) as met_at,
       json_agg(json_build_array(extract(epoch from at) * 1000, open::float8, high::float8,
-        low::float8, close::float8, volume_usd::float8) order by at) as bars
+        low::float8, close::float8, volume_usd::float8,
+        (select (mcap_usd / price_usd)::float8 from prices
+          where prices.mint = candle_series.mint and mcap_usd > 0
+          and prices.at <= known.at + candle_series.minutes * interval '1 minute'
+          order by prices.at desc, source limit 1)) order by at) as bars
     from candle_series join ${from} on known.series_id = candle_series.id
     where candle_series.id = ${id} group by candle_series.id`.execute(database)
   return rows
@@ -168,7 +175,9 @@ export async function readSeries(
   minutes: number,
   /** Only while a version has its turn at the blind test. */
   isBlind = false,
-): Promise<(Series & { supply: number | null; metAt: number | null })[]> {
+): Promise<
+  (Series & { observed: (number | null)[]; supply: number | null; metAt: number | null })[]
+> {
   const known = await database
     .selectFrom('candle_series')
     .select('id')
@@ -180,8 +189,10 @@ export async function readSeries(
     async (before, { id }) => [...(await before), ...(await readOne(database, id, isBlind))],
     Promise.resolve([]),
   )
-  return rows.map(({ name, supply, met_at, bars }) => ({
+  return rows.map(({ name, supply, latest, met_at, bars }) => ({
     ...{ mint: name, supply, metAt: met_at?.getTime() ?? null },
+    supplyChanged: supply !== null && latest !== null && Math.abs(latest - supply) > 0.05 * supply,
+    observed: bars.map((row) => row[6]),
     bars: bars.map(([at, open, high, low, close, volume]) => ({
       ...{ t: at, o: open, h: high, l: low, c: close, v: volume },
     })),
