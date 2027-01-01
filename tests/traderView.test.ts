@@ -128,7 +128,6 @@ it('only a trading quote or heartbeat counts time against a missing held price',
 })
 
 const record: Traders = {
-  rules: { trades: 12, avgPct: 0, wonPct: 50 },
   bot: { trades: 12, avgPct: 0, wonPct: 50 },
   ai: { trades: 0, avgPct: null, wonPct: null },
   asked: 12,

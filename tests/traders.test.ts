@@ -78,5 +78,5 @@ it('the bot only gets what a model chose in the six hours before', () => {
   const own = [0, 1, 2].map((index) => followed(index, 5))
   const said = [0, 1, 2].map((index) => answered(index, 0.1))
   const found = tradersOf(own, [chosen(0, 5), chosen(1, 7)], said, STRICT)
-  expect(found).toMatchObject({ rules: { trades: 3 }, bot: { trades: 1 }, ai: { trades: 0 } })
+  expect(found).toMatchObject({ asked: 3, bot: { trades: 1 }, ai: { trades: 0 } })
 })

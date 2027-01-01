@@ -553,16 +553,12 @@ export function TraderResults({ traders }: { traders: Traders }) {
       <p className="mb-2 max-w-prose">{why}</p>
       <Table
         head={['Trader', 'Trades', 'Avg. return', 'Won']}
-        rows={(['bot', 'ai', 'rules'] as const).map((key) => {
+        rows={(['bot', 'ai'] as const).map((key) => {
           const { trades, avgPct, wonPct } = traders[key]
           return {
             key,
             cells: [
-              {
-                bot: 'AI chooses, the bot trades',
-                ai: 'AI decides every trade',
-                rules: 'Rules alone',
-              }[key],
+              key === 'bot' ? 'AI chooses, the bot trades' : 'AI decides every trade',
               trades.toLocaleString(),
               pct(avgPct, 2),
               share(wonPct),
@@ -570,10 +566,7 @@ export function TraderResults({ traders }: { traders: Traders }) {
           }
         })}
       />
-      <p className="mt-1 text-sm text-soft">
-        The same coins, stops and costs, without money. Rules alone take every coin that meets them,
-        whoever chose it, to show what the AI adds.
-      </p>
+      <p className="mt-1 text-sm text-soft">The same coins, stops and costs, without money.</p>
     </div>
   )
 }

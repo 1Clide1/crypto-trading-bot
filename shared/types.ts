@@ -732,11 +732,9 @@ export interface TraderRecord {
 }
 /** Who trades better, measured on the same coins without money. */
 export interface Traders {
-  /** Every coin the rules wanted, whoever chose it. To compare both with. */
-  rules: TraderRecord
-  /** Those of them that a model had chosen out of the feed. */
+  /** Coins that a model chose out of the feed, bought once the rules wanted them. */
   bot: TraderRecord
-  /** Only those the models said yes to. */
+  /** Coins the models said yes to when asked about the trade itself. */
   ai: TraderRecord
   /** On how many coins both can be compared. */
   asked: number

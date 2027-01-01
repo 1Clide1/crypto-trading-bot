@@ -64,7 +64,7 @@ export function tradersOf(
   const wanted = asked.filter(({ isWanted }) => isWanted).map(({ trade }) => trade)
   const chosen = asked.filter(({ isChosen }) => isChosen).map(({ trade }) => trade)
   const known = {
-    ...{ rules: recordOf(all), bot: recordOf(chosen), ai: recordOf(wanted), asked: all.length },
+    ...{ bot: recordOf(chosen), ai: recordOf(wanted), asked: all.length },
   }
   if (Math.min(wanted.length, chosen.length) < RULES.enoughCoins)
     return {
