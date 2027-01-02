@@ -5,7 +5,7 @@ import { z } from 'zod'
 const run = promisify(execFile)
 
 export interface NeonQuotaWindow {
-  label: string
+  window: string
   usedPct: number | null
   resetsAt: string | null
 }
@@ -17,18 +17,29 @@ export interface NeonUsageReport {
   note: string | null
 }
 
-const rawWindow = z.looseObject({
-  label: z.string().optional(),
+const bucketSchema = z.looseObject({
+  window: z.string(),
+  remaining_fraction: z.number().min(0).max(1).optional(),
+  reset_time: z.union([z.string(), z.number()]).optional(),
+})
+
+const groupSchema = z.looseObject({
   name: z.string().optional(),
-  window: z.string().optional(),
-  usedPct: z.number().optional(),
-  usedPercent: z.number().optional(),
-  used_percent: z.number().optional(),
-  remainingPercent: z.number().optional(),
-  remaining_percent: z.number().optional(),
-  resetsAt: z.union([z.string(), z.number()]).optional(),
-  resets_at: z.union([z.string(), z.number()]).optional(),
-  resetTime: z.union([z.string(), z.number()]).optional(),
+  label: z.string().optional(),
+  title: z.string().optional(),
+  buckets: z.array(bucketSchema).optional(),
+})
+
+const agyUsageSchema = z.looseObject({
+  command: z
+    .looseObject({
+      data: z
+        .looseObject({
+          groups: z.array(groupSchema).optional(),
+        })
+        .optional(),
+    })
+    .optional(),
 })
 
 function normalizeReset(value: string | number | undefined): string | null {
@@ -40,16 +51,11 @@ function normalizeReset(value: string | number | undefined): string | null {
   return null
 }
 
-function normalizeUsedPct(entry: z.infer<typeof rawWindow>): number | null {
-  const used = entry.usedPct ?? entry.usedPercent ?? entry.used_percent
-  if (typeof used === 'number' && Number.isFinite(used)) return Math.round(used * 10) / 10
-  const remaining = entry.remainingPercent ?? entry.remaining_percent
-  if (typeof remaining === 'number' && Number.isFinite(remaining))
-    return Math.round((100 - remaining) * 10) / 10
-  return null
-}
-
-/** Parses official JSON output from `agy usage --json`. Unknown values stay null. */
+/**
+ * Parses official JSON output from `agy usage --json`.
+ * Reads only `command.data.groups[]` ("Gemini Models") `.buckets[]` (`window`, `remaining_fraction`,
+ * `reset_time`) and discards every other field. Unknown values stay null.
+ */
 export function parseAgyUsage(raw: string, readAt = new Date().toISOString()): NeonUsageReport {
   const parsed = (() => {
     try {
@@ -58,37 +64,29 @@ export function parseAgyUsage(raw: string, readAt = new Date().toISOString()): N
       return null
     }
   })()
-  if (!parsed || typeof parsed !== 'object')
+  const checked = agyUsageSchema.safeParse(parsed)
+  if (!checked.success)
     return { readAt, available: false, windows: [], note: 'Could not read agy usage JSON.' }
-  const record = parsed as Record<string, unknown>
-  const list = Array.isArray(parsed)
-    ? parsed
-    : Array.isArray(record['windows'])
-      ? record['windows']
-      : Array.isArray(record['quotas'])
-        ? record['quotas']
-        : Array.isArray(record['limits'])
-          ? record['limits']
-          : []
-  const windows = list.flatMap((item): NeonQuotaWindow[] => {
-    const checked = rawWindow.safeParse(item)
-    if (!checked.success) return []
-    const label = checked.data.label ?? checked.data.name ?? checked.data.window ?? 'plan limit'
-    return [
-      {
-        label,
-        usedPct: normalizeUsedPct(checked.data),
-        resetsAt: normalizeReset(
-          checked.data.resetsAt ?? checked.data.resets_at ?? checked.data.resetTime,
-        ),
-      },
-    ]
-  })
+
+  const groups = checked.data.command?.data?.groups ?? []
+  const geminiGroup = groups.find(
+    (group) => (group.name ?? group.label ?? group.title) === 'Gemini Models',
+  )
+  const buckets = geminiGroup?.buckets ?? []
+  const windows: NeonQuotaWindow[] = buckets.map((bucket) => ({
+    window: bucket.window,
+    usedPct:
+      typeof bucket.remaining_fraction === 'number' && Number.isFinite(bucket.remaining_fraction)
+        ? Math.round((1 - bucket.remaining_fraction) * 1000) / 10
+        : null,
+    resetsAt: normalizeReset(bucket.reset_time),
+  }))
+
   return {
     readAt,
     available: windows.length > 0,
     windows,
-    note: windows.length ? null : 'agy usage --json returned no quota windows.',
+    note: windows.length ? null : 'No "Gemini Models" quota windows in agy usage --json.',
   }
 }
 
@@ -96,7 +94,10 @@ export function parseAgyUsage(raw: string, readAt = new Date().toISOString()): N
 export async function readNeonUsage(): Promise<NeonUsageReport> {
   const readAt = new Date().toISOString()
   try {
-    const { stdout } = await run('agy', ['usage', '--json'], { timeout: 10_000, windowsHide: true })
+    const { stdout } = await run('agy', ['usage', '--json'], {
+      timeout: 10_000,
+      windowsHide: true,
+    })
     return parseAgyUsage(stdout, readAt)
   } catch (error: unknown) {
     const rawStderr =
@@ -122,10 +123,10 @@ if (import.meta.main) {
     console.info(`Gemini 4 Neon usage (${report.readAt}): unknown (${report.note})`)
   } else {
     console.info(`Gemini 4 Neon usage (${report.readAt}):`)
-    for (const window of report.windows) {
-      const pct = window.usedPct === null ? 'unknown' : `${window.usedPct}%`
-      const reset = window.resetsAt ?? 'unknown'
-      console.info(`- ${window.label}: ${pct} (resets ${reset})`)
+    for (const entry of report.windows) {
+      const pct = entry.usedPct === null ? 'unknown' : `${entry.usedPct}%`
+      const reset = entry.resetsAt ?? 'unknown'
+      console.info(`- ${entry.window}: ${pct} (resets ${reset})`)
     }
   }
 }
