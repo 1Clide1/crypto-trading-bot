@@ -173,7 +173,7 @@ function Ticker({ mood }: { mood: MarketMood }) {
         <div
           role="tooltip"
           id="market-quotes"
-          className="pointer-events-none absolute inset-x-0 top-full z-20 rounded bg-well p-2 shadow-lg"
+          className="glass-solid pointer-events-none absolute inset-x-0 top-full z-20 rounded p-2"
         >
           <strong>
             {current.name} {current.unsure ? '· Unsure – prices differ by over 2%' : ''}
