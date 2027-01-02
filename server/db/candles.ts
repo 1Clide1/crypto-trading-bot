@@ -124,10 +124,13 @@ export async function historiesNeeded(
       and coins.mint <> all(${waiting}::text[])
       and (series.read_at is null or series.read_at < ${new Date(readBefore)})
     -- What is tested comes first, and of that what the app rates highest.
-    order by series.read_at is not null, tested.mint is null, sizes.minutes desc,
+    order by series.read_at is not null, tested.mint is null,
+      case when ${isKept} then sizes.minutes end desc nulls last,
       tested.priority desc nulls last,
       -- A fair sample of the others, and always the same one.
-      case when ${isKept} then '' else md5(coins.mint) end, coins.first_seen_at, coins.mint
+      case when ${isKept} then '' else md5(coins.mint) end,
+      -- One of them after the other, because only a whole history can be tested. Minutes come last.
+      case when ${isKept} then coins.first_seen_at end, coins.mint, sizes.minutes desc
     limit ${most}`.execute(database)
   return rows.map(({ mint, minutes, read_at, oldest, newest }) => ({
     ...{ mint, minutes, readAt: read_at?.getTime() ?? null },
