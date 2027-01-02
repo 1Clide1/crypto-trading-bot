@@ -7,6 +7,13 @@ type Priority = 'high' | 'normal' | 'low'
 /** What a source allows from the whole app together, with a little room for urgent questions. */
 const HOST_SPACING_MS: Record<string, number> = { 'api.geckoterminal.com': 7_000 }
 const MOST_PASSED_OVER = 2
+/** What a source allows changes, and it does not say how much. So the pace follows its answers. */
+const SLOWER = 1.5
+const FASTER = 0.97
+const SLOWEST = 4
+/** How much slower than usual to ask next. 1: the usual pace. */
+export const paceAfter = (pace: number, isRefused: boolean): number =>
+  isRefused ? Math.min(SLOWEST, pace * SLOWER) : Math.max(1, pace * FASTER)
 const LONGEST_BACK_OFF_MS = 60_000
 
 type Job = {
@@ -24,6 +31,7 @@ type HostState = {
   passedOver: number
   pumping: boolean
   nextAt: number
+  pace: number
 }
 
 const hosts = new Map<string, HostState>()
@@ -35,7 +43,7 @@ function hostState(host: string): HostState {
   const existing = hosts.get(host)
   if (existing) return existing
   const created: HostState = {
-    ...{ normal: [], low: [], refusals: 0, passedOver: 0, pumping: false, nextAt: 0 },
+    ...{ normal: [], low: [], refusals: 0, passedOver: 0, pumping: false, nextAt: 0, pace: 1 },
   }
   hosts.set(host, created)
   return created
@@ -90,7 +98,8 @@ export type FetchJsonOpts = {
 async function execute(url: string, opts: FetchJsonOpts, state: HostState): Promise<unknown> {
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS
   const { host } = new URL(url)
-  const minIntervalMs = Math.max(opts.minIntervalMs ?? 0, HOST_SPACING_MS[host] ?? 0)
+  const spacingMs = (HOST_SPACING_MS[host] ?? 0) * state.pace
+  const minIntervalMs = Math.max(opts.minIntervalMs ?? 0, spacingMs)
   // Urgent requests never wait: not for pacing, and not for another request to finish.
   const wait = opts.priority === 'high' ? 0 : state.nextAt - Date.now()
   if (wait > 0) await sleep(wait, opts.signal)
@@ -111,11 +120,13 @@ async function execute(url: string, opts: FetchJsonOpts, state: HostState): Prom
       Math.max(minIntervalMs, retryAfterMs(response)) * 2 ** state.refusals,
     )
     state.refusals++
+    state.pace = paceAfter(state.pace, true)
     state.nextAt = Date.now() + backOffMs
     onLimit.tell(host, state.nextAt)
     throw new Error(`HTTP 429 from ${host}`)
   }
   state.refusals = 0
+  state.pace = paceAfter(state.pace, false)
   state.nextAt = Date.now() + minIntervalMs
   if (!response.ok) {
     throw new Error(`HTTP ${response.status} from ${url}`)
