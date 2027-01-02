@@ -3,6 +3,12 @@
 What was asked for, and where it stands. The plan itself is in [LEARNING_LOOP.md](LEARNING_LOOP.md).
 **Done** means built, tested, reviewed and on GitHub. **Built** means it waits for the review.
 
+## Market strip
+
+Built for review. The strip follows the top 100 eligible coins by market cap with watched
+coins first. Its exchange quotes are display-only. Browser interaction and processor use
+still need measurement.
+
 ## The 13 steps
 
 | Step | What                                        | Status                                                                                                                                                                                                                                                                                                             |

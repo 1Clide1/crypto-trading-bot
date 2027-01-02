@@ -68,6 +68,7 @@ import { EarlyRises } from './earlyRises.ts'
 import { Listings } from './listings.ts'
 import { ModelTrials } from './modelTrials.ts'
 import { MarketWatch } from './marketWatch.ts'
+import { stripReader } from './engine/exchanges.ts'
 import { Origins } from './origins.ts'
 import { PickRecord } from './pickRecord.ts'
 import { PriceLog } from './priceLog.ts'
@@ -137,7 +138,7 @@ const origins = new Origins({ store })
 const earlyRises = new EarlyRises({ store })
 const bundlers = new BundlerScans({ store, settings: () => desk.settings })
 const listings = new Listings({ store, settings: () => desk.settings })
-const marketWatch = new MarketWatch({ store })
+const marketWatch = new MarketWatch({ store, strip: stripReader() })
 const walletWatch = new WalletWatch({
   store,
   settings: () => desk.settings,
@@ -837,7 +838,7 @@ const others = () => ({
   pickResults: picks.results,
   lookResults: looks.results,
   traders: tradersNow(),
-  mood: marketWatch.mood,
+  mood: marketWatch.display,
   trialScores: trials.scores,
   briefing: { score: trials.briefing, isUsed: !isBriefingWorse(trials.briefing) },
   saved: saved.rows,

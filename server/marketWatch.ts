@@ -1,4 +1,4 @@
-import type { CoinEarnings, MarketMood } from '../shared/market.ts'
+import type { CoinEarnings, MarketMood, MarketStrip } from '../shared/market.ts'
 import type { Candidate } from '../shared/types.ts'
 import { readEarnings, readMood } from './engine/market.ts'
 import type { Store } from './store.ts'
@@ -16,6 +16,7 @@ interface WatchDeps {
   mood?: (now: number) => Promise<MarketMood>
   earnings?: (now: number) => Promise<CoinEarnings[]>
   now?: () => number
+  strip?: (now: number) => Promise<MarketStrip>
 }
 
 /** Follows the mood of the whole market, and which coins on Solana belong to a project that earns. */
@@ -24,6 +25,26 @@ export class MarketWatch {
   #moodAt = 0
   #earningsAt = 0
   #isBusy = false
+  #strip?: MarketStrip
+  #nextStrip = 0
+  #readingStrip = false
+  get display(): MarketMood | null {
+    const mood = this.mood
+    return mood && this.#strip ? { ...mood, strip: this.#strip } : mood
+  }
+  async #refreshStrip(now: number, read: NonNullable<WatchDeps['strip']>) {
+    this.#readingStrip = true
+    this.#nextStrip = now + MINUTE
+    try {
+      const update = await read(now)
+      this.#strip =
+        update.coins.length || !this.#strip
+          ? update
+          : { ...this.#strip, unavailable: update.unavailable }
+    } finally {
+      this.#readingStrip = false
+    }
+  }
   constructor(deps: WatchDeps) {
     this.#deps = deps
   }
@@ -45,7 +66,10 @@ export class MarketWatch {
 
   async work(): Promise<void> {
     const { store } = this.#deps
-    if (this.#isBusy || !store.hasReadHistory) return
+    if (!store.hasReadHistory) return
+    if (this.#deps.strip && !this.#readingStrip && this.#now() >= this.#nextStrip)
+      void this.#refreshStrip(this.#now(), this.#deps.strip).catch(() => {})
+    if (this.#isBusy) return
     this.#isBusy = true
     try {
       const now = this.#now()

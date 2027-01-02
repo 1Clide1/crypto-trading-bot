@@ -10,6 +10,7 @@ export interface WatchedCoin {
 
 /** The state of the whole market. null: that part could not be read. */
 export interface MarketMood {
+  strip?: MarketStrip
   at: number
   /** From 0, extreme fear, to 100, extreme greed. */
   fearGreed: number | null
@@ -18,6 +19,19 @@ export interface MarketMood {
   /** Of the 50 largest coins, the share that did better than Bitcoin over 30 days. */
   beatBtcPct: number | null
   watched: WatchedCoin[]
+}
+
+export interface StripCoin extends Pick<WatchedCoin, 'id' | 'symbol' | 'priceUsd' | 'dayPct'> {
+  name: string
+  icon: string | null
+  unsure: boolean
+  offers: { source: string; priceUsd: number }[]
+}
+
+export interface MarketStrip {
+  at: number
+  coins: StripCoin[]
+  unavailable: string[]
 }
 
 /** What a project earns, found by the address of its coin. */
