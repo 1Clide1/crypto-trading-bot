@@ -9,6 +9,20 @@ Measured, to estimate the next build order. A piece is one finished commit of a 
 
 So a piece takes ChatGPT about 20% of its 5-hour limit and 3% of its week, and Claude about 4% and 0.6%. Only one evening was measured, so a third more or less is normal.
 
+## Which models there are
+
+Read on 2027-01-01. All models of one provider share its limits. Look again before each estimate.
+
+| Provider                    | Models                                     | Measured                                                        | Now                                          |
+| --------------------------- | ------------------------------------------ | --------------------------------------------------------------- | -------------------------------------------- |
+| ChatGPT                     | GPT-6.3 Astra, 6.2 Sol, 6.1 Terra, 6 Luna  | Astra at medium: 3% of the week for a piece. Others unknown     | Week 31%, 5 hours 100% until Jan 2, 12:56 AM |
+| Claude                      | Opus 5.6, Sonnet 5.6, Haiku 5.5, Fable 5.2 | Opus: about 0.6% of the week for a piece. Others unknown        | Week 95% until Jan 5, 5 PM                   |
+| Grok Build                  | Grok 4.7, 4.6, Composer 2.5                | Unknown                                                         | Out until about Jan 5                        |
+| Gemini, through Antigravity | none yet                                   | Unknown                                                         | Not signed in                                |
+| On this computer            | Qwen4 35B and smaller ones                 | No limit. Not measured as builders, they do the jobs of the app | Ready                                        |
+
+To measure next: Sol, Terra or Luna, and Sonnet, each on one small piece that a stronger model checks. When a smaller one is good enough, the week lasts longer.
+
 ## Estimate of 2027-01-01 for the build order
 
 | Part                                                   | Pieces            |
