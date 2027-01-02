@@ -8,7 +8,11 @@
       "Read(./.env.data)",
       "Read(**/.env.data)",
       "Edit(./.env.data)",
-      "Edit(**/.env.data)"
+      "Edit(**/.env.data)",
+      "Read(./.env.gemini)",
+      "Read(**/.env.gemini)",
+      "Edit(./.env.gemini)",
+      "Edit(**/.env.gemini)"
     ]
   }
 }
