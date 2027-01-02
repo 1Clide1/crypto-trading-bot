@@ -212,6 +212,27 @@ async function play(list: Event[], seen: { crashes: number; restarts: number }) 
 }
 
 describe('the records', () => {
+  it('refuses late copies of a closed trade and pool even without an external database', async () => {
+    const { store } = await openStore()
+    const first = poolWith(100)
+    store.savePool(first)
+    store.savePosition(held('late'))
+    await store.settle()
+    store.dropPosition('late')
+    store.addTrade(closed('late', 0, NOON + 1000))
+    store.savePool({ ...first, endedAt: NOON + 2000 })
+    await store.settle()
+    expect(await postgres.count("trades where status='closed'")).toBe(1)
+    expect(await postgres.count("pools where status='closed'")).toBe(1)
+    const { store: late } = await openStore()
+    late.savePosition(held('late', 9))
+    late.savePool(first)
+    await late.settle()
+    expect(late.health.issues).toBe(0)
+    expect(await postgres.count("trades where status='closed' and tokens_left=0")).toBe(1)
+    expect(await postgres.count("pools where status='closed'")).toBe(1)
+  })
+
   it('are never lost, doubled or reopened, in any order of saves, outages and crashes', async () => {
     const seen = { crashes: 0, restarts: 0 }
     const list = fc.array(events, { minLength: 3, maxLength: 30, size: 'max' })

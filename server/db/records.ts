@@ -125,16 +125,31 @@ const access = z.enum(['off', 'test', 'full'])
 const provider = z.enum(['claude', 'grok', 'openai', 'local'])
 const pickedBy = z.enum(['rule', 'agents', 'both', 'user'])
 
-export const exitPlan = z.strictObject({
-  stopPct: z.number().positive().max(100),
-  takeProfits: z.array(
-    z.strictObject({ atPct: z.number().positive(), sellFraction: z.number().positive().max(1) }),
-  ),
-  trail: z
-    .strictObject({ armPct: z.number().positive(), trailPct: z.number().positive() })
-    .nullable(),
-  maxHoldMinutes: z.number().positive(),
-})
+export const exitPlan = z
+  .strictObject({
+    stakeOutPct: z.number().positive().optional(),
+    stakeProfitPct: z.number().nonnegative().optional(),
+    afterStakeTrailPct: z.number().positive().lt(100).optional(),
+    stopPct: z.number().positive().max(100),
+    takeProfits: z.array(
+      z.strictObject({ atPct: z.number().positive(), sellFraction: z.number().positive().max(1) }),
+    ),
+    trail: z
+      .strictObject({ armPct: z.number().positive(), trailPct: z.number().positive() })
+      .nullable(),
+    maxHoldMinutes: z.number().positive(),
+  })
+  .refine(
+    (plan) =>
+      plan.stakeOutPct === undefined
+        ? plan.stakeProfitPct === undefined && plan.afterStakeTrailPct === undefined
+        : plan.stakeProfitPct !== undefined &&
+          plan.stakeProfitPct < plan.stakeOutPct &&
+          plan.afterStakeTrailPct !== undefined &&
+          plan.trail !== null &&
+          !plan.takeProfits.length,
+    'Incomplete or conflicting stake recovery plan',
+  )
 const projection = z.strictObject({
   targetPct: change,
   targetFirstPct: percent.nullable(),

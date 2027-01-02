@@ -3,6 +3,7 @@ import type { ChartRange } from '../../shared/chartRanges.ts'
 import { replayGap } from './candles.ts'
 import { AGREE, JUMP, apart } from './priceGuard.ts'
 import type { CandleBar } from './candles.ts'
+import { stakeFraction } from './paper.ts'
 import { planOf } from './strategies.ts'
 
 const MINUTE = 60_000
@@ -112,6 +113,14 @@ export function catchUp(
       price: entryPrice * (1 + atPct / 100),
       fraction: sellFraction >= 1 ? 1 : Math.min(1, (sellFraction * tokens) / tokensRemaining),
     }))
+  const stake = plan.stakeOutPct
+  const profit = plan.stakeProfitPct
+  const pending = stake !== undefined && position.takeProfitsHit === 0
+  if (pending) targets.push({ price: entryPrice * (1 + stake / 100), fraction: 1 })
+  const trail =
+    plan.trail && position.takeProfitsHit > 0 && plan.afterStakeTrailPct !== undefined
+      ? { ...plan.trail, trailPct: plan.afterStakeTrailPct }
+      : plan.trail
   const split = splitCandle(position, bars, stopPrice, targets[0]?.price ?? Infinity)
   const last = newest ? { price: newest.c, at: newest.t } : null
   if (split.isStopped && last) {
@@ -129,7 +138,12 @@ export function catchUp(
   }
   const { hits, peakPrice: peak } = replayGap(
     {
-      ...{ entryPrice, peakPrice, openedAt, trail: plan.trail },
+      ...{ entryPrice, peakPrice, openedAt, trail },
+      afterStakeTrailPct: plan.afterStakeTrailPct,
+      stakeFraction:
+        pending && profit !== undefined
+          ? (price) => stakeFraction(position, settings, price, profit)
+          : undefined,
       ...{ stopPrice, targets },
       timeLimitMs: plan.maxHoldMinutes * MINUTE,
     },

@@ -14,7 +14,9 @@ availability and whether the bot is waiting. No cloud model was called to measur
 At one price a minute, 2,000 continuously visible coins would produce 2,880,000 records
 a day. At one per five minutes, 2,000 rejected coins would produce 576,000. These are
 capacity estimates. The previous observation was 161 MB in two days. The new daily
-database size has not been measured. Runner entry, exits and research remain open.
+database size has not been measured. The two-stage exit is available for paper testing and
+candle replay. Runner entry and research remain open. The lab uses its configured
+round-trip cost, while paper and restart recovery use fees and pool depth.
 
 ## The 13 steps
 

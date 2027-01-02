@@ -24,6 +24,34 @@ const broken = (rule: string, file: string, from: string, to: string, test: stri
 /** Each entry breaks one rule. A test that still passes does not protect that rule. */
 export const BROKEN: Broken[] = [
   broken(
+    'The first Runner sale pays for the stake and fees',
+    'server/engine/paper.ts',
+    'position.costUsd * (1 + profitPct / 100)',
+    'position.costUsd',
+    'tests/runnerExit',
+  ),
+  broken(
+    'Only a completed sale widens the Runner trail',
+    'server/engine/paper.ts',
+    'position.takeProfitsHit > 0',
+    'position.takeProfitsHit >= 0',
+    'tests/runnerExit',
+  ),
+  broken(
+    'Replay also protects the remainder after the sale',
+    'server/engine/candles.ts',
+    'state.nextTarget > 0',
+    'state.nextTarget > 1',
+    'tests/runnerExit',
+  ),
+  broken(
+    'Recovery remembers which Runner trail was active',
+    'server/engine/downtime.ts',
+    'position.takeProfitsHit > 0',
+    'position.takeProfitsHit > 1',
+    'tests/runnerExit',
+  ),
+  broken(
     'The feed starts at $20K',
     'shared/coinRules.ts',
     'SMALLEST_SHOWN_USD = 20_000',
@@ -680,7 +708,7 @@ export const BROKEN: Broken[] = [
     'server/db/records.ts',
     "conflict.column('id').doUpdateSet(row).where('trades.status', '=', 'open'),",
     "conflict.column('id').doUpdateSet(row),",
-    'tests/database',
+    'store',
   ),
   broken(
     'The agents cannot see blind tests',
@@ -1030,7 +1058,7 @@ export const BROKEN: Broken[] = [
     'server/db/records.ts',
     `.doUpdateSet(values).where('pools.status', '<>', 'closed')`,
     `.doUpdateSet(values)`,
-    'tests/database',
+    'store',
   ),
   broken(
     'The daily loss limit sells everything',

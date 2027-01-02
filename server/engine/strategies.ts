@@ -102,10 +102,21 @@ export const withAdopted = (adopted: Adopted[]): StrategyInfo[] =>
 export const ownPlan = ({ exit, changed }: StrategyInfo): Pick<Position, 'exitPlan'> =>
   changed ? { exitPlan: exit } : {}
 
-const wayOf = ({ stopPct, takeProfits, trail, maxHoldMinutes }: ExitPlan) =>
+const wayOf = ({
+  stopPct,
+  takeProfits,
+  trail,
+  maxHoldMinutes,
+  stakeOutPct,
+  stakeProfitPct,
+  afterStakeTrailPct,
+}: ExitPlan) =>
   JSON.stringify([
     ...[stopPct, takeProfits.map(({ atPct, sellFraction }) => [atPct, sellFraction])],
     ...[trail && [trail.armPct, trail.trailPct], maxHoldMinutes],
+    stakeOutPct,
+    stakeProfitPct,
+    afterStakeTrailPct,
   ])
 /** Whether a coin was followed with the way of selling that its strategy has now. */
 export const isSoldAsNow = (exitPlan: ExitPlan | undefined, { exit, changed }: StrategyInfo) =>

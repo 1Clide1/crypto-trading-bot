@@ -76,9 +76,18 @@ function tradeFrom(
       peakPrice: entry.o,
       openedAt: entry.t,
       stopPrice: entry.o * (1 - exit.stopPct / 100),
-      targets: exit.takeProfits.map(({ atPct, sellFraction }) => ({
-        ...{ price: entry.o * (1 + atPct / 100), fraction: sellFraction },
-      })),
+      afterStakeTrailPct: exit.afterStakeTrailPct,
+      stakeFraction:
+        exit.stakeOutPct === undefined
+          ? undefined
+          : (price) =>
+              Math.min(1, (entry.o * (1 + ((exit.stakeProfitPct ?? 0) + costPct) / 100)) / price),
+      targets:
+        exit.stakeOutPct !== undefined
+          ? [{ price: entry.o * (1 + exit.stakeOutPct / 100), fraction: 1 }]
+          : exit.takeProfits.map(({ atPct, sellFraction }) => ({
+              ...{ price: entry.o * (1 + atPct / 100), fraction: sellFraction },
+            })),
       trail: exit.trail,
       // A single remaining candle cannot tell replayGap how long a bar lasts.
       timeLimitMs: futureMinutes ? null : exit.maxHoldMinutes * MINUTE,

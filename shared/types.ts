@@ -117,6 +117,9 @@ export interface EntrySignal {
 }
 
 export interface ExitPlan {
+  stakeOutPct?: number
+  stakeProfitPct?: number
+  afterStakeTrailPct?: number
   /** Positive numbers. stopPct 10 sells everything at -10%. */
   stopPct: number
   takeProfits: { atPct: number; sellFraction: number }[]

@@ -1,6 +1,16 @@
 import { LONG_WIN_RATE, SURE_PCT, WIN_RATE } from './profit.ts'
 import type { CapGroup } from './coinRules.ts'
-import type { FeedPlan, FeedTrait, Settings } from './types.ts'
+import type { ExitPlan, FeedPlan, FeedTrait, Settings } from './types.ts'
+
+export const RUNNER_EXIT: ExitPlan = {
+  stopPct: 10,
+  trail: { armPct: 20, trailPct: 12 },
+  maxHoldMinutes: 720,
+  takeProfits: [],
+  stakeOutPct: 75,
+  stakeProfitPct: 10,
+  afterStakeTrailPct: 35,
+}
 
 /** The numbers behind the rules. The code enforces them; the page and the agents quote them. */
 export const RULES = {

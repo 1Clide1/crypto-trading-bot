@@ -71,6 +71,8 @@ export type TargetLevel = {
 }
 
 export type PositionLevels = {
+  afterStakeTrailPct?: number
+  stakeFraction?: (price: number) => number
   stopPrice: number
   targets: TargetLevel[]
   trail: TrailRule | null
@@ -521,7 +523,11 @@ export function replayGap(levels: PositionLevels, bars: CandleBar[]): GapReplay 
 
     const peakIfHighFirst = Math.max(state.peak, bar.h, bar.o)
     if (levels.trail && armed(levels.entryPrice, peakIfHighFirst, levels.trail.armPct)) {
-      const trail = trailPrice(peakIfHighFirst, levels.trail.trailPct)
+      const distance =
+        state.nextTarget > 0
+          ? (levels.afterStakeTrailPct ?? levels.trail.trailPct)
+          : levels.trail.trailPct
+      const trail = trailPrice(peakIfHighFirst, distance)
       if (bar.o <= trail || bar.l <= trail) {
         hits.push({
           kind: 'trail',
@@ -541,17 +547,19 @@ export function replayGap(levels: PositionLevels, bars: CandleBar[]): GapReplay 
       const target = levels.targets[state.nextTarget]
       if (!target) return
       if (!(bar.h >= target.price || bar.o >= target.price)) return
-      const fraction = Math.min(state.remaining, Math.max(0, target.fraction))
+      const price = targetFill(bar, target.price)
+      const wanted = levels.stakeFraction?.(price) ?? target.fraction
+      const fraction = Math.min(state.remaining, Math.max(0, wanted))
       hits.push({
         kind: 'target',
         at: bar.t,
-        price: targetFill(bar, target.price),
+        price,
         fraction,
         targetIndex: state.nextTarget,
       })
       state.remaining = Math.max(0, state.remaining - fraction)
       state.nextTarget += 1
-      if (!(state.remaining > 1e-12) || target.fraction >= 0.999) {
+      if (!(state.remaining > 1e-12) || wanted >= 0.999) {
         state.remaining = 0
         state.closed = true
         return

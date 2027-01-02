@@ -122,6 +122,22 @@ function tpSellFraction(position: Position, sellFractionOfOriginal: number): num
   return Math.min(1, want / position.tokensRemaining)
 }
 
+// Invert the paper fill: proceeds before fees are notional * depth / (depth + notional).
+export function stakeFraction(
+  position: Position,
+  settings: Settings,
+  price: number,
+  profitPct: number,
+) {
+  const wanted = position.costUsd * (1 + profitPct / 100) - position.realizedUsd
+  const netRate = 1 - (settings.feePct * RULES.costMargin) / 100
+  const gross = (wanted + settings.fixedFeeUsd * RULES.costMargin) / netRate
+  const depth = position.liquidityUsd / 2
+  if (!(gross > 0 && depth > gross && netRate > 0)) return 1
+  const fraction = gross / (1 - gross / depth) / (position.tokensRemaining * price)
+  return fraction >= 0.999 ? 1 : fraction
+}
+
 export function exit(position: Position, settings: Settings, now: number): ExitDecision | null {
   if (!(position.tokensRemaining > 0)) return null
 
@@ -149,6 +165,20 @@ export function exit(position: Position, settings: Settings, now: number): ExitD
   }
 
   const gain = gainPct(position, position.lastPrice)
+  if (
+    plan.stakeOutPct !== undefined &&
+    plan.stakeProfitPct !== undefined &&
+    position.takeProfitsHit === 0 &&
+    gain + PCT_EPS >= plan.stakeOutPct
+  ) {
+    if (now - position.openedAt >= plan.maxHoldMinutes * 60000)
+      return { sellFraction: 1, reason: 'time', detail: 'Reached the holding limit' }
+    return {
+      sellFraction: stakeFraction(position, settings, position.lastPrice, plan.stakeProfitPct),
+      reason: 'take-profit',
+      detail: `Recover stake plus ${plan.stakeProfitPct}% after costs`,
+    }
+  }
   const nextTp = plan.takeProfits[position.takeProfitsHit]
   if (nextTp && gain + PCT_EPS >= nextTp.atPct) {
     return {
@@ -161,12 +191,16 @@ export function exit(position: Position, settings: Settings, now: number): ExitD
   if (plan.trail) {
     const peakGain = gainPct(position, position.peakPrice)
     if (peakGain + PCT_EPS >= plan.trail.armPct) {
-      const trailPrice = position.peakPrice * (1 - plan.trail.trailPct / 100)
+      const distance =
+        position.takeProfitsHit > 0
+          ? (plan.afterStakeTrailPct ?? plan.trail.trailPct)
+          : plan.trail.trailPct
+      const trailPrice = position.peakPrice * (1 - distance / 100)
       if (position.lastPrice <= trailPrice * (1 + PCT_EPS)) {
         return {
           sellFraction: 1,
           reason: 'trail',
-          detail: `trailed ${plan.trail.trailPct}% from peak ${position.peakPrice}`,
+          detail: `trailed ${distance}% from peak ${position.peakPrice}`,
         }
       }
     }
