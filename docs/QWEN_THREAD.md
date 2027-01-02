@@ -45,4 +45,6 @@ The same three jobs are described in the same words that Grok would get. Claude 
 
 Job 2 was done ahead, on January 1: a solid background for the box in the market strip. Done in 50 seconds, one line, only the named file, nothing to correct. Jobs 1 and 3 are left.
 
+**After it passed, for Claude:** change the lock so that it asks the app whether it uses the local model (`AGENTS.md`), give Qwen4 the few `preview_*` tools it needs to look at the page, and test both. Give Grok the same three jobs in the same words, and compare: done or not, minutes, corrections.
+
 **Good enough:** at least two of three can be merged with less than a fifth of the lines changed, no file was touched that was not named, and nothing untrue was reported. Then it gets small jobs at times when the app is off. Otherwise it stays a model of the app, and the test is repeated only when its model or its setup changed.
