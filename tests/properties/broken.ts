@@ -2128,6 +2128,13 @@ export const BROKEN: Broken[] = [
     `return text`,
     'tests/gemini',
   ),
+  broken(
+    'Recent price movement ignores direction and stays unknown without data',
+    'shared/coinRules.ts',
+    `return known.length ? Math.max(...known) : null`,
+    `return known.length ? Math.max(...known) : 0`,
+    'recentMove',
+  ),
 ]
 
 /** Breaks the rule numbered BREAK while the file is loaded. Nothing on disk changes. */
