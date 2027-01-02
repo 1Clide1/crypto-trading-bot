@@ -8,7 +8,7 @@ import { extname, join, normalize, sep } from 'node:path'
 import { json as readJson } from 'node:stream/consumers'
 import { z } from 'zod'
 import { MIN_MCAP_USD, whyNotBuyable, whyNotShown } from '../shared/coinRules.ts'
-import { capacityOf } from '../shared/capacity.ts'
+
 import { nameOfLaunchpad } from '../shared/launchpads.ts'
 import { LOOK_REASONS, describeLooks } from '../shared/looks.ts'
 import type { LookReason } from '../shared/looks.ts'
@@ -395,7 +395,8 @@ const picks = new PickRecord({
 const marketFeed: LiveMarketFeed = new LiveMarketFeed({
   coins: market.screen,
   prices: screenPrices,
-  rank: (coins) => desk.rank(coins),
+  chosen: () => new Set(tryouts.mints.filter((mint) => tryouts.wasPicked(mint))),
+  rank: (coins, excluded) => desk.rank(coins, excluded),
   aboutCostPct: (coin) => aboutCostPct(coin, usualBuyUsd(desk.settings), desk.settings),
   onRanked: (ranked) => {
     picks.note(ranked)
@@ -403,10 +404,6 @@ const marketFeed: LiveMarketFeed = new LiveMarketFeed({
   },
   isNeeded: () => clients.size > 0 || desk.running,
   onChange: changed,
-  places: () => {
-    const provider = judges.picker(desk.settings)
-    return provider ? capacityOf(provider, desk.settings.localModel).coins : 0
-  },
 })
 /** Moves the judging to another size of Claude once the results prove that it is worth it. */
 function chooseJudge(pairs: ModelPair[]) {

@@ -129,7 +129,8 @@ describe('what the desk thinks of a coin', () => {
   const cases: [string | null, Partial<Candidate>][] = [
     ['scam', { earlyRise: 'jumped', mcapUsd: 5e5 }],
     ['small', { mcapUsd: 5e5 }],
-    [null, { mcapUsd: 5e4 }],
+    ['small', { mcapUsd: 5e4 }],
+    [null, { mcapUsd: 19999 }],
     [null, { mcapUsd: Number.NaN }],
     ['launchpad', { launchpadId: null }],
     ['mint-authority', { mintAuthorityDisabled: false }],
@@ -206,7 +207,7 @@ describe('following coins', () => {
       settings: () => DEFAULT_SETTINGS,
       coins: async () => lists.coins.map((coin) => ({ ...coin, fetchedAt: clock.now })),
       lookUp: async (mints) => mints.map((mint) => candidate({ mint, fetchedAt: clock.now })),
-      alsoFollow: () => new Set(['Small']),
+      alsoFollow: () => new Set(['Small', 'Outside']),
       now: () => clock.now,
     })
     await log.work()
@@ -214,8 +215,10 @@ describe('following coins', () => {
     clock.now += MIN
     await log.work()
     expect(saved).toEqual([
+      ['Small', true],
+      ['Outside', false],
       ['Small', false],
-      ['Small', false],
+      ['Outside', false],
     ])
   })
   it('goes through the store and the database, and back', async () => {

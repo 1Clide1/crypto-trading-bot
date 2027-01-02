@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { MIN_MCAP_USD, whyHidden } from '../shared/coinRules.ts'
+import { MIN_MCAP_USD, whyNotShown } from '../shared/coinRules.ts'
 import type { BundlerCheck, Candidate, Settings } from '../shared/types.ts'
 import { liveRead, scanHoldings, scanLaunch } from './engine/bundlers.ts'
 import type { Holdings } from './engine/bundlers.ts'
@@ -58,8 +58,7 @@ export class BundlerScans {
     const now = this.#now()
     const settings = this.#deps.settings()
     return coins.map((coin) => {
-      if (coin.mcapUsd >= MIN_MCAP_USD && whyHidden(coin, settings) === null)
-        this.#seen.set(coin.mint, { coin, at: now })
+      if (whyNotShown(coin, settings) === null) this.#seen.set(coin.mint, { coin, at: now })
       return this.#with(coin, this.#deps.store.bundlerChecks().get(coin.mint))
     })
   }
@@ -127,13 +126,22 @@ export class BundlerScans {
     for (const [mint, { at }] of this.#seen) if (now - at > SEEN_MS) this.#seen.delete(mint)
     const known = this.#deps.store.bundlerChecks()
     const checkedAt = (mint: string) => known.get(mint)?.at ?? 0
-    const coins = [...this.#seen.values()].map(({ coin }) => coin)
+    const coins = [...this.#seen.values()]
+      .map(({ coin }) => coin)
+      .sort(
+        (left, right) =>
+          Number(right.mcapUsd >= MIN_MCAP_USD) - Number(left.mcapUsd >= MIN_MCAP_USD),
+      )
     const [due] = coins
       .filter(
         ({ mint }) =>
           now - checkedAt(mint) >= REFRESH_MS && now - (this.#failedAt.get(mint) ?? 0) >= RETRY_MS,
       )
-      .toSorted((left, right) => checkedAt(left.mint) - checkedAt(right.mint))
+      .toSorted(
+        (left, right) =>
+          Number(right.mcapUsd >= MIN_MCAP_USD) - Number(left.mcapUsd >= MIN_MCAP_USD) ||
+          checkedAt(left.mint) - checkedAt(right.mint),
+      )
     // How it was bought at launch never changes, so that waits until nothing else is due.
     const launch = coins.find(
       ({ mint }) =>
@@ -144,7 +152,9 @@ export class BundlerScans {
     this.#isBusy = true
     this.#askedAt = now
     try {
-      if (due) await this.#scan(due)
+      if (launch && launch.mcapUsd >= MIN_MCAP_USD && due && due.mcapUsd < MIN_MCAP_USD)
+        await this.#scanLaunch(launch)
+      else if (due) await this.#scan(due)
       else if (launch) await this.#scanLaunch(launch)
     } finally {
       this.#isBusy = false

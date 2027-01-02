@@ -683,6 +683,7 @@ export interface SignIn {
 }
 
 export interface FeedCoin {
+  priceAt?: number
   mint: string
   symbol: string
   name: string
@@ -1024,6 +1025,7 @@ export interface LiveState {
   problem: string | null
 }
 export interface MarketFeed {
+  filtered?: { symbol: string | null; reason: string }[]
   at: number | null
   coins: FeedCoin[]
   error: string | null

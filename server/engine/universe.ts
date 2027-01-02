@@ -29,17 +29,25 @@ const LISTS = [
 /** The short lists are mostly one launchpad. One of these a round brings in coins from the others. */
 const DAY_LISTS = ['toptrending/24h', 'toporganicscore/24h', 'toptraded/24h'] as const
 const rounds = { count: 0 }
-const LIST_LIMIT = 100
+const extraLists = [...DAY_LISTS, 'recent']
+const categoryPageSize = 100
 
 export async function fetchUniverse(signal?: AbortSignal): Promise<Candidate[]> {
   const now = Date.now()
   const byMint = new Map<string, Candidate>()
-  const lists = [...LISTS, DAY_LISTS[rounds.count++ % DAY_LISTS.length]!]
+  const round = rounds.count++
+  const lists = [
+    ...LISTS,
+    extraLists[round % extraLists.length]!,
+    ...(!isWatchingPrices()
+      ? ['toporganicscore/1h', extraLists[(round + 1) % extraLists.length]!]
+      : []),
+  ]
 
   const load = async (index: number): Promise<void> => {
     const list = lists[index]
     if (!list || signal?.aborted) return
-    const url = `${JUPITER}/tokens/v2/${list}?limit=${LIST_LIMIT}`
+    const url = `${JUPITER}/tokens/v2/${list}${list === 'recent' ? '' : `?limit=${categoryPageSize}`}`
     try {
       const raw = await fetchJson(url, {
         signal,
@@ -70,7 +78,7 @@ export async function enrich(candidate: Candidate, signal?: AbortSignal): Promis
 }
 
 /** Jupiter answers for this many coins at once, as fast as for one. */
-const PRICES_AT_ONCE = 50
+export const PRICES_AT_ONCE = 50
 /**
  * The question about open trades has room to spare, so the coins on screen ride along in turns.
  * Asking for them apart uses up the allowance, and then nothing is answered for a minute.
@@ -79,11 +87,17 @@ const riders = {
   mints: [] as string[],
   opinions: new Map<string, PriceTick>(),
   turn: 0,
+  priorityTurn: 0,
+  preferred: new Set<string>() as ReadonlySet<string>,
   seen: new Map<string, PriceTick>(),
 }
 /** opinions: what another source says about them. */
-export function rideAlong(mints: string[], opinions = new Map<string, PriceTick>()) {
-  Object.assign(riders, { mints, opinions })
+export function rideAlong(
+  mints: string[],
+  opinions = new Map<string, PriceTick>(),
+  preferred: ReadonlySet<string> = new Set(),
+) {
+  Object.assign(riders, { mints, opinions, preferred })
   const isShown = new Set(mints)
   for (const mint of riders.seen.keys()) if (!isShown.has(mint)) riders.seen.delete(mint)
 }
@@ -93,9 +107,32 @@ function nextRiders(asked: string[]): string[] {
   const room = PRICES_AT_ONCE - (asked.length % PRICES_AT_ONCE || PRICES_AT_ONCE)
   const waiting = riders.mints.filter((mint) => !asked.includes(mint))
   if (!isWatchingPrices() || !waiting.length || !room) return []
-  const from = riders.turn % waiting.length
-  riders.turn = from + room
-  return [...waiting.slice(from), ...waiting.slice(0, from)].slice(0, room)
+  return priceTurn(waiting, riders.preferred, room, riders)
+}
+
+/** Reserve room for the next ordinary coins, even when every preferred place is busy. */
+export function priceTurn(
+  waiting: string[],
+  preferred: ReadonlySet<string>,
+  room: number,
+  cursor: { turn: number; priorityTurn: number },
+) {
+  const first = waiting.filter((mint) => preferred.has(mint))
+  const rest = waiting.filter((mint) => !preferred.has(mint))
+  const rotate = (items: string[], start: number, count: number) => {
+    if (!items.length) return []
+    const from = start % items.length
+    return [...items.slice(from), ...items.slice(0, from)].slice(0, count)
+  }
+  const urgent = rotate(
+    first,
+    cursor.priorityTurn,
+    Math.max(room - rest.length, Math.ceil(room / 2)),
+  )
+  const ordinary = rotate(rest, cursor.turn, room - urgent.length)
+  cursor.priorityTurn += urgent.length
+  cursor.turn += ordinary.length
+  return [...urgent, ...ordinary]
 }
 
 const batchesOf = (mints: string[], size: number) =>

@@ -1,16 +1,14 @@
 import { inPlainWords } from './engine/http.ts'
-import { MIN_MCAP_USD, atPrice } from '../shared/coinRules.ts'
+import { MIN_MCAP_USD, SMALLEST_SHOWN_USD, atPrice } from '../shared/coinRules.ts'
 import type { Candidate, FeedCoin, MarketFeed, RankedCoin } from '../shared/types.ts'
 
 const REFRESH_MS = 8_000
-const SHOWN = 40
+const FRESH_MS = 120000
 /** The best coins of every launchpad always have a place, however many another one makes. */
 const SURE_PLACES = 5
-/** Under $1M, below the others. */
-const SMALL_SHOWN = 15
 
 /** Best first, with room for every launchpad. */
-export function fairShare(ranked: RankedCoin[], places = SHOWN): RankedCoin[] {
+export function fairShare(ranked: RankedCoin[], places = ranked.length): RankedCoin[] {
   const taken = new Map<string | null, number>()
   const isSure = ranked.map(({ coin: { launchpadId } }) => {
     const place = taken.get(launchpadId) ?? 0
@@ -27,15 +25,14 @@ export function fairShare(ranked: RankedCoin[], places = SHOWN): RankedCoin[] {
 interface FeedDeps {
   coins: () => Promise<Candidate[]>
   /** null = nothing new for now; the last prices stay, with their age. */
-  prices: (mints: string[]) => Promise<Map<string, number> | null>
-  rank: (coins: Candidate[]) => RankedCoin[]
+  chosen?: () => ReadonlySet<string>
+  prices: (mints: string[], preferred: ReadonlySet<string>) => Promise<Map<string, number> | null>
+  rank: (coins: Candidate[], excluded: (coin: Candidate, reason: string) => void) => RankedCoin[]
   aboutCostPct: (coin: Candidate) => number | null
   onRanked: (ranked: RankedCoin[]) => void
   /** False while neither the user nor an agent is looking. */
   isNeeded: () => boolean
   onChange: () => void
-  /** How many coins the model that compares them can take. The feed offers at least as many. */
-  places?: () => number
 }
 
 /** The one feed on the trading screen: ranked coins at live prices. */
@@ -70,22 +67,28 @@ export class LiveMarketFeed {
     if (this.#busy || isFresh || !this.#deps.isNeeded()) return
     this.#busy = true
     this.#askedAt = Date.now()
+    this.show((coin) => coin.priceAt === undefined || Date.now() - coin.priceAt <= FRESH_MS)
     const before = new Map(this.current.coins.map((coin) => [coin.mint, coin.priceUsd]))
     try {
-      const all = this.#deps.rank(await this.#deps.coins())
-      const listed = [
-        ...fairShare(
-          all.filter(({ status }) => status !== 'small'),
-          Math.max(SHOWN, this.#deps.places?.() ?? 0),
-        ),
-        ...all.filter(({ status }) => status === 'small').slice(0, SMALL_SHOWN),
-      ]
+      const filtered: NonNullable<MarketFeed['filtered']> = []
+      const exclude = (coin: Candidate, reason: string) =>
+        filtered.push({ symbol: coin.earlyRise === 'jumped' ? null : coin.symbol, reason })
+      const candidates = (await this.#deps.coins()).filter((coin) => {
+        if (Date.now() - coin.fetchedAt > FRESH_MS) {
+          exclude(coin, 'Price expired')
+          return false
+        }
+        return true
+      })
+      const listed = this.#deps.rank(candidates, exclude)
       // Coins that may no longer be shown leave at once, with or without new prices.
       const isListed = new Set(listed.map(({ coin }) => coin.mint))
       this.show(({ mint }) => isListed.has(mint))
       const isFirst = !this.current.coins.length
+      const preferred = new Set(this.#deps.chosen?.())
+      for (const { coin, status } of listed) if (status === 'ready') preferred.add(coin.mint)
       const mints = listed.map(({ coin }) => coin.mint)
-      const prices = await this.#deps.prices(mints).catch((error: unknown) => {
+      const prices = await this.#deps.prices(mints, preferred).catch((error: unknown) => {
         // The list has prices of its own, which are better than an empty screen.
         if (isFirst) return null
         throw error
@@ -96,18 +99,27 @@ export class LiveMarketFeed {
           ...entry,
           coin: atPrice(entry.coin, prices?.get(entry.coin.mint) ?? entry.coin.priceUsd),
         }))
-        .filter(({ coin, status }) => status === 'small' || !(coin.mcapUsd < MIN_MCAP_USD))
+        .filter(({ coin, status }) => {
+          const floor = status === 'small' ? SMALLEST_SHOWN_USD : MIN_MCAP_USD
+          if (coin.mcapUsd < floor) {
+            exclude(coin, 'Price fell below the group minimum')
+            return false
+          }
+          return true
+        })
       this.#deps.onRanked(ranked)
       this.#candidates = new Map(ranked.map(({ coin }) => [coin.mint, coin]))
       this.current = {
         at: Date.now(),
         error: null,
+        filtered,
         coins: ranked.map(({ coin, priority, status, why, isTest, fitPct }) => ({
           mint: coin.mint,
           symbol: coin.symbol,
           name: coin.name,
           icon: coin.icon,
           priceUsd: coin.priceUsd,
+          priceAt: prices?.has(coin.mint) ? Date.now() : coin.fetchedAt,
           tickPct: before.has(coin.mint)
             ? (coin.priceUsd / before.get(coin.mint)! - 1) * 100
             : null,

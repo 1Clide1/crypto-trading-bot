@@ -67,7 +67,7 @@ function describeLinked(check: BundlerCheck | null): string {
   const groups = check.groups?.length ?? 0
   return `${check.wallets.toLocaleString()} linked wallets in ${groups} ${groups === 1 ? 'group' : 'groups'} hold ${isAtLeast(check) ? 'at least ' : ''}${share(check.heldPct)}${check.direction ? MOVING[check.direction] : ''}`
 }
-const SMALL_GROUP = { id: 'small', label: 'Under $1M' } as const
+
 const EARLY_RISE: Record<EarlyRise, string> = {
   fine: 'stayed under $1M',
   jumped: 'reached $1M',
@@ -120,7 +120,7 @@ function Row({ coin, act, stage }: { coin: FeedCoin; act: Act; stage: string | u
   const trades = coin.buys + coin.sells
   const moved = coin.tickPct ? (coin.tickPct > 0 ? 'tick-up' : 'tick-down') : ''
   return (
-    <li>
+    <li data-mint={coin.mint}>
       <button
         type="button"
         data-target={`coin:${coin.mint}`}
@@ -392,7 +392,37 @@ function SortHead({
 
 function Feed({ desk, act }: { desk: DeskSnapshot; act: Act }) {
   const list = useRef<HTMLUListElement>(null)
-  const [group, setGroup] = useState<CapGroup | 'small' | null>(null)
+  const now = useNow()
+  const [top, setTop] = useState(0)
+  const [height, setHeight] = useState(800)
+  const [filterTop, setFilterTop] = useState(0)
+  const filtered = desk.marketFeed.filtered ?? []
+  const filterStart = Math.max(0, Math.min(filtered.length - 12, Math.floor(filterTop / 32) - 2))
+  const [sizes, setSizes] = useState<Map<string, number>>(() => new Map())
+  useLayoutEffect(() => {
+    const element = list.current
+    if (!element) return
+    const observer = new ResizeObserver((entries) => {
+      const changes = new Map<string, number>()
+      for (const item of entries) {
+        if (item.target === element) setHeight(element.clientHeight)
+        else if (item.target instanceof HTMLElement && item.target.dataset['mint'])
+          changes.set(item.target.dataset['mint'], item.target.offsetHeight)
+      }
+      if (changes.size)
+        setSizes((previous) => {
+          if ([...changes].every(([mint, size]) => previous.get(mint) === size)) return previous
+          const updated = new Map(previous)
+          for (const [mint, size] of changes) updated.set(mint, size)
+          return updated
+        })
+    })
+    observer.observe(element)
+    for (const row of element.querySelectorAll('li[data-mint]')) observer.observe(row)
+    return () => observer.disconnect()
+  })
+
+  const [group, setGroup] = useState<CapGroup | null>(null)
   const [launchpad, setLaunchpad] = useState('')
   const [section, setSection] = useState<Section>('all')
   const [sort, setSort] = useState<FeedSort | null>(null)
@@ -401,11 +431,20 @@ function Feed({ desk, act }: { desk: DeskSnapshot; act: Act }) {
   const { coins } = desk.marketFeed
   const fitting = coins.filter(
     (coin) =>
-      (!group || (capGroupOf(coin.mcapUsd) ?? 'small') === group) &&
+      (!group || capGroupOf(coin.mcapUsd) === group) &&
       (!launchpad || coin.launchpadId === launchpad) &&
       SECTIONS[section].has(coin, desk),
   )
   const shown = sortFeed(fitting, isMine ? sort : null)
+  const offsets = [0]
+  for (const coin of shown) offsets.push(offsets.at(-1)! + (sizes.get(coin.mint) ?? 72))
+  const first = Math.max(
+    0,
+    offsets.findIndex((offset) => offset >= Math.min(top, offsets.at(-1)!)) - 5,
+  )
+  const end = offsets.findIndex((offset) => offset >= top + height)
+  const last = end === -1 ? shown.length : Math.min(end + 4, shown.length)
+  const target = offsets[scroll]
   const onSort = isMine ? setSort : null
   const launchpads = [...new Set(coins.flatMap(({ launchpadId }) => launchpadId ?? []))]
   if (launchpad && !launchpads.includes(launchpad)) launchpads.push(launchpad)
@@ -418,12 +457,34 @@ function Feed({ desk, act }: { desk: DeskSnapshot; act: Act }) {
   useEffect(() => {
     // A filter is only for the user's own view, so the agents' place in the list does not fit it.
     if (isFiltered) return
-    const row = list.current?.children[scroll] as HTMLElement | undefined
-    if (row) list.current?.scrollTo({ top: row.offsetTop - list.current.offsetTop })
-  }, [scroll, isFiltered])
+    if (target !== undefined) list.current?.scrollTo({ top: target })
+  }, [scroll, isFiltered, target])
   return (
     <>
       <Tried desk={desk} />
+      <details className="px-5 text-sm">
+        <summary className="cursor-pointer">
+          {coins.length + filtered.length} coins seen, {filtered.length} filtered out,{' '}
+          {coins.length} worth a look
+        </summary>
+        <div
+          className="max-h-64 overflow-y-auto"
+          onScroll={(event) => setFilterTop(event.currentTarget.scrollTop)}
+        >
+          <ul
+            style={{
+              paddingTop: filterStart * 32,
+              paddingBottom: Math.max(0, filtered.length - filterStart - 12) * 32,
+            }}
+          >
+            {filtered.slice(filterStart, filterStart + 12).map(({ symbol, reason }, index) => (
+              <li key={filterStart + index} className="h-8 truncate" title={reason}>
+                {symbol ?? 'Hidden coin'} ? {reason}
+              </li>
+            ))}
+          </ul>
+        </div>
+      </details>
       <Saved desk={desk} act={act} />
       <div
         role="group"
@@ -445,7 +506,7 @@ function Feed({ desk, act }: { desk: DeskSnapshot; act: Act }) {
       </div>
       <div className="feed-filters flex flex-wrap items-center gap-2 px-5 pt-3">
         <div role="group" aria-label="Show coins worth" className="flex flex-wrap gap-1">
-          {[{ id: null, label: 'All sizes' }, ...CAP_GROUPS, SMALL_GROUP].map(({ id, label }) => (
+          {[{ id: null, label: 'All sizes' }, ...CAP_GROUPS].map(({ id, label }) => (
             <button
               key={label}
               type="button"
@@ -483,10 +544,26 @@ function Feed({ desk, act }: { desk: DeskSnapshot; act: Act }) {
         <span className="text-right">5 minutes</span>
         <span className="max-md:hidden">Trades in 5 minutes</span>
       </div>
-      <ul ref={list} className="coin-list max-h-[60vh] overflow-y-auto">
-        {shown.map((coin) => (
-          <Row key={coin.mint} coin={coin} act={act} stage={active.get(coin.mint)} />
+      <ul
+        ref={list}
+        className="coin-list max-h-[60vh] overflow-y-auto"
+        onScroll={(event) => setTop(event.currentTarget.scrollTop)}
+      >
+        <li aria-hidden="true" style={{ height: offsets[first] }} />
+        {shown.slice(first, last).map((coin) => (
+          <Row
+            key={coin.mint}
+            coin={coin}
+            act={act}
+            stage={
+              active.get(coin.mint) ??
+              (coin.priceAt !== undefined && now - coin.priceAt > 30000
+                ? String(Math.floor((now - coin.priceAt) / 1000)) + 's old'
+                : undefined)
+            }
+          />
         ))}
+        <li aria-hidden="true" style={{ height: offsets.at(-1)! - offsets[last]! }} />
         {coins.length > 0 && !shown.length && (
           <li className="p-10 text-center text-soft">No coin fits this filter right now.</li>
         )}

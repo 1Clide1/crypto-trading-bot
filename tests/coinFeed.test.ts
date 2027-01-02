@@ -95,7 +95,7 @@ describe('the places in the feed', () => {
   it('go to the best coins, but every launchpad keeps five', () => {
     const many = Array.from({ length: 50 }, (_, index) => entry('many', 100 - index))
     const few = Array.from({ length: 7 }, (_, index) => entry('few', 9 - index))
-    const shown = fairShare([...many, ...few])
+    const shown = fairShare([...many, ...few], 40)
     expect(shown).toHaveLength(40)
     expect(shown.filter(({ coin }) => coin.launchpadId === 'few')).toEqual(few.slice(0, 5))
     // Still best first.

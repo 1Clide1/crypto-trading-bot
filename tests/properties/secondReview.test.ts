@@ -233,7 +233,7 @@ describe('0.15.0 system checks', () => {
     at.time -= 30000
     expect(await status('Live prices')).not.toBe('working')
   })
-  it('does not require scans when every coin is too small to scan', async () => {
+  it('scans small coins without counting them toward readiness for larger coins', async () => {
     const { world, shown, status } = setup()
     const holdings = vi.fn(async () => ({ groups: [], heldPct: 0 }))
     const scans = new BundlerScans({
@@ -242,7 +242,7 @@ describe('0.15.0 system checks', () => {
       holdings,
     })
     const feed = new LiveMarketFeed({
-      coins: async () => scans.fill([candidate({ mcapUsd: 500000 })]),
+      coins: async () => scans.fill([candidate({ mcapUsd: 500000, fetchedAt: Date.now() })]),
       rank: (coins) => world.desk.rank(coins),
       prices: async () => new Map(),
       isNeeded: () => true,
@@ -256,7 +256,7 @@ describe('0.15.0 system checks', () => {
     await scans.work()
     shown.marketFeed = feed.current
     expect(shown.marketFeed.coins.map((coin) => coin.status)).toEqual(['small'])
-    expect(holdings).not.toHaveBeenCalled()
+    expect(holdings).toHaveBeenCalledTimes(1)
     expect(await status(scanner)).toBe('not-enough-data')
   })
 

@@ -6,7 +6,7 @@ export const MIN_MCAP_USD = 1_000_000
 export const JOIN_MCAP_USD = 1.05 * MIN_MCAP_USD
 
 /** Smaller coins may be shown below the others, down to this. */
-export const SMALLEST_SHOWN_USD = 100_000
+export const SMALLEST_SHOWN_USD = 20_000
 /** With less than this, hardly anyone could sell. */
 export const SMALL_LIQUIDITY_USD = 15_000
 /** Worth $1M within this time after it was made is treated as a scam: "an hour or so". */
@@ -53,7 +53,7 @@ export const accessOf = (
 
 /** Why a coin may not even be shown, or null when it may. */
 export function whyNotShown(coin: Coin, rules: Rules): string | null {
-  if (!(coin.mcapUsd >= SMALLEST_SHOWN_USD)) return 'worth less than $100,000'
+  if (!(coin.mcapUsd >= SMALLEST_SHOWN_USD)) return 'worth less than $20,000'
   if (coin.earlyRise === 'jumped') return 'it was worth $1,000,000 about an hour after it was made'
   if (coin.launchpadId === null) return 'its launchpad is not confirmed yet'
   return accessOf(coin, rules) === 'off' ? 'its launchpad is switched off' : null
@@ -96,6 +96,9 @@ export function recentMovePct({
 }
 
 export const CAP_GROUPS = [
+  { id: '20k-100k', label: '$20K to $100K', from: SMALLEST_SHOWN_USD, to: 100000 },
+  { id: '100k-500k', label: '$100K to $500K', from: 100000, to: 500000 },
+  { id: '500k-1m', label: '$500K to $1M', from: 500000, to: MIN_MCAP_USD },
   { id: '1-3', label: '$1M to $3M', from: 1e6, to: 3e6 },
   { id: '3-10', label: '$3M to $10M', from: 3e6, to: 10e6 },
   { id: '10-50', label: '$10M to $50M', from: 10e6, to: 50e6 },

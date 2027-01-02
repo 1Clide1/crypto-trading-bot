@@ -5,10 +5,18 @@ import { parseOhlcv } from './engine/backtest.ts'
 import { mapJupiterList, mapPriceResponse } from './engine/map.ts'
 import { asRecord, fetchJson, num, str } from './engine/http.ts'
 import { priceGuard } from './engine/priceGuard.ts'
-import { fetchUniverse, isWatchingPrices, rideAlong, rodeAlong } from './engine/universe.ts'
+import {
+  PRICES_AT_ONCE,
+  priceTurn,
+  fetchUniverse,
+  isWatchingPrices,
+  rideAlong,
+  rodeAlong,
+} from './engine/universe.ts'
 
 /** As many as fit in one question. */
-const MOST_MET = 90
+export const SEARCH_BATCH = 90
+const MOST_MET = SEARCH_BATCH
 const ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/
 export const isAddress = (text: string) => ADDRESS.test(text)
 const chunks = <Item>(xs: Item[], size: number) =>
@@ -39,7 +47,7 @@ export const picturesOf = (mints: string[]): Record<string, string> =>
 /** Current metrics for specific tokens. */
 export async function fetchCoins(mints: string[], signal?: AbortSignal): Promise<Candidate[]> {
   const lists = await Promise.all(
-    chunks(mints.filter(isAddress), 90).map((batch) =>
+    chunks(mints.filter(isAddress), SEARCH_BATCH).map((batch) =>
       fetchJson(
         `https://lite-api.jup.ag/tokens/v2/search?query=${batch.join(',')}`,
         signal ? { signal } : {},
@@ -55,6 +63,9 @@ export async function fetchCoins(mints: string[], signal?: AbortSignal): Promise
 /** An older price that rode along with those of open trades is not shown as new. */
 const RIDE_AGE_MS = 15_000
 const market = {
+  turn: 0,
+  priorityTurn: 0,
+  metTurn: 0,
   at: 0,
   coins: [] as Candidate[],
   loading: null as Promise<Candidate[]> | null,
@@ -70,7 +81,14 @@ async function withMet(listed: Candidate[]): Promise<Candidate[]> {
   const known = new Set(listed.map(({ mint }) => mint))
   const others = met.mints().filter((mint) => !known.has(mint))
   if (!listed.length || !others.length) return listed
-  return [...listed, ...(await fetchCoins(others.slice(0, MOST_MET)).catch(() => []))]
+  const from = market.metTurn % others.length
+  market.metTurn = from + MOST_MET
+  return [
+    ...listed,
+    ...(await fetchCoins(
+      [...others.slice(from), ...others.slice(0, from)].slice(0, MOST_MET),
+    ).catch(() => [])),
+  ]
 }
 
 const lookedUp = new Set<string>()
@@ -90,8 +108,15 @@ export function latestCoins(maxAgeMs: number): Promise<Candidate[]> {
     .then(withMet)
     .then(keepPictures)
     .then((coins) => {
-      if (coins.length) Object.assign(market, { coins, at: Date.now() })
-      return coins
+      const at = Date.now()
+      const fresh = new Map(
+        market.coins
+          .filter((coin) => at - coin.fetchedAt <= 120000)
+          .map((coin) => [coin.mint, coin]),
+      )
+      for (const coin of coins) fresh.set(coin.mint, coin)
+      Object.assign(market, { coins: [...fresh.values()], at: coins.length ? at : market.at })
+      return market.coins
     })
     .finally(() => {
       market.loading = null
@@ -106,15 +131,18 @@ export function screenCoins(maxAgeMs: number): Promise<Candidate[]> {
 }
 
 /** Live prices by coin, or null when it is too soon to ask again. */
-export async function screenPrices(mints: string[]): Promise<Map<string, number> | null> {
+export async function screenPrices(
+  mints: string[],
+  preferred: ReadonlySet<string> = new Set(),
+): Promise<Map<string, number> | null> {
   // The coin lists come from another service, so they are the second opinion here.
   const listed = new Map<string, PriceTick>(
-    market.coins.map(({ mint, priceUsd }) => [
+    market.coins.map(({ mint, priceUsd, fetchedAt }) => [
       mint,
-      { mint, priceUsd, liquidityUsd: null, at: market.at },
+      { mint, priceUsd, liquidityUsd: null, at: fetchedAt },
     ]),
   )
-  rideAlong(mints, listed)
+  rideAlong(mints, listed, preferred)
   const pricesOf = (ticks: PriceTick[]) => new Map(ticks.map((tick) => [tick.mint, tick.priceUsd]))
   if (isWatchingPrices()) {
     const rode = rodeAlong()
@@ -124,7 +152,9 @@ export async function screenPrices(mints: string[]): Promise<Map<string, number>
     })
     return fresh.length ? pricesOf(fresh) : null
   }
-  const raw = await fetchJson(`https://lite-api.jup.ag/price/v3?ids=${mints.join(',')}`, {
+  if (!mints.length) return new Map()
+  const batch = priceTurn(mints, preferred, PRICES_AT_ONCE, market)
+  const raw = await fetchJson(`https://lite-api.jup.ag/price/v3?ids=${batch.join(',')}`, {
     timeoutMs: 3_000,
     minIntervalMs: 1_000,
   })

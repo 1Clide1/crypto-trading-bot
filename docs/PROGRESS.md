@@ -3,6 +3,19 @@
 What was asked for, and where it stands. The plan itself is in [LEARNING_LOOP.md](LEARNING_LOOP.md).
 **Done** means built, tested, reviewed and on GitHub. **Built** means it waits for the review.
 
+## Runner and the wider feed
+
+The feed starts at $20K. Size groups below $1M are observation only. It retains fresh
+listings for two minutes, rotates price requests, and reports rejected rows. A simulated
+full comparison round every three minutes costs 20 questions an hour for Claude and 60
+for Grok or ChatGPT, both before and after expansion. Actual use depends on replies,
+availability and whether the bot is waiting. No cloud model was called to measure it.
+
+At one price a minute, 2,000 continuously visible coins would produce 2,880,000 records
+a day. At one per five minutes, 2,000 rejected coins would produce 576,000. These are
+capacity estimates. The previous observation was 161 MB in two days. The new daily
+database size has not been measured. Runner entry, exits and research remain open.
+
 ## The 13 steps
 
 | Step | What                                        | Status                                                                                                                                                                                                                                                                                                             |

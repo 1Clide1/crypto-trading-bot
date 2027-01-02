@@ -119,19 +119,29 @@ export function rankCoins(
   { held, bought, benched, shown }: Known,
   now: number,
   plan: FeedPlan = NO_PLAN,
+  excluded?: (coin: Candidate, reason: string) => void,
 ): RankedCoin[] {
   return coins
     .flatMap((coin): RankedCoin[] => {
       const isTest = accessOf(coin, settings) === 'test'
       const isJoining = shown !== undefined && !shown.has(coin.mint)
-      if (coin.mcapUsd < (isJoining ? JOIN_MCAP_USD : MIN_MCAP_USD))
-        return coin.liquidityUsd >= SMALL_LIQUIDITY_USD && !shownFacts(coin, settings, now)
+      const omit = (reason: string): RankedCoin[] => {
+        excluded?.(coin, reason)
+        return []
+      }
+      if (coin.mcapUsd < (isJoining ? JOIN_MCAP_USD : MIN_MCAP_USD)) {
+        const problem = shownFacts(coin, settings, now)
+        if (problem) return omit(problem.detail)
+        return coin.liquidityUsd >= SMALL_LIQUIDITY_USD
           ? [smallRow(coin, settings, isTest)]
-          : []
-      if (preEnrichFacts(coin, settings, now)) return []
+          : omit('Too little liquidity')
+      }
+      const facts = preEnrichFacts(coin, settings, now)
+      if (facts) return omit(facts.detail)
       const { survivors, rejections } = funnel([coin], settings, new Set(), now)
       const check = rejections[0]?.check
-      if (!survivors.length && check !== 'no-entry' && check !== 'min-score') return []
+      if (!survivors.length && check !== 'no-entry' && check !== 'min-score')
+        return omit(rejections[0]?.detail ?? 'Did not pass the feed rules')
       const scored = {
         candidate: coin,
         score: scoreCandidate(coin, settings),

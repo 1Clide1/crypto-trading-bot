@@ -42,6 +42,24 @@ const setup = (isNeeded = true) => {
 }
 
 describe('LiveMarketFeed', () => {
+  it('retains 2,000 fresh rows and expires old list prices even during a refusal', async () => {
+    vi.useFakeTimers({ now: 1000000 })
+    const { feed, coins, prices } = setup()
+    coins.mockResolvedValue(
+      Array.from({ length: 2000 }, (_, index) => ({
+        ...coinAt(1),
+        mint: String(index),
+        fetchedAt: 1000000,
+        mcapUsd: 2000000,
+      })),
+    )
+    await feed.refresh()
+    expect(feed.current.coins).toHaveLength(2000)
+    vi.setSystemTime(1120001)
+    prices.mockRejectedValue(new Error('offline'))
+    await feed.refresh()
+    expect(feed.current.coins).toHaveLength(0)
+  })
   it('shows ranked coins at live prices, asking at most once per refresh', async () => {
     vi.useFakeTimers({ now: 1_000_000 })
     const { feed, coins, prices, onRanked } = setup()

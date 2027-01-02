@@ -24,6 +24,20 @@ const broken = (rule: string, file: string, from: string, to: string, test: stri
 /** Each entry breaks one rule. A test that still passes does not protect that rule. */
 export const BROKEN: Broken[] = [
   broken(
+    'The feed starts at $20K',
+    'shared/coinRules.ts',
+    'SMALLEST_SHOWN_USD = 20_000',
+    'SMALLEST_SHOWN_USD = 19_999',
+    'tests/launchpadRules',
+  ),
+  broken(
+    'Expired rows leave the feed',
+    'server/marketFeed.ts',
+    'const FRESH_MS = 120000',
+    'const FRESH_MS = Infinity',
+    'tests/marketFeed',
+  ),
+  broken(
     'The paper chart never counts a refill as profit',
     'web/src/results.ts',
     'prior - pool.startUsd',

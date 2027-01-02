@@ -1,5 +1,7 @@
-import { MIN_MCAP_USD, whyHidden } from '../shared/coinRules.ts'
+import { SMALLEST_SHOWN_USD, whyNotShown } from '../shared/coinRules.ts'
 import type { Candidate, Settings } from '../shared/types.ts'
+import { shownFacts } from './engine/funnel.ts'
+import { SEARCH_BATCH } from './coinFeed.ts'
 import type { Store } from './store.ts'
 
 const EVERY_MS = 60_000
@@ -7,8 +9,6 @@ const EVERY_MS = 60_000
 const FOLLOW_MS = 14 * 24 * 60 * 60_000
 /** Lists that cannot be loaded are shown again as they were. Their prices are not of this minute. */
 const OLDEST_MS = 2 * 60_000
-/** As many as one request can ask for. */
-const MOST_FOLLOWED = 90
 
 interface LogDeps {
   store: Pick<Store, 'savePrice' | 'health' | 'coinsSeenSince'>
@@ -48,9 +48,11 @@ export class PriceLog {
       if (!this.#hasHistory) await this.#readHistory(now)
       const listed = await this.#deps.coins()
       const settings = this.#deps.settings()
-      const shown = listed.filter((coin) => whyHidden(coin, settings) === null)
+      const shown = listed.filter((coin) => !shownFacts(coin, settings, now))
       const keptOut = listed.filter(
-        (coin) => coin.earlyRise === 'jumped' && coin.mcapUsd >= MIN_MCAP_USD,
+        (coin) =>
+          (coin.earlyRise === 'jumped' || !whyNotShown(coin, settings)) &&
+          coin.mcapUsd >= SMALLEST_SHOWN_USD,
       )
       for (const { mint } of [...shown, ...keptOut]) this.#lastSeen.set(mint, now)
       for (const [mint, at] of this.#lastSeen)
@@ -64,9 +66,15 @@ export class PriceLog {
       const gone = followed
         .filter((mint) => !inLists.has(mint))
         .toSorted((left, right) => this.#turnOf(left) - this.#turnOf(right))
-        .slice(0, MOST_FOLLOWED)
-      for (const coin of followed.flatMap((mint) => inLists.get(mint) ?? []))
-        this.#save(coin, now, shown.includes(coin))
+        .slice(0, SEARCH_BATCH)
+      const shownMints = new Set(shown.map((coin) => coin.mint))
+      for (const coin of followed.flatMap((mint) => inLists.get(mint) ?? [])) {
+        const visible = shownMints.has(coin.mint)
+        if (visible || looks.has(coin.mint) || now - this.#turnOf(coin.mint) >= 5 * EVERY_MS) {
+          this.#save(coin, now, visible)
+          if (!visible) this.#lookedUp.set(coin.mint, now)
+        }
+      }
       if (!gone.length) return
       // When this fails, the same coins are first in line a minute later.
       for (const coin of await this.#deps.lookUp(gone)) this.#save(coin, now, false)

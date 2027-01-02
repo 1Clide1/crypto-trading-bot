@@ -176,8 +176,14 @@ describe('the feed around $1M', () => {
     ])
   })
   it('puts every size in one group, and none under the minimum', () => {
-    expect([0.9e6, 1e6, 3e6, 10e6, 50e6, 9e9].map(capGroupOf)).toEqual([
+    expect(
+      [19999, 20000, 100000, 500000, 0.9e6, 1e6, 3e6, 10e6, 50e6, 9e9].map(capGroupOf),
+    ).toEqual([
       null,
+      '20k-100k',
+      '100k-500k',
+      '500k-1m',
+      '500k-1m',
       '1-3',
       '3-10',
       '10-50',
@@ -440,6 +446,11 @@ describe('coins under $1M', () => {
       nothing,
       NOON,
     )
+  it('displays the new floor without making it eligible for a regular trade', () => {
+    expect(rank([{ mcapUsd: 20000 }]).map((row) => [row.status, row.wantedBy])).toEqual([
+      ['small', []],
+    ])
+  })
   it('are listed below every other coin, whatever their quality', () => {
     const rows = rank([{ mcapUsd: 9e5 }, { organicScore: 0, holderCount: 1 }, { mcapUsd: 2e5 }])
     expect(rows.map(({ coin, status }) => [coin.mint, status === 'small'])).toEqual([
@@ -449,7 +460,7 @@ describe('coins under $1M', () => {
     ])
   })
   it.each<[string, Partial<Candidate>]>([
-    ['tiny', { mcapUsd: 99_999 }],
+    ['tiny', { mcapUsd: 19_999 }],
     ['hard to sell', { liquidityUsd: 14_999 }],
     ['still being made', { mintAuthorityDisabled: false }],
     ['easy to freeze', { freezeAuthorityDisabled: false }],

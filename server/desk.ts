@@ -205,6 +205,7 @@ export class Desk {
   #piloting: Promise<void> | null = null
   #picking: Promise<void> | null = null
   #pickedAt = 0
+  #comparedAt = new Map<string, number>()
   /** Comparisons in a row without a usable answer. Each one doubles the wait for the next. */
   #failedPicks = 0
   #pilotedAt = 0
@@ -649,6 +650,11 @@ export class Desk {
           !benched.has(coin.mint) &&
           !tryouts?.wasPicked?.(coin.mint),
       )
+      .toSorted(
+        (left, right) =>
+          (this.#comparedAt.get(left.coin.mint) ?? 0) -
+          (this.#comparedAt.get(right.coin.mint) ?? 0),
+      )
       .slice(0, limit)
   }
   /**
@@ -676,6 +682,10 @@ export class Desk {
     // One coin alone cannot be compared with anything.
     if (offered.length < 2) return
     this.#pickedAt = this.#now()
+    const present = new Set(this.#ranked.map(({ coin }) => coin.mint))
+    for (const mint of this.#comparedAt.keys())
+      if (!present.has(mint)) this.#comparedAt.delete(mint)
+    for (const { coin } of offered) this.#comparedAt.set(coin.mint, this.#pickedAt)
     const { signal } = this.#abort
     this.#picking = this.#pickOne(offered, signal)
       .catch((error: unknown) => {
@@ -1885,7 +1895,7 @@ export class Desk {
   }
 
   /** The one feed: every coin within the limits, best first. */
-  rank(coins: Candidate[]): RankedCoin[] {
+  rank(coins: Candidate[], excluded?: (coin: Candidate, reason: string) => void): RankedCoin[] {
     const known = {
       held: new Set(this.positions.map((position) => position.mint)),
       bought: this.#bought,
@@ -1894,7 +1904,7 @@ export class Desk {
         this.#ranked.flatMap(({ coin, status }) => (status === 'small' ? [] : [coin.mint])),
       ),
     }
-    return rankCoins(coins, this.#searchSettings(), known, this.#now(), this.#feedPlan())
+    return rankCoins(coins, this.#searchSettings(), known, this.#now(), this.#feedPlan(), excluded)
   }
 
   snapshot(): Omit<
