@@ -4,7 +4,7 @@ import {
   benchmarkHistory,
   candlePage,
   checkSeries,
-  poolOf,
+  quickPoolOf,
 } from './engine/candles.ts'
 import type { BarSize, BenchmarkAsset, CandleBar, HistoryOpts, PoolRef } from './engine/candles.ts'
 import type { CandleRecord, HistoryNeed } from './db/candles.ts'
@@ -21,6 +21,9 @@ const NOTHING_TO_DO_MS = 10 * 60_000
 /** The largest page of the source. A shorter one is the last. */
 export const PAGE = 1_000
 const PER_RECORD = 500
+/** Every so many turns a coin that was filtered out comes first. */
+const KEPT_TURNS = 3
+const SIDES = ['kept', 'filtered'] as const
 const BENCHMARKS: BenchmarkAsset[] = ['BTC', 'SOL']
 
 interface CandleDeps {
@@ -53,6 +56,8 @@ export class CandleLog {
   #deps: CandleDeps
   #stop = new AbortController()
   #isBusy = false
+  #turn = 0
+  #isLookedUp = false
   #notBefore = new Map<string, number>()
   /** How often in a row a coin gave trouble. */
   #troubles = new Map<string, number>()
@@ -75,7 +80,12 @@ export class CandleLog {
       if (asset) return await this.#readBenchmark(asset)
       if (!this.#isDue('coins')) return
       const waiting = [...this.#notBefore.keys()].filter((name) => !this.#isDue(name))
-      const [next] = await this.#deps.store.historiesNeeded(this.#now() - COIN_AGAIN_MS, waiting)
+      // A coin that was just looked up keeps its turn, for its first page.
+      if (!this.#isLookedUp) this.#turn++
+      const sides = this.#turn % KEPT_TURNS ? SIDES : SIDES.toReversed()
+      const ask = (side: (typeof SIDES)[number]) =>
+        this.#deps.store.historiesNeeded(this.#now() - COIN_AGAIN_MS, waiting, side)
+      const next = (await ask(sides[0]))[0] ?? (await ask(sides[1]))[0]
       if (!next) this.#wait('coins', NOTHING_TO_DO_MS)
       else
         await this.#readPage(next).catch((error: unknown) => {
@@ -122,11 +132,12 @@ export class CandleLog {
   async #readPage({ mint, minutes, readAt, oldest, newest }: HistoryNeed) {
     const size = KEPT_SIZES.find((kept) => BAR_MS[kept] === minutes * 60_000)!
     const series = { mint, benchmark: null, source: 'geckoterminal' } as const
-    const pool = this.#pools.get(mint) ?? (await (this.#deps.pool ?? poolOf)(mint))
+    const pool = this.#pools.get(mint) ?? (await (this.#deps.pool ?? quickPoolOf)(mint))
     if (!pool) return this.#save(series, size, [], 'no pool')
     const isNew = !this.#pools.has(mint)
     this.#pools.set(mint, pool)
     // One question a turn. The next turn asks for the first page.
+    this.#isLookedUp = isNew
     if (isNew) return
     const key = `${mint}:${size}`
     const gathered = this.#newer.get(key) ?? []

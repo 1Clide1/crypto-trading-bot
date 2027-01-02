@@ -58,6 +58,10 @@ export function compareSides(kept: Edge, out: Edge): FilterTest {
   return { ...sides, differencePct, lowPct, highPct, verdict }
 }
 
+/** Kept against filtered out, over trades of both that were made elsewhere. */
+export const compareTrades = (kept: LabTrade[], out: LabTrade[]): FilterTest =>
+  compareSides(edgeOf(kept, 2), edgeOf(out, 2))
+
 export function testFilter(
   coins: DecidedCoin[],
   strategies: LabStrategy[],

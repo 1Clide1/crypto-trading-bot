@@ -95,7 +95,10 @@ export async function historiesNeeded(
   /** Coins that had trouble. They must not take the place of others. */
   waiting: string[],
   most = 20,
+  /** Filtered coins are read too, or nobody could tell whether the filter is right. */
+  side: 'kept' | 'filtered' = 'kept',
 ): Promise<HistoryNeed[]> {
+  const isKept = side === 'kept'
   const { rows } = await sql<{
     mint: string
     minutes: number
@@ -109,19 +112,22 @@ export async function historiesNeeded(
       greatest((select max(at) from candles where series_id = series.id),
         (select max(at) from blind.candles where series_id = series.id)) as newest
     from coins
-    join launchpads on launchpads.id = coins.launchpad_id and launchpads.access <> 'off'
+    left join launchpads on launchpads.id = coins.launchpad_id
     cross join (values (5), (60), (1440)) as sizes (minutes)
     left join candle_series as series
       on series.mint = coins.mint and series.minutes = sizes.minutes
     left join backtest_coins as tested on tested.mint = coins.mint
     -- Others were only met on the way, and are never traded.
-    where (tested.mint is not null or exists (
-        select from prices where prices.mint = coins.mint and prices.mcap_usd >= 1000000))
+    where case when ${isKept} then launchpads.access <> 'off' and (tested.mint is not null or exists (
+          select from prices where prices.mint = coins.mint and prices.mcap_usd >= 1000000))
+        else tested.mint is null and exists (select from prices where prices.mint = coins.mint) end
       and coins.mint <> all(${waiting}::text[])
       and (series.read_at is null or series.read_at < ${new Date(readBefore)})
     -- What is tested comes first, and of that what the app rates highest.
     order by series.read_at is not null, tested.mint is null, sizes.minutes desc,
-      tested.priority desc nulls last, coins.first_seen_at, coins.mint
+      tested.priority desc nulls last,
+      -- A fair sample of the others, and always the same one.
+      case when ${isKept} then '' else md5(coins.mint) end, coins.first_seen_at, coins.mint
     limit ${most}`.execute(database)
   return rows.map(({ mint, minutes, read_at, oldest, newest }) => ({
     ...{ mint, minutes, readAt: read_at?.getTime() ?? null },

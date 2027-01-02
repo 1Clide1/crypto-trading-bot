@@ -11,12 +11,13 @@ import type {
   BacktestPage,
   FilterReport,
   FilterTest,
+  HistoryProgress,
   Horizon,
   MonteCarlo,
   StrategyTest,
   Verdict,
 } from '../../shared/backtests.ts'
-import { Problem, get, pct, tone, usd, when } from './lib.tsx'
+import { Problem, get, pct, time, tone, usd, when } from './lib.tsx'
 
 const VERDICT_TONE: Record<Verdict, string> = {
   ...{ promising: 'text-up', unclear: 'text-ink', losing: 'text-down', early: 'text-soft' },
@@ -145,21 +146,62 @@ function Risk({ test }: { test: StrategyTest }) {
   )
 }
 
+/** One question is not one coin, so the time left is only a rough guess from the last hour. */
+function Progress({ history }: { history: HistoryProgress }) {
+  const { kept, filtered, limit } = history
+  const sides: [string, typeof kept][] = [
+    ['Kept coins', kept],
+    ['Filtered out', filtered],
+  ]
+  return (
+    <section className="space-y-2">
+      <h4 className="font-semibold">Price history saved from GeckoTerminal</h4>
+      {sides.map(([name, { coins, read }]) => (
+        <div key={name} className="grid grid-cols-[7rem_1fr_auto] items-center gap-3">
+          <span>{name}</span>
+          <meter
+            className="w-full"
+            aria-label={name}
+            min={0}
+            max={Math.max(1, coins)}
+            value={read}
+          />
+          <span className="tabular-nums">
+            {read.toLocaleString('en-US')} of {coins.toLocaleString('en-US')}
+          </span>
+        </div>
+      ))}
+      <p className="text-[13px] text-soft">
+        {history.candles.toLocaleString('en-US')} candles, {history.lastHour} histories in the last
+        hour.{' '}
+        {limit
+          ? `It said "too many questions" ${limit.today} times in 24 hours, last ${when(limit.at)}, and was asked again at ${time(limit.askAgainAt)}.`
+          : 'Its limit was not reached yet.'}{' '}
+        Once 25 more coins have a history, the backtests run again by themselves.
+      </p>
+    </section>
+  )
+}
+
 const reasonName = (reason: string) =>
   isLookReason(reason) ? LOOK_REASONS[reason].label : 'Reason not saved'
 function FilterResults({ report }: { report: FilterReport }) {
   const rows: [string, FilterTest][] = [
     ['Bought at once, sold within 4 hours', report.atOnce],
     ['Bought by the day strategies', report.strategies],
+    ...(report.history
+      ? [['All strategies, on the whole price history', report.history] as [string, FilterTest]]
+      : []),
   ]
   return (
     <section className="space-y-2">
       <h4 className="font-semibold">Does the filter work?</h4>
       <p className="max-w-prose text-[13px] text-soft">
-        Coins the app kept against coins it filtered out, bought and sold the same way, only from
-        the moment the app decided, and after costs.
+        Coins the app kept against coins it filtered out, bought and sold the same way, after costs.
+        The first two only count from the moment the app decided. The whole history also holds what
+        came before, and coins are often kept because they had risen, so it flatters them.
       </p>
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-3 md:grid-cols-3">
         {rows.map(([name, test]) => (
           <div key={name} className="rounded-xl bg-well p-3">
             <p className="text-[13px] text-soft">{name}</p>
@@ -321,6 +363,7 @@ export function BacktestResults({ page }: { page: BacktestPage }) {
           <Risk test={shown} />
         </section>
       )}
+      {page.history && <Progress history={page.history} />}
       {run.costs && (
         <p className="max-w-prose text-[13px] text-soft">
           Costs: {run.costs.knownCoins} coins are charged what trading them really cost (

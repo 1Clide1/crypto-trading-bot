@@ -45,10 +45,17 @@ import { resultVersions, saveVersion } from './db/resultVersions.ts'
 import type { VersionResults } from '../shared/resultVersions.ts'
 import { testResults, testedAt } from './db/labResults.ts'
 import { periodResults } from './db/periods.ts'
-import { coinCounts, lastRun, listCoins, testedCoins } from './db/backtests.ts'
+import {
+  coinCounts,
+  historyProgress,
+  lastRun,
+  saveLimit,
+  listCoins,
+  testedCoins,
+} from './db/backtests.ts'
 import type { ListedCoin } from './db/backtests.ts'
 import type { CoinCounts } from '../shared/types.ts'
-import type { BacktestRun, TestedCoin } from '../shared/backtests.ts'
+import type { BacktestRun, HistoryProgress, TestedCoin } from '../shared/backtests.ts'
 import type { PeriodResult } from '../shared/periods.ts'
 import { briefingScore, modelPairs, modelScores, openQuestions, trialScores } from './db/models.ts'
 import type { TrialQuestion } from './agents/judges.ts'
@@ -593,8 +600,14 @@ export class Store {
     this.#save('candles', candles)
     this.#memory.candles.clear()
   }
-  async historiesNeeded(readBefore: number, waiting: string[] = []): Promise<HistoryNeed[]> {
-    return this.#database ? historiesNeeded(this.#database, readBefore, waiting) : []
+  async historiesNeeded(
+    readBefore: number,
+    waiting: string[] = [],
+    side: 'kept' | 'filtered' = 'kept',
+  ): Promise<HistoryNeed[]> {
+    return this.#database
+      ? historiesNeeded(this.#database, readBefore, waiting, undefined, side)
+      : []
   }
   async benchmarkReadAt(benchmark: 'BTC' | 'SOL'): Promise<number | null> {
     return this.#database ? benchmarkReadAt(this.#database, benchmark) : null
@@ -777,6 +790,12 @@ export class Store {
   }
   async listForTests(coins: ListedCoin[]): Promise<void> {
     if (this.#database) await listCoins(this.#database, coins, Date.now())
+  }
+  async historyProgress(): Promise<HistoryProgress | null> {
+    return this.#database ? historyProgress(this.#database) : null
+  }
+  async saveLimit(host: string, at: number, askAgainAt: number): Promise<void> {
+    if (this.#database) await saveLimit(this.#database, host, at, askAgainAt)
   }
   async coinCounts(): Promise<CoinCounts | null> {
     return this.#database ? coinCounts(this.#database) : null

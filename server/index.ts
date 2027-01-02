@@ -86,7 +86,7 @@ import { modelName } from '../shared/localModels.ts'
 import { Locals, OWN_FOLDER } from './local/locals.ts'
 import { LiveMarketFeed } from './marketFeed.ts'
 import { LiveBroker } from './live/broker.ts'
-import { inPlainWords } from './engine/http.ts'
+import { inPlainWords, onLimit } from './engine/http.ts'
 import { rangeFor } from './engine/downtime.ts'
 import { aboutCostPct } from './engine/fills.ts'
 import { usualBuyUsd } from './engine/pool.ts'
@@ -97,7 +97,7 @@ import { openWallet } from './live/wallet.ts'
 import { Desk } from './desk.ts'
 import { PhoneDoor } from './phone.ts'
 import { LEAST_PRIORITY } from '../shared/backtests.ts'
-import type { BacktestPage, BacktestRun } from '../shared/backtests.ts'
+import type { BacktestPage, BacktestRun, HistoryProgress } from '../shared/backtests.ts'
 import { forPhone } from '../shared/phone.ts'
 
 /** A scan buys, so it needs newer figures than the screen, whose prices are updated separately. */
@@ -604,6 +604,7 @@ async function askForIdeas() {
   if (ideas) await store.saveIdeas(ideas, now)
 }
 const TESTS_AGAIN_MS = 6 * 60 * 60_000
+const TESTS_AGAIN_COINS = 25
 /** So long new paper buys wait for the first tests. Something may be wrong with them after that. */
 const TESTS_PATIENCE_MS = 10 * 60_000
 const backtests = {
@@ -611,12 +612,30 @@ const backtests = {
   last: null as BacktestRun | null,
   startedAt: 0,
   run: null as ChildProcess | null,
+  history: null as HistoryProgress | null,
+  /** How many coins had a history at the last round. */
+  tested: null as number | null,
 }
+const countHistory = async () => {
+  backtests.history = await store.historyProgress().catch(() => backtests.history)
+  if (backtests.history && backtests.tested === null)
+    backtests.tested = backtests.history.kept.read + backtests.history.filtered.read
+}
+setInterval(() => void countHistory(), 60_000)
+setTimeout(() => void countHistory(), 3_000)
+onLimit.tell = (host, askAgainAt) =>
+  void store.saveLimit(host, Date.now(), askAgainAt).catch(() => {})
 /** Before anything is bought on paper, every strategy is tested on every coin that was found. */
 async function backtestAll() {
   const now = Date.now()
   if (backtests.run || !database || !store.health.isUp) return
-  if (backtests.startedAt && now - backtests.startedAt < TESTS_AGAIN_MS) return
+  const { history, tested } = backtests
+  const read = history ? history.kept.read + history.filtered.read : 0
+  // New history can change the answer, so there is no reason to wait for the usual time then.
+  const hasMore = tested !== null && read - tested >= TESTS_AGAIN_COINS
+  const waitMs = hasMore ? TESTS_AGAIN_MS / 12 : TESTS_AGAIN_MS
+  if (backtests.startedAt && now - backtests.startedAt < waitMs) return
+  backtests.tested = history ? read : null
   backtests.startedAt = now
   backtests.state = 'running'
   backtests.last = await store.backtestRun().catch(() => null)
@@ -1182,6 +1201,7 @@ async function answer(req: IncomingMessage, res: ServerResponse, isPhone: boolea
     if (req.method === 'GET' && name === 'backtests')
       return json(res, 200, {
         ...{ run: backtests.last, coins: await store.testedCoins(), state: backtests.state },
+        history: backtests.history,
       } satisfies BacktestPage)
     if (req.method === 'GET' && name === 'tests') return json(res, 200, await store.testResults())
     if (req.method === 'GET' && name === 'result-versions')

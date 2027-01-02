@@ -28,6 +28,9 @@ type HostState = {
 
 const hosts = new Map<string, HostState>()
 
+/** Told each time a source refuses because it was asked too often, and when it is asked again. */
+export const onLimit: { tell: (host: string, askAgainAt: number) => void } = { tell: () => {} }
+
 function hostState(host: string): HostState {
   const existing = hosts.get(host)
   if (existing) return existing
@@ -109,6 +112,7 @@ async function execute(url: string, opts: FetchJsonOpts, state: HostState): Prom
     )
     state.refusals++
     state.nextAt = Date.now() + backOffMs
+    onLimit.tell(host, state.nextAt)
     throw new Error(`HTTP 429 from ${host}`)
   }
   state.refusals = 0

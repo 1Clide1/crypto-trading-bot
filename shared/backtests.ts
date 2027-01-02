@@ -83,6 +83,8 @@ export interface FilterReport {
   atOnce: FilterTest
   /** All day strategies together. */
   strategies: FilterTest
+  /** The same over all the history there is, also from before the app met the coin. */
+  history?: FilterTest
   reasons: { reason: string; coins: number; averagePct: number | null; wonPct: number | null }[]
   /** Trades whose end was not seen, because the app no longer followed the coin. */
   unknown: number
@@ -119,7 +121,18 @@ export interface TestedCoin {
   bestHorizon: Horizon | null
   bestPct: number | null
 }
+/** How far the price history of all coins was read from GeckoTerminal. */
+export interface HistoryProgress {
+  kept: { coins: number; read: number }
+  filtered: { coins: number; read: number }
+  candles: number
+  /** Histories read in the last hour. */
+  lastHour: number
+  /** The last time the source refused, and when it was asked again. null: it never did. */
+  limit: { at: number; askAgainAt: number; today: number } | null
+}
 export interface BacktestPage {
+  history: HistoryProgress | null
   run: BacktestRun | null
   coins: TestedCoin[]
   state: 'waiting' | 'running' | 'done' | 'failed'

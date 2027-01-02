@@ -19,7 +19,7 @@ import type { CandleBar } from './engine/candles.ts'
 import { edgeOf, monteCarlo } from './engine/edge.ts'
 import { costsOf } from './engine/costs.ts'
 import { usualBuyUsd } from './engine/pool.ts'
-import { testFilter } from './engine/filterTest.ts'
+import { compareTrades, testFilter } from './engine/filterTest.ts'
 import { replay } from './engine/lab.ts'
 import type { Entry, LabTrade, Series } from './engine/lab.ts'
 import { GROUPS, marketOf, versionOf, idOf } from './lab.ts'
@@ -140,6 +140,7 @@ if (import.meta.main) {
     usualBuyUsd(DEFAULT_SETTINGS),
   )
   const tested: Tested[] = []
+  const filtered: Tested[] = []
   const span = { days: 0 }
   for (const group of GROUPS) {
     const terms = { minutes: group.minutes, lowestUsd: SMALLEST_SHOWN_USD, days: 0 }
@@ -157,10 +158,15 @@ if (import.meta.main) {
       return { ...strategy, exit: changes.find((own) => own.root === root)?.exit ?? strategy.exit }
     })
     tested.push(...testAll([{ group: { ...group, strategies }, coins, may }], costOf))
+    const others = market.coins.filter(({ mint }) => !listed.has(mint))
+    filtered.push(...testAll([{ group: { ...group, strategies }, coins: others, may }], costOf))
   }
   const filter = testFilter(await decidedCoins(writing), GROUPS[0]!.strategies, COST_PCT, costOf)
   const found = summary(tested, listed, DEFAULT_SETTINGS, Date.now(), span.days)
-  const run = { ...found, filter, costs }
+  const all = (own: Tested[]) =>
+    own.filter(({ horizon }) => horizon === 'day').flatMap(({ trades }) => trades)
+  const history = compareTrades(all(tested), all(filtered))
+  const run = { ...found, filter: { ...filter, history }, costs }
   await saveRun(
     writing,
     run,

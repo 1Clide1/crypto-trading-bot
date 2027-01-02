@@ -233,6 +233,11 @@ describe('candles in the database', () => {
       ...['Read 5', 'Fell 5', 'Newer 5', 'Read 60'],
     ])
     expect(asked.at(-1)!.readAt).toBe(NOW - 9 * DAY)
+    // The others are read as well, apart, or nobody could tell whether the filter is right.
+    const others = await store.historiesNeeded(NOW - 7 * DAY, [], 'filtered')
+    expect(new Set(others.map(({ mint }) => mint))).toEqual(
+      new Set(['Newer', 'Fell', 'Off', 'Small', 'Read']),
+    )
     expect(await store.historiesNeeded(NOW - 10 * DAY)).toHaveLength(8)
     await database.destroy()
   })

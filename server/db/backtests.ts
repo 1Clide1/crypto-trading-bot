@@ -1,5 +1,5 @@
 import { sql } from 'kysely'
-import type { BacktestRun, Horizon, TestedCoin } from '../../shared/backtests.ts'
+import type { BacktestRun, HistoryProgress, Horizon, TestedCoin } from '../../shared/backtests.ts'
 import type { CoinCounts } from '../../shared/types.ts'
 import type { LabTrade } from '../engine/lab.ts'
 import { barsOf } from '../engine/filterTest.ts'
@@ -78,6 +78,54 @@ export async function coinFacts(database: Database): Promise<CoinFacts[]> {
         and liquidity_usd > 0 order by at desc limit 1) as "liquidityUsd"
     from coins`.execute(database)
   return rows
+}
+export async function saveLimit(database: Database, host: string, at: number, askAgainAt: number) {
+  await sql`insert into source_limits (host, at, ask_again_at)
+    values (${host}, ${new Date(at)}, ${new Date(Math.max(at, askAgainAt))})
+    on conflict do nothing`.execute(database)
+}
+/** A coin counts as read once its days and hours are there. Minutes follow later. */
+export async function historyProgress(database: Database): Promise<HistoryProgress> {
+  const { rows } = await sql<{
+    kept: number
+    kept_read: number
+    filtered: number
+    filtered_read: number
+    candles: number
+    last_hour: number
+    at: Date | null
+    ask_again_at: Date | null
+    today: number
+  }>`
+    with coin as (
+      select coins.mint, tested.mint is not null as is_kept,
+        (select count(*) from candle_series as series where series.mint = coins.mint
+          and series.minutes in (60, 1440) and series.read_at is not null) = 2 as is_read
+      from coins left join backtest_coins as tested using (mint)
+      where tested.mint is not null or exists (select from prices where prices.mint = coins.mint)
+    ), refused as (
+      select * from source_limits where host = 'api.geckoterminal.com' order by at desc limit 1
+    )
+    select count(*) filter (where is_kept)::int as kept,
+      count(*) filter (where is_kept and is_read)::int as kept_read,
+      count(*) filter (where not is_kept)::int as filtered,
+      count(*) filter (where not is_kept and is_read)::int as filtered_read,
+      (select count(*) from candles)::int as candles,
+      (select count(*) from candle_series where read_at > now() - interval '1 hour')::int as last_hour,
+      (select at from refused) as at, (select ask_again_at from refused) as ask_again_at,
+      (select count(*) from source_limits where host = 'api.geckoterminal.com'
+        and at > now() - interval '24 hours')::int as today
+    from coin`.execute(database)
+  const row = rows[0]!
+  return {
+    kept: { coins: row.kept, read: row.kept_read },
+    filtered: { coins: row.filtered, read: row.filtered_read },
+    ...{ candles: row.candles, lastHour: row.last_hour },
+    limit:
+      row.at && row.ask_again_at
+        ? { at: row.at.getTime(), askAgainAt: row.ask_again_at.getTime(), today: row.today }
+        : null,
+  }
 }
 export async function coinCounts(database: Database): Promise<CoinCounts> {
   const { rows } = await sql<CoinCounts>`

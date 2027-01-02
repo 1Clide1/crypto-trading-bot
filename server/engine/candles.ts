@@ -741,6 +741,31 @@ type PageWalk = {
   problems: HistoryProblem[]
 }
 
+const DEXSCREENER = 'https://api.dexscreener.com/tokens/v1/solana'
+/** The pool with the most money in it, out of the answer of DexScreener. null: it lists none. */
+export function poolFromPairs(answer: unknown, mint: string): PoolRef | null {
+  const pools = (Array.isArray(answer) ? answer : []).flatMap((entry) => {
+    const pair = asRecord(entry)
+    const [pool, base, quote] = [
+      pair?.pairAddress,
+      asRecord(pair?.baseToken)?.address,
+      asRecord(pair?.quoteToken)?.address,
+    ]
+    const liquidity = Number(asRecord(pair?.liquidity)?.usd ?? 0)
+    if (typeof pool !== 'string' || typeof base !== 'string' || typeof quote !== 'string') return []
+    if (base !== mint && quote !== mint) return []
+    const names = { mint, pool, baseMint: base, quoteMint: quote }
+    const dex = typeof pair?.dexId === 'string' ? pair.dexId : null
+    return [{ ...names, dex, liquidityUsd: liquidity, createdAt: null }]
+  })
+  return pools.toSorted((left, right) => right.liquidityUsd - left.liquidityUsd)[0] ?? null
+}
+/** Asked first at a source that allows many more questions, so the slow one only gives candles. */
+export async function quickPoolOf(mint: string, read = fetchJson): Promise<PoolRef | null> {
+  const answer = await read(`${DEXSCREENER}/${mint}`, QUIET).catch(() => null)
+  return poolFromPairs(answer, mint) ?? poolOf(mint, read)
+}
+
 /** The coin's deepest pool. null: it has none. */
 export async function poolOf(mint: string, read = fetchJson): Promise<PoolRef | null> {
   const answer = await read(`${GECKO}/networks/solana/tokens/${mint}/pools`, QUIET).catch(
