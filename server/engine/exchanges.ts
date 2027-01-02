@@ -66,7 +66,7 @@ const isSameCoin = (quoted: number, ranked: number) =>
   quoted < ranked * FAR_APART && quoted > ranked / FAR_APART
 
 const excluded =
-  /wrapped|staked|bridged|restaked|pegged|stablecoin|\b(?:dollar|tether|dai|usds|euro|pax gold)\b|liquid staking|bitcoin on|tokenized|synthetic bitcoin/i
+  /wrapped|staked|bridged|restaked|pegged|stablecoin|\b(?:dollar|tether|dai|usds|euro|pax gold)\b|liquid staking|bitcoin on|tokenized|synthetic bitcoin|\bfund\b|\bheloc\b|\busyc\b|fasanara/i
 const stable =
   /^(?:USD|USDT|USDC|USDe|DAI|GHO|FRAX|LUSD|PYUSD|FDUSD|RLUSD|USDD|TUSD|BUSD|EURC|EURT|CUSD|SUSD|USDP|USDX|USDA|USDB|USDG|USDF|USD1|USDT0|USUALUSD|USDC\.E|[A-Z]*USD[A-Z0-9]?)$/i
 

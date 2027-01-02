@@ -10,7 +10,7 @@ it('keeps watched coins first, skips copies, stablecoins and duplicates, and pre
   await holds(fc.integer({ min: 101, max: 220 }), (count) => {
     const rows = Array.from({ length: count }, (_, index) => coin(`alt${index}`))
     const ranked = rankedCoins(
-      [coin('usdt'), coin('Wrapped Bitcoin'), coin('reserve'), ...rows, bitcoin, bitcoin],
+      [coin('usdt'), coin('Wrapped Bitcoin'), coin('Some Money Fund'), coin('reserve'), ...rows, bitcoin, bitcoin],
       new Set(['reserve']),
     )
     expect(ranked.map((item) => item.id)).toEqual([

@@ -3,12 +3,6 @@
 What was asked for, and where it stands. The plan itself is in [LEARNING_LOOP.md](LEARNING_LOOP.md).
 **Done** means built, tested, reviewed and on GitHub. **Built** means it waits for the review.
 
-## Market strip
-
-Built for review. The strip follows the top 100 eligible coins by market cap with watched
-coins first. Its exchange quotes are display-only. Browser interaction and processor use
-still need measurement.
-
 ## The 13 steps
 
 | Step | What                                        | Status                                                                                                                                                                                                                                                                                                             |
@@ -106,7 +100,7 @@ still need measurement.
 | Move the database to another drive, in a window of the app that is always in front                                                  | Written down for ChatGPT, after the strategies. The database has 295 MB after two days                                                                                                                                                                                                             |
 | The page follows WCAG 2.2, level AA, so everyone can use it                                                                         | Written down for ChatGPT: every page checked in both themes, with tests and an honest list of what is met                                                                                                                                                                                          |
 | ChatGPT builds everything that is left, Claude checks, merges and publishes                                                         | Since 2027-01-01: Runner, own strategies, database, the rest of the plan, accessibility                                                                                                                                                                                                            |
-| The market strip moves slowly through the 100 largest coins, with prices of the large exchanges                                     | Written down for ChatGPT, first in line                                                                                                                                                                                                                                                            |
+| The market strip moves slowly through the 100 largest coins, with prices of the large exchanges                                     | Built by ChatGPT, checked by Claude: Coinbase, Kraken, Gemini and Binance.US, and the middle of their prices. Not reviewed yet                                                                                                                                                                     |
 | Every local model tested, and whether several can work as a team at the same time                                                   | Eight of fourteen examined, Qwen4 35B is best with 100%. The rest and the team are written down for ChatGPT                                                                                                                                                                                        |
 | Watch the desk on a phone, with a QR code in the settings                                                                           | Built: Settings, Phone. Only on the same Wi-Fi, only looking, and off at every start                                                                                                                                                                                                               |
 | The page opens faster                                                                                                               | Built: Settings, Analytics and the charts load after the desk is there. 321 instead of 598 KB at first                                                                                                                                                                                             |

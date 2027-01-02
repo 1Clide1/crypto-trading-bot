@@ -106,7 +106,7 @@ function Ticker({ mood }: { mood: MarketMood }) {
         </button>
         <div
           ref={rail}
-          className="flex min-w-0 flex-1 cursor-grab touch-pan-y overflow-x-auto select-none active:cursor-grabbing"
+          className="flex min-w-0 flex-1 cursor-grab touch-pan-y [scrollbar-width:none] overflow-x-auto select-none active:cursor-grabbing"
           onPointerDown={(event) => {
             if (event.button === 0) {
               drag.current = { start: event.clientX, left: event.currentTarget.scrollLeft }
