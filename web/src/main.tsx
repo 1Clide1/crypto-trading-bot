@@ -1,3 +1,4 @@
+import './olderBrowsers.ts'
 import { StrictMode, Suspense, lazy, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { headsUps } from '../../shared/headsUp.ts'
@@ -5,6 +6,7 @@ import type { DeskMode, DeskSnapshot } from '../../shared/types.ts'
 import { AgentRing } from './Agents.tsx'
 import { Coins, Feed, Judges, Trades } from './Desk.tsx'
 import { CoinIcon } from './CoinIcon.tsx'
+import { Crash } from './Crash.tsx'
 import { distances, resultOf } from './OpenTrades.tsx'
 import { Balance, PoolBar, PoolHistory, StrategyNews } from './Pool.tsx'
 import { Guide } from './Guide.tsx'
@@ -296,6 +298,8 @@ function App() {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <Crash>
+      <App />
+    </Crash>
   </StrictMode>,
 )

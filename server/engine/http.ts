@@ -100,6 +100,7 @@ async function execute(url: string, opts: FetchJsonOpts, state: HostState): Prom
   const { host } = new URL(url)
   const spacingMs = (HOST_SPACING_MS[host] ?? 0) * state.pace
   const minIntervalMs = Math.max(opts.minIntervalMs ?? 0, spacingMs)
+  const usualMs = Math.max(opts.minIntervalMs ?? 0, HOST_SPACING_MS[host] ?? 0)
   // Urgent requests never wait: not for pacing, and not for another request to finish.
   const wait = opts.priority === 'high' ? 0 : state.nextAt - Date.now()
   if (wait > 0) await sleep(wait, opts.signal)
@@ -117,7 +118,7 @@ async function execute(url: string, opts: FetchJsonOpts, state: HostState): Prom
     // Some sources say "at once" and then refuse again, so each refusal in a row waits longer.
     const backOffMs = Math.min(
       LONGEST_BACK_OFF_MS,
-      Math.max(minIntervalMs, retryAfterMs(response)) * 2 ** state.refusals,
+      Math.max(usualMs, retryAfterMs(response)) * 2 ** state.refusals,
     )
     state.refusals++
     state.pace = paceAfter(state.pace, true)

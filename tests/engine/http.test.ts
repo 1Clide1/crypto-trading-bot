@@ -114,12 +114,12 @@ describe('http priority', () => {
       await vi.advanceTimersByTimeAsync(1_000)
       expect(asked.map(({ path }) => path)).toContain('check')
     })
-    it('waits longer after every refusal, and normally again after an answer', async () => {
+    it('waits longer after every refusal, and for a while a little longer after an answer', async () => {
       const { asked, ask } = setup((count) => (count <= 4 ? 429 : 200))
       for (const path of ['1', '2', '3', '4', '5', '6']) ask(path, 'normal')
-      await vi.advanceTimersByTimeAsync(120_000)
+      await vi.advanceTimersByTimeAsync(140_000)
       const waits = asked.slice(1).map(({ at }, index) => Math.round(at - asked[index]!.at))
-      expect(waits).toEqual([7, 14, 28, 56, 7])
+      expect(waits).toEqual([7, 14, 28, 56, 28])
     })
   })
 })
