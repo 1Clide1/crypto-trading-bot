@@ -3,6 +3,14 @@
 What was asked for, and where it stands. The plan itself is in [LEARNING_LOOP.md](LEARNING_LOOP.md).
 **Done** means built, tested, reviewed and on GitHub. **Built** means it waits for the review.
 
+## Paper strategy selection
+
+Built for review. New paper buys wait for usable saved day tests. Code ranks eligible strategies by
+verdict and then by return after costs. Once there is enough evidence after listing, a losing result
+there counts against the strategy too. The ten lab entries use completed public candles and the day
+exit with the desk's hard stop. They stay at practice size. Missing or stale signals cannot authorize
+a buy. No live approval, proof of profit or change to safety filters follows from this ranking.
+
 ## Runner and the wider feed
 
 The feed starts at $20K. Size groups below $1M are observation only. It retains fresh

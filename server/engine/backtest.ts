@@ -251,7 +251,7 @@ export function replayPool(
 ): ReplayTrade[] {
   const walk = (
     index: number,
-    busyUntil: Record<StrategyId, number>,
+    busyUntil: Partial<Record<StrategyId, number>>,
     trades: ReplayTrade[],
     bought: boolean,
   ): ReplayTrade[] => {
@@ -285,7 +285,7 @@ export function replayPool(
 
     const opened = signalsFor(close).reduce(
       (acc, sig) => {
-        if (!sig.enter || index <= acc.busy[sig.strategy]) return acc
+        if (!sig.enter || index <= (acc.busy[sig.strategy] ?? -1)) return acc
         const entryCandidate = { ...close, priceUsd: next.o, fetchedAt: next.t }
         const boughtNow = buy({
           strategy: sig.strategy,

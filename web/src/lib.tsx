@@ -75,6 +75,16 @@ export const STRATEGY: Record<StrategyId, string> = {
   pullback: 'Pullback',
   runner: 'Runner',
   rebound: 'Rebound',
+  reclaim: 'Reclaim',
+  average: 'Average',
+  breakout: 'Breakout',
+  crash: 'Crash',
+  swing: 'Swing',
+  trend: 'Trend',
+  range: 'Range',
+  snapback: 'Snapback',
+  fifty: 'Fifty',
+  hold: 'Hold',
 }
 export const EXIT: Record<string, string> = {
   stop: 'Stop-loss',
@@ -88,6 +98,7 @@ export const EXIT: Record<string, string> = {
   'daily-loss': 'Daily loss limit',
   shutdown: 'App closed',
   agent: 'Sold by an agent',
+  strategy: 'Candle exit',
 }
 
 export const usd = (amount: number, digits = 2) =>

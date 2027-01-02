@@ -1,3 +1,4 @@
+import { PAPER_STRATEGIES } from './paperRules.ts'
 import { RULES } from '../../shared/playbook.ts'
 import type {
   Adopted,
@@ -78,10 +79,15 @@ export const STRATEGIES: StrategyInfo[] = [
   },
 ]
 /** These buy falling prices, so a coin must not lose quality points for falling. */
-export const BUYS_DIPS: ReadonlySet<StrategyId> = new Set(['pullback', 'rebound'])
+export const BUYS_DIPS: ReadonlySet<StrategyId> = new Set([
+  'pullback',
+  'rebound',
+  'crash',
+  'snapback',
+])
 
 export function strategyById(id: StrategyId): StrategyInfo {
-  const found = STRATEGIES.find((strategy) => strategy.id === id)
+  const found = [...STRATEGIES, ...PAPER_STRATEGIES].find((strategy) => strategy.id === id)
   if (!found) throw new Error(`unknown strategy ${id}`)
   return found
 }
@@ -216,6 +222,17 @@ export function signalsFor(coin: Candidate): EntrySignal[] {
         ? `sharp fall: 1h ${h1?.toFixed(2) ?? 'unknown'}%, 5m ${m5?.toFixed(2) ?? 'unknown'}%`
         : 'needs 1h ≤ -15% or 5m ≤ -5%',
     },
+    ...(coin.paperSignal
+      ? [
+          {
+            strategy: coin.paperSignal,
+            enter: true,
+            closePct: 100,
+            strength: 1,
+            reason: 'The last completed candle met the tested entry.',
+          },
+        ]
+      : []),
   ]
 }
 
@@ -224,6 +241,16 @@ export const EXPECTED_MOVE_PCT: Record<StrategyId, number> = {
   pullback: 12,
   runner: 50,
   rebound: 12,
+  reclaim: RULES.maxCostPct,
+  average: RULES.maxCostPct,
+  breakout: RULES.maxCostPct,
+  crash: RULES.maxCostPct,
+  swing: RULES.maxCostPct,
+  trend: RULES.maxCostPct,
+  range: RULES.maxCostPct,
+  snapback: RULES.maxCostPct,
+  fifty: RULES.maxCostPct,
+  hold: RULES.maxCostPct,
 }
 
 /** How much of the quality the rules ask for a coin has. */

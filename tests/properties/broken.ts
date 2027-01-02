@@ -398,7 +398,8 @@ export const BROKEN: Broken[] = [
   broken(
     'A pick is always practice',
     'server/desk.ts',
-    `isPick || isNear ||`,
+    `isPick ||
+      isNear ||`,
     `isNear ||`,
     'tests/learning',
   ),
@@ -524,8 +525,9 @@ export const BROKEN: Broken[] = [
   broken(
     'A coin near the rules is never copied with real money',
     'server/desk.ts',
-    'const isPractice = isPick || isNear ||',
-    'const isPractice = isPick ||',
+    `isPick ||
+      isNear ||`,
+    `isPick ||`,
     'tests/learning',
   ),
   broken(
@@ -2069,6 +2071,41 @@ export const BROKEN: Broken[] = [
     `openedAt >= (listed.get(mint) ?? Infinity)`,
     `openedAt >= 0`,
     'backtests',
+  ),
+  broken(
+    'Lab entries expire at the next close',
+    'server/engine/paperChoice.ts',
+    'signal.enter && now < signal.until',
+    'signal.enter',
+    'paperChoice',
+  ),
+  broken(
+    'A candle still moving cannot decide a trade',
+    'server/engine/paperChoice.ts',
+    'bar.t + width <= now',
+    'bar.t <= now',
+    'paperChoice',
+  ),
+  broken(
+    'A winning year cannot qualify a day trade',
+    'server/engine/paperChoice.ts',
+    "row.horizon === 'day' && row.strategy === name",
+    'row.strategy === name',
+    'paperChoice',
+  ),
+  broken(
+    'A lab strategy only trades at practice size',
+    'server/desk.ts',
+    'isPaperId(this.pool.strategy) ||\n      isPick ||',
+    'isPick ||',
+    'paperChoice',
+  ),
+  broken(
+    'A model cannot buy on an expired lab signal',
+    'server/desk.ts',
+    '!this.#deps.paperSignals?.wants(coin, strategy, this.#now())',
+    'false',
+    'paperChoice',
   ),
   broken(
     'Backtests come before the first paper trade',

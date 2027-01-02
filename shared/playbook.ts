@@ -73,6 +73,16 @@ const STYLES: Record<FeedPlan['style'], string> = {
   pullback: 'dips in an uptrend (Pullback)',
   runner: 'long climbs (Runner)',
   rebound: 'sharp falls (Rebound)',
+  reclaim: 'Reclaim',
+  average: 'Average',
+  breakout: 'Breakout',
+  crash: 'Crash',
+  swing: 'Swing',
+  trend: 'Trend',
+  range: 'Range',
+  snapback: 'Snapback',
+  fifty: 'Fifty',
+  hold: 'Hold',
 }
 
 export const describePlan = ({ style, prefer, launchpad }: FeedPlan) =>

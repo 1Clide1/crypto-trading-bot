@@ -1,3 +1,5 @@
+import { PAPER_STRATEGIES } from './engine/paperRules.ts'
+import { PaperSignals } from './engine/paperChoice.ts'
 import { whyNotPaths } from './local/paths.ts'
 import { spawn } from 'node:child_process'
 import type { ChildProcess } from 'node:child_process'
@@ -122,12 +124,12 @@ if (!databaseSettings) console.warn('database.local.json is missing, so nothing 
 const database = databaseSettings && openDatabase(databaseSettings, 'app', APP_DATABASE)
 const store = new Store(process.env['DESK_LOCAL'], {
   database,
-  strategies: engine.strategies,
+  strategies: [...engine.strategies, ...PAPER_STRATEGIES],
   needsDatabase: true,
 })
 await store.open()
 /** Changed in place, so the desk and everything that follows coins see the same. */
-const inUse: StrategyInfo[] = [...engine.strategies]
+const inUse: StrategyInfo[] = [...engine.strategies, ...PAPER_STRATEGIES]
 /** Takes over what the learning loop proved to be better. Open trades keep the plan they have. */
 async function useAdopted(): Promise<StrategyInfo[]> {
   if (!database) return []
@@ -180,9 +182,14 @@ const walletChannels = new WalletChannels({
   settings: () => desk.settings,
   add: addWallets,
 })
-const fill = (coins: Candidate[]) =>
-  walletWatch.fill(
-    marketWatch.fill(listings.fill(bundlers.fill(earlyRises.fill(origins.fill(coins))))),
+const paperSignals = new PaperSignals()
+const fill = (coins: Candidate[]): Candidate[] =>
+  paperSignals.fill(
+    walletWatch.fill(
+      marketWatch.fill(listings.fill(bundlers.fill(earlyRises.fill(origins.fill(coins))))),
+    ),
+    desk.pool.strategy,
+    Date.now(),
   )
 /** The safety facts of one coin, measured now. */
 const enrich: typeof engine.enrich = async (coin, signal) =>
@@ -356,6 +363,7 @@ function briefingFor(coin: Candidate, { pct, trades, limitPct }: DeskSnapshot['f
   }
 }
 const desk: Desk = new Desk({
+  paperSignals,
   whyWait: () => whyTestsFirst(),
   live,
   tryouts,
@@ -606,9 +614,8 @@ async function askForIdeas() {
 }
 const TESTS_AGAIN_MS = 6 * 60 * 60_000
 const TESTS_AGAIN_COINS = 25
-/** So long new paper buys wait for the first tests. Something may be wrong with them after that. */
-const TESTS_PATIENCE_MS = 10 * 60_000
 const backtests = {
+  appliedAt: null as number | null,
   state: 'waiting' as BacktestPage['state'],
   last: null as BacktestRun | null,
   startedAt: 0,
@@ -635,11 +642,15 @@ async function backtestAll() {
   // New history can change the answer, so there is no reason to wait for the usual time then.
   const hasMore = tested !== null && read - tested >= TESTS_AGAIN_COINS
   const waitMs = hasMore ? TESTS_AGAIN_MS / 12 : TESTS_AGAIN_MS
-  if (backtests.startedAt && now - backtests.startedAt < waitMs) return
+  if (
+    backtests.startedAt &&
+    now - backtests.startedAt < (backtests.last?.trades ? waitMs : 10 * 60_000)
+  )
+    return
   backtests.tested = history ? read : null
   backtests.startedAt = now
   backtests.state = 'running'
-  backtests.last = await store.backtestRun().catch(() => null)
+  backtests.last = (await store.backtestRun().catch(() => null)) ?? backtests.last
   backtests.run = spawn(process.execPath, ['server/backtests.ts'], {
     ...{ stdio: 'ignore', windowsHide: true },
   })
@@ -653,18 +664,30 @@ async function backtestAll() {
         ...(['desk', 'good'] as const),
         `Backtests done: ${last.trades.toLocaleString('en-US')} trades on ${last.coins} coins.`,
       )
-    else desk.say('desk', 'warn', 'The backtests did not finish. The last saved results are used.')
+    else
+      desk.say(
+        'desk',
+        'warn',
+        last
+          ? 'The backtests did not finish. The last saved results are used.'
+          : 'No saved backtests yet. New paper buys wait. Stops keep working.',
+      )
   }
   backtests.run.on('error', () => void ended(false))
   backtests.run.on('close', (code) => void ended(code === 0))
 }
-const whyTestsFirst = (): string | null =>
-  database &&
-  (backtests.state === 'waiting' || (backtests.state === 'running' && !backtests.last)) &&
-  Date.now() - startedAt < TESTS_PATIENCE_MS
-    ? 'The strategies are tested on past prices first. Stops keep working.'
-    : null
-setInterval(() => void backtestAll(), 5_000)
+const whyTestsFirst = (): string | null => {
+  if (!backtests.last) return 'Waiting for the first saved backtests. Stops keep working.'
+  if (backtests.appliedAt !== backtests.last.at)
+    return 'Waiting for usable day results and the paper balance. Stops keep working.'
+  return null
+}
+setInterval(() => {
+  const { last } = backtests
+  if (last && last.at !== backtests.appliedAt && desk.useBacktests(last))
+    backtests.appliedAt = last.at
+  void backtestAll()
+}, 5_000)
 /** Coins the feed shows and rates high enough. Those it filters out never get here. */
 const listForTests = () =>
   store
@@ -815,6 +838,14 @@ setInterval(() => {
   void localExam.work().catch(() => {})
   void writeDueReport().catch(() => {})
   void marketWatch.work().catch(() => {})
+  void paperSignals
+    .work(
+      desk.pool.strategy,
+      marketFeed.current.coins.filter((row) => row.status !== 'small').map((row) => row.mint),
+      desk.positions,
+      Date.now(),
+    )
+    .catch(() => {})
   void candleLog.work().catch(() => {})
   void priceLog.work().catch(() => {})
   void refreshLaunchpads().catch(() => {})

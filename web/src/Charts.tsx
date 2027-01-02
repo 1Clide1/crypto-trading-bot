@@ -12,6 +12,16 @@ export const LINE: Record<StrategyId, { light: string; dark: string }> = {
   pullback: { light: '#8a4df0', dark: '#9a6cf5' },
   runner: { light: '#d8309f', dark: '#e84fc4' },
   rebound: { light: '#2a7fc4', dark: '#3f95dc' },
+  reclaim: { light: '#76549c', dark: '#d2b2ff' },
+  average: { light: '#76549c', dark: '#d2b2ff' },
+  breakout: { light: '#76549c', dark: '#d2b2ff' },
+  crash: { light: '#76549c', dark: '#d2b2ff' },
+  swing: { light: '#76549c', dark: '#d2b2ff' },
+  trend: { light: '#76549c', dark: '#d2b2ff' },
+  range: { light: '#76549c', dark: '#d2b2ff' },
+  snapback: { light: '#76549c', dark: '#d2b2ff' },
+  fifty: { light: '#76549c', dark: '#d2b2ff' },
+  hold: { light: '#76549c', dark: '#d2b2ff' },
 }
 export const IDS = ['scalp', 'pullback', 'runner', 'rebound'] as const
 const colorOf = (id: StrategyId, theme: string) =>

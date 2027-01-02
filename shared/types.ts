@@ -11,7 +11,21 @@ import type { LocalState } from './localModels.ts'
 import type { CoinEarnings, MarketMood } from './market.ts'
 
 import type { TradeQuestion } from './tradeQuestion.ts'
-export type StrategyId = 'scalp' | 'pullback' | 'runner' | 'rebound'
+export const PAPER_IDS = [
+  'reclaim',
+  'average',
+  'breakout',
+  'crash',
+  'swing',
+  'trend',
+  'range',
+  'snapback',
+  'fifty',
+  'hold',
+] as const
+export type PaperId = (typeof PAPER_IDS)[number]
+export const isPaperId = (id: StrategyId): id is PaperId => PAPER_IDS.some((own) => own === id)
+export type StrategyId = 'scalp' | 'pullback' | 'runner' | 'rebound' | PaperId
 /** local: a model on this computer. */
 export type ProviderId = 'claude' | 'grok' | 'openai' | 'gemini' | 'local'
 /** Whose word counts when real money is in it, for buying, for selling early and for being ready. */
@@ -29,6 +43,7 @@ export interface Window {
 }
 
 export interface Candidate {
+  paperSignal?: PaperId
   mint: string
   symbol: string
   name: string
@@ -228,6 +243,7 @@ export const isByTheRules = (trade: { pickedBy?: PickedBy; fitPct?: number }): b
   isDeskTrade(trade) && (trade.fitPct ?? 100) >= 100
 
 export type ExitReason =
+  | 'strategy'
   | 'stop'
   | 'take-profit'
   | 'trail'
@@ -317,7 +333,7 @@ export interface PoolSummary extends Pick<Pool, 'number' | 'startUsd' | 'started
   byStrategy: { strategy: StrategyId | 'you'; trades: number; won: number; pnlUsd: number }[]
 }
 /** start: the first pool. refill: the pool before was empty. */
-export type SwitchTrigger = 'start' | 'refill' | 'failures' | 'drop'
+export type SwitchTrigger = 'start' | 'refill' | 'backtest' | 'failures' | 'drop'
 export interface StrategySwitch {
   id: string
   pool: number

@@ -638,6 +638,12 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
       </h2>
       <Totals report={report} />
       <Section anchor="backtests">
+        <p className="mb-3 text-soft">
+          The paper pool uses {STRATEGY[desk.pool.strategy]}. It chooses among eligible one-day
+          tests, preferring stronger evidence and then higher returns after costs. Lab strategies
+          trade at half size. Your hard stop still applies, even when the test allowed a larger
+          loss.
+        </p>
         <Backtests />
       </Section>
       <Section anchor="traders">

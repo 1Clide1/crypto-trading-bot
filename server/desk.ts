@@ -1,3 +1,7 @@
+import { isPaperId } from '../shared/types.ts'
+import type { BacktestRun } from '../shared/backtests.ts'
+import { rankedPaper, whyTest } from './engine/paperChoice.ts'
+import type { PaperSignals } from './engine/paperChoice.ts'
 import { GAP_MS, catchUp } from './engine/downtime.ts'
 import type { CandleBar } from './engine/candles.ts'
 import { countsForRealMoney, isByTheRules, isDeskTrade } from '../shared/types.ts'
@@ -135,6 +139,7 @@ export interface DeskDeps {
   store: Store
   usage: UsageTracker
   /** Why the desk buys nothing by itself yet. Stops, and what the user buys, never wait for it. */
+  paperSignals?: Pick<PaperSignals, 'wants' | 'leaves'>
   whyWait?: () => string | null
   /** What new prices are compared with. Missing: the one of the app. */
   guard?: Pick<PriceGuard, 'remember'>
@@ -337,9 +342,39 @@ export class Desk {
     const about = { id: randomUUID(), at: this.#now(), pool: number, poolUsd: equityUsd }
     this.#deps.store.saveStrategySwitch({ ...about, ...change })
   }
+  #ranking: ReturnType<typeof rankedPaper> = []
+  #testedAt: number | null = null
+  useBacktests(run: BacktestRun): boolean {
+    if (this.#testedAt === run.at) return true
+    if (
+      this.#changing ||
+      this.#hasGuessedBalances ||
+      !this.#deps.store.hasReadHistory ||
+      isEmpty(this.pool, this.settings)
+    )
+      return false
+    this.#ranking = rankedPaper(run.strategies, this.#deps.engine.strategies)
+    const best = this.#nextStrategies(null).options[0]
+    if (!best || !this.#ranking.some((row) => row.id === best)) return false
+    if (best !== this.pool.strategy)
+      this.#switchTo(
+        best,
+        'backtest',
+        'The latest day tests chose the paper strategy. ' +
+          this.#whyNext(this.#infoOf(best).name, best),
+        'code',
+      )
+    this.#testedAt = run.at
+    return true
+  }
   #nextStrategies(from: StrategyId | null) {
     const { engine, store } = this.#deps
-    return nextStrategies(from, engine.strategies, this.#record(), store.strategySwitches())
+    const available = engine.strategies.filter(
+      ({ id }) => !isPaperId(id) || this.#ranking.some((row) => row.id === id),
+    )
+    const allowed = nextStrategies(from, available, this.#record(), store.strategySwitches())
+    const best = this.#ranking.find((row) => allowed.options.includes(row.id))
+    return best ? { options: [best.id], isEveryoneFailing: false } : allowed
   }
   /** The same question to several models. Nothing is traded on it. */
   async compareModels(coin: Candidate, onAsked: (prompt: string) => void) {
@@ -357,6 +392,8 @@ export class Desk {
     }
   }
   #whyNext(name: string, id: StrategyId) {
+    const row = this.#ranking.find((own) => own.id === id)
+    if (row) return whyTest(row.test)
     return describeRating(
       name,
       this.#record().find(({ strategy }) => strategy === id),
@@ -423,8 +460,18 @@ export class Desk {
         : isEveryoneFailing
           ? 'Every strategy is losing, so the best of them goes on at a small size.'
           : this.#whyNext(name, to)
-    const now = this.#now()
     const chosenBy = asked?.strategy === to ? asked.provider : 'code'
+    this.#switchTo(to, trigger, reason + ' ' + why, chosenBy)
+  }
+  #switchTo(
+    to: StrategyId,
+    trigger: SwitchTrigger,
+    reason: string,
+    chosenBy: StrategySwitch['chosenBy'],
+  ) {
+    const now = this.#now()
+    const { strategy: from } = this.pool
+    const { name } = this.#infoOf(to)
     this.#saveTogether(() => {
       this.#updatePool((pool) => ({
         ...pool,
@@ -433,10 +480,10 @@ export class Desk {
         strategyStartUsd: pool.equityUsd,
         byHandAtStartUsd: byHandSoFar(pool, this.#deps.store.trades(), this.#openByHandUsd()),
       }))
-      this.#saveSwitch(this.pool, { from, to, trigger, reason: `${reason} ${why}`, chosenBy })
+      this.#saveSwitch(this.pool, { from, to, trigger, reason, chosenBy })
     })
     this.#readyMints = new Set()
-    this.say('desk', 'warn', `Changed from ${this.#infoOf(from).name} to ${name}. ${reason} ${why}`)
+    this.say('desk', 'warn', `Changed from ${this.#infoOf(from).name} to ${name}. ${reason}`)
   }
   /** The money ran out. The pool is closed for good, and counted, before a new one starts. */
   #refill() {
@@ -1285,7 +1332,7 @@ export class Desk {
       ...{ confidence: null, action: 'skip', strategies: [], outcome: null, resolvedAt: null },
       reason: `A model chose it, and it meets every rule of ${name}.`,
     }
-    const isPractice = !(this.#deps.isProven?.(strategy) ?? false)
+    const isPractice = isPaperId(strategy) || !(this.#deps.isProven?.(strategy) ?? false)
     const refused =
       problem ??
       this.#tryToBuy({ ...scored, candidate: coin }, decision, isPractice, before.priceUsd)
@@ -1382,7 +1429,11 @@ export class Desk {
     const verdict = combine(answers, failures, neededOdds(settings.minConfidence, question))
     // Until a strategy is proven a lower bar is enough, at half size, so there is something to learn.
     // A coin that only nearly meets the rules proves nothing about them, and never costs real money.
-    const isPractice = isPick || isNear || !(this.#deps.isProven?.(this.pool.strategy) ?? false)
+    const isPractice =
+      isPaperId(this.pool.strategy) ||
+      isPick ||
+      isNear ||
+      !(this.#deps.isProven?.(this.pool.strategy) ?? false)
     const isToLearn =
       isPractice &&
       settings.practiceBuys &&
@@ -1477,6 +1528,11 @@ export class Desk {
     const refused = this.#whyNotNow(coin)
     if (refused) return refused
     const { strategy } = this.pool
+    if (
+      isPaperId(strategy) &&
+      (!isPractice || !this.#deps.paperSignals?.wants(coin, strategy, this.#now()))
+    )
+      return 'Waiting for the tested entry on a completed candle.'
     const byRule = signals.some(
       (signal) => isCloseEnough(signal.closePct) && signal.strategy === strategy,
     )
@@ -1536,6 +1592,8 @@ export class Desk {
   }
   /** What stops every buy, whoever wants it. */
   #whyNotNow(coin: Candidate): string | null {
+    const waiting = this.#deps.whyWait?.()
+    if (waiting) return waiting
     if (!this.#deps.store.canBuy) return 'The database is away, so nothing new is bought.'
     const refused = whyNotBuyable(coin, this.settings)
     if (refused) return `Not bought: ${refused}.`
@@ -1840,7 +1898,15 @@ export class Desk {
           )
           this.#deps.store.savePosition(marked)
           const exit =
-            this.#waitingSales.get(id) ?? this.#deps.engine.exit(marked, this.settings, this.#now())
+            this.#waitingSales.get(id) ??
+            this.#deps.engine.exit(marked, this.settings, this.#now()) ??
+            (this.#deps.paperSignals?.leaves(marked, this.#now())
+              ? {
+                  sellFraction: 1,
+                  reason: 'strategy' as const,
+                  detail: 'The completed candle met the tested exit.',
+                }
+              : null)
           // Without a new price only a write-off is possible. Anything else waits for one.
           if (exit && (tick || exit.reason === 'stale-data')) this.#sell(marked, exit)
         }

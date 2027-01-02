@@ -1,3 +1,4 @@
+import { PAPER_IDS } from '../../shared/types.ts'
 import type { TrackedWallet, WalletTrade } from '../../shared/wallets.ts'
 import type { Transaction } from 'kysely'
 import { createHash } from 'node:crypto'
@@ -120,7 +121,7 @@ const percent = z.number().min(0).max(100)
 /** Nothing can lose more than all of it. */
 const change = z.number().min(-100)
 const text = z.string()
-const strategy = z.enum(['scalp', 'pullback', 'runner', 'rebound'])
+const strategy = z.enum(['scalp', 'pullback', 'runner', 'rebound', ...PAPER_IDS])
 const access = z.enum(['off', 'test', 'full'])
 const provider = z.enum(['claude', 'grok', 'openai', 'gemini', 'local'])
 const pickedBy = z.enum(['rule', 'agents', 'both', 'user'])
@@ -271,7 +272,7 @@ export const SCHEMAS: { [Name in Kind]: z.ZodType<Records[Name]> } = {
       at: time,
       from: strategy.nullable(),
       to: strategy,
-      trigger: z.enum(['start', 'refill', 'failures', 'drop']),
+      trigger: z.enum(['start', 'refill', 'backtest', 'failures', 'drop']),
       reason: text.min(1),
       chosenBy: z.union([provider, z.literal('code')]),
       poolUsd: amount,
@@ -315,6 +316,7 @@ export const SCHEMAS: { [Name in Kind]: z.ZodType<Records[Name]> } = {
       pnlPct: change,
       feesUsd: amount,
       exitReason: z.enum([
+        'strategy',
         'stop',
         'take-profit',
         'trail',

@@ -1,3 +1,4 @@
+import { PAPER_STRATEGIES } from '../../server/engine/paperRules.ts'
 import { vi } from 'vitest'
 import { UsageTracker } from '../../server/agents/usage.ts'
 import type { Judges } from '../../server/agents/judges.ts'
@@ -64,14 +65,17 @@ export class DeskWorld {
   isSourceUp = true
   /** What the desk asked the real wallet to sell. */
   sold: [id: string, fraction: number, isAll: boolean][] = []
+  copied: string[] = []
   live: DeskDeps['live'] = {
-    paperBought: async () => {},
+    paperBought: async (position) => void this.copied.push(position.mint),
     paperSold: async (id, fraction, isAll) => void this.sold.push([id, fraction, isAll]),
   }
   late: ((answers: JudgeAnswer[]) => void)[] = []
   desk: Desk
 
-  constructor() {
+  paperSignals?: DeskDeps['paperSignals']
+  constructor(paperSignals?: DeskDeps['paperSignals']) {
+    this.paperSignals = paperSignals
     this.setModels(true)
     this.desk = this.#open()
   }
@@ -107,8 +111,10 @@ export class DeskWorld {
       costPct: (mint, usd) => this.costPct!(mint, usd),
       whyWait: () => this.whyWait(),
       isProven: () => this.isProven,
+      ...(this.paperSignals ? { paperSignals: this.paperSignals } : {}),
       engine: {
         ...real,
+        ...(this.paperSignals ? { strategies: [...real.strategies, ...PAPER_STRATEGIES] } : {}),
         fetchUniverse: async () => this.#coins().filter(({ mint }) => this.listed.includes(mint)),
         enrich: async (coin) => coin,
         fetchPrices: async (mints): Promise<PriceTick[]> =>

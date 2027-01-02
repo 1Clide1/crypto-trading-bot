@@ -206,11 +206,11 @@ describe('scanning the feed', () => {
     await turn()
     expect(launch).toHaveBeenCalledTimes(2)
     await turn()
-    expect(holdings).toHaveBeenCalledTimes(2)
+    expect(holdings.mock.calls.map(([mint]) => mint)).toEqual(['A', 'B', 'Small'])
     clock.now += 10 * MIN
     scans.fill(coins)
     await turn()
-    expect(holdings).toHaveBeenCalledTimes(3)
+    expect(holdings).toHaveBeenCalledTimes(4)
     expect(launch).toHaveBeenCalledTimes(2)
     expect(scans.fill(coins)[0]!.bundlers).toMatchObject({ wallets: 3, launchBoughtPct: 7 })
   })
