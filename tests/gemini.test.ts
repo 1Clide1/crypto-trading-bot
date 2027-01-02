@@ -195,11 +195,12 @@ describe('Gemini', () => {
   })
 
   it('has a readable name, tint, and distinct icon', () => {
+    expect(DEFAULT_SETTINGS.geminiModel).toBe('gemini-3.5-flash-lite')
     expect(MODEL.gemini).toBe('Gemini')
     expect(TINT.gemini).toBe('text-gemini')
-    expect(modelTitle('gemini-2.5-flash')).toBe('Gemini 2.5 Flash')
+    expect(modelTitle('gemini-3.5-flash-lite')).toBe('Gemini 3.5 Flash Lite')
     const icon = (model: string) => renderToStaticMarkup(createElement(ModelIcon, { model }))
-    expect(icon('gemini')).toBe(icon('gemini-2.5-flash'))
+    expect(icon('gemini')).toBe(icon('gemini-3.5-flash-lite'))
     expect(icon('gemini')).toContain('<path')
     expect(icon('gemini')).not.toBe(icon('openai'))
   })

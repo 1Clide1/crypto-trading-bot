@@ -487,6 +487,10 @@ export class Store {
       // Whoever has settings from before there was a tour knows the app already.
       hasSeenGuide: saved !== undefined,
       ...saved,
+      geminiModel:
+        saved?.geminiModel && saved.geminiModel !== 'gemini-2.5-flash'
+          ? saved.geminiModel
+          : DEFAULT_SETTINGS.geminiModel,
       // A model that was added since is off until the user turns it on.
       providers: {
         ...DEFAULT_SETTINGS.providers,
