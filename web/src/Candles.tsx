@@ -87,5 +87,6 @@ export default function Candles({
     )
     if (firstHistory) chart.timeScale().fitContent()
   }, [bars, ticks, supply, candleMs, theme])
-  return <div ref={box} className="h-[42vh] min-h-72 w-full" />
+  const label = `${supply === null ? 'Price' : 'Market cap'} candlestick chart with ${bars.length} candles`
+  return <div ref={box} role="img" aria-label={label} className="h-[42vh] min-h-72 w-full" />
 }

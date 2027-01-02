@@ -256,6 +256,12 @@ function App() {
       data-view-only={desk.viewOnly || undefined}
       className="mx-auto flex min-h-full max-w-[1800px] flex-col gap-2 overflow-x-clip p-3"
     >
+      <a
+        href="#live-market"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-lg focus:bg-panel focus:px-3 focus:py-2 focus:font-semibold focus:text-ink"
+      >
+        Skip to live market
+      </a>
       {!online && (
         <p role="alert" className="rounded-2xl bg-pink px-4 py-2 font-semibold text-on-fill">
           Lost contact with the desk. Figures below are out of date.
@@ -270,9 +276,11 @@ function App() {
       <StrategyNews desk={desk} />
       <Usage desk={desk} />
       <MarketBar mood={desk.mood} />
-      <AgentRing desk={desk}>
-        <View desk={desk} theme={theme} />
-      </AgentRing>
+      <div id="live-market" tabIndex={-1}>
+        <AgentRing desk={desk}>
+          <View desk={desk} theme={theme} />
+        </AgentRing>
+      </div>
       <div className="grid gap-3 *:max-h-[34rem] *:min-h-72 md:grid-cols-2 2xl:grid-cols-5">
         <PoolHistory desk={desk} />
         <Coins desk={desk} />

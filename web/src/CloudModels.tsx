@@ -287,6 +287,23 @@ export function CloudModels({ desk }: { desk: DeskSnapshot }) {
           role="tablist"
           aria-label="Cloud models"
           className="flex flex-wrap gap-1 border-line p-2 max-sm:border-b sm:flex-col sm:border-r"
+          onKeyDown={(event) => {
+            const index = clouds.findIndex((cloud) => cloud.provider === provider)
+            const next =
+              event.key === 'Home'
+                ? 0
+                : event.key === 'End'
+                  ? clouds.length - 1
+                  : event.key === 'ArrowRight' || event.key === 'ArrowDown'
+                    ? (index + 1) % clouds.length
+                    : event.key === 'ArrowLeft' || event.key === 'ArrowUp'
+                      ? (index - 1 + clouds.length) % clouds.length
+                      : null
+            if (next === null) return
+            event.preventDefault()
+            setPicked(clouds[next]!.provider)
+            event.currentTarget.querySelectorAll('button')[next]?.focus()
+          }}
         >
           {clouds.map((cloud) => {
             const condition = status(cloud, now, warnPct)
@@ -295,6 +312,8 @@ export function CloudModels({ desk }: { desk: DeskSnapshot }) {
                 key={cloud.provider}
                 type="button"
                 role="tab"
+                tabIndex={cloud.provider === provider ? 0 : -1}
+                aria-controls="cloud-model-panel"
                 aria-selected={cloud.provider === provider}
                 onClick={() => setPicked(cloud.provider)}
                 className={`flex min-w-0 items-center gap-3 rounded-xl px-3 py-2 text-left max-sm:flex-1 max-sm:flex-col max-sm:gap-1 max-sm:px-1 max-sm:text-center ${cloud.provider === provider ? 'bg-well' : 'hover:bg-well/60'}`}
@@ -313,7 +332,12 @@ export function CloudModels({ desk }: { desk: DeskSnapshot }) {
             )
           })}
         </div>
-        <div role="tabpanel" aria-label={MODEL[provider]} className="min-w-0">
+        <div
+          id="cloud-model-panel"
+          role="tabpanel"
+          aria-label={MODEL[provider]}
+          className="min-w-0"
+        >
           <div className="flex items-center gap-3 px-5 py-4">
             <ModelIcon model={provider} />
             <div className="min-w-0 flex-1">

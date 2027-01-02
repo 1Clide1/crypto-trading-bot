@@ -309,6 +309,7 @@ export function BacktestResults({ page }: { page: BacktestPage }) {
               {HEAD.map((name, index) => (
                 <th
                   key={name}
+                  scope="col"
                   className={`py-1.5 pr-4 font-medium whitespace-nowrap ${index > 1 ? 'text-right' : ''}`}
                 >
                   {name}

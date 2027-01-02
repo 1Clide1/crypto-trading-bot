@@ -23,9 +23,9 @@ const JOB: Record<ProviderId, Record<string, { name: string; color: string }>> =
     Safety: { name: 'Checks risks', color: 'var(--apricot)' },
   },
   gemini: {
-    Momentum: { name: 'Judges coins', color: 'var(--c-gemini)' },
+    Momentum: { name: 'Judges coins', color: 'var(--gemini-fill)' },
     Skeptic: CATCH,
-    Safety: { name: 'Checks risks', color: 'var(--c-gemini)' },
+    Safety: { name: 'Checks risks', color: 'var(--gemini-fill)' },
   },
   local: {
     Momentum: { name: 'Runs the screen', color: 'var(--mint)' },
