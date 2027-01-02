@@ -35,6 +35,14 @@ The same three jobs are described in the same words that Grok would get. Claude 
 
 **Before the next job, for Claude:** the first message was 32,560 tokens long, about 20,000 of them the descriptions of 97 tools of T3 Code. The rule against them in the OpenCode settings does not take them out of the message. Find out whether naming each tool does, and measure again. Ask the same of the ChatGPT thread, where nobody has measured it.
 
+**Which tools of T3 Code help a model that codes** (looked through on January 1, from their names and descriptions; what they really cost is measured on Tuesday):
+
+| Thread  | Useful                                                                                                                                              | Not needed                                                                  |
+| ------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| Qwen4   | None. It works only while the app is off, so there is no page to look at                                                                            | All 97                                                                      |
+| ChatGPT | `t3_thread_send` for handovers, `schedule_task` to wake up after a reset, `t3_background_wait`, and `preview_*` to look at its own copy of the page | Pull requests, issues, CI, devices, themes, environments, projects, secrets |
+| Claude  | The same, and `t3_thread_read`, `delegate_task`, `html_render` for charts, `send_to_user`, `request_secret`                                         | The same. They are only loaded when asked for, so they cost little          |
+
 Job 2 was done ahead, on January 1: a solid background for the box in the market strip. Done in 50 seconds, one line, only the named file, nothing to correct. Jobs 1 and 3 are left.
 
 **Good enough:** at least two of three can be merged with less than a fifth of the lines changed, no file was touched that was not named, and nothing untrue was reported. Then it gets small jobs at times when the app is off. Otherwise it stays a model of the app, and the test is repeated only when its model or its setup changed.
