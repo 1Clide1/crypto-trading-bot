@@ -14,13 +14,22 @@ So a piece takes ChatGPT about 20% of its 5-hour limit and 3% of its week, and C
 
 Read on 2027-01-01. All models of one provider share its limits. Look again before each estimate.
 
-| Provider                    | Models                                     | Measured                                                        | Now                                          |
-| --------------------------- | ------------------------------------------ | --------------------------------------------------------------- | -------------------------------------------- |
-| ChatGPT                     | GPT-6.3 Astra, 6.2 Sol, 6.1 Terra, 6 Luna  | Astra at medium: 3% of the week for a piece. Others unknown     | Week 31%, 5 hours 100% until Jan 2, 12:56 AM |
-| Claude                      | Opus 5.6, Sonnet 5.6, Haiku 5.5, Fable 5.2 | Opus: about 0.6% of the week for a piece. Others unknown        | Week 95% until Jan 5, 5 PM                   |
-| Grok Build                  | Grok 4.7, 4.6, Composer 2.5                | Unknown                                                         | Out until about Jan 5                        |
-| Gemini, through Antigravity | none yet                                   | Unknown                                                         | Not signed in                                |
-| On this computer            | Qwen4 35B and smaller ones                 | No limit. Not measured as builders, they do the jobs of the app | Ready                                        |
+| Provider                    | Models                                     | Measured                                                        | Now                                                          |
+| --------------------------- | ------------------------------------------ | --------------------------------------------------------------- | ------------------------------------------------------------ |
+| ChatGPT                     | GPT-6.3 Astra, 6.2 Sol, 6.1 Terra, 6 Luna  | Astra at medium: 3% of the week for a piece. Others unknown     | Week 31%, 5 hours 100% until Jan 2, 12:56 AM                 |
+| Claude                      | Opus 5.6, Sonnet 5.6, Haiku 5.5, Fable 5.2 | Opus: about 0.6% of the week for a piece. Others unknown        | Week 95% until Jan 5, 5 PM                                   |
+| Grok Build                  | Grok 4.7, 4.6, Composer 2.5                | Unknown                                                         | Out until about Jan 5                                        |
+| Gemini, through Antigravity | Gemini 4 Neon (medium)                     | Unknown (see table below)                                       | Running in T3 Code; `agy usage --json` reports not signed in |
+| On this computer            | Qwen4 35B and smaller ones                 | No limit. Not measured as builders, they do the jobs of the app | Ready                                                        |
+
+## Gemini 4 Neon
+
+Checked with `node tools/neonUsage.ts` (`agy usage --json`). What cannot be read is `unknown`, never `0` and never a guess.
+
+| Read at (local)  | Job                                   | Minutes | 5-hour limit | Reset   | Weekly limit | Reset   | Note                                          |
+| ---------------- | ------------------------------------- | ------- | ------------ | ------- | ------------ | ------- | --------------------------------------------- |
+| 2027-01-02 00:55 | Before Job 1 (Gemini free-tier model) | —       | unknown      | unknown | unknown      | unknown | `agy usage --json` asks to sign in standalone |
+| 2027-01-02 01:02 | After Job 1 (Gemini free-tier model)  | 7       | unknown      | unknown | unknown      | unknown | `agy usage --json` asks to sign in standalone |
 
 To measure next: Sol, Terra or Luna, and Sonnet, each on one small piece that a stronger model checks. When a smaller one is good enough, the week lasts longer.
 

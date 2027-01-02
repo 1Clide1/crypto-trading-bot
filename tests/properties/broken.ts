@@ -2112,6 +2112,22 @@ export const BROKEN: Broken[] = [
     `return own`,
     'costs',
   ),
+  broken(
+    'Gemini never counts for real money',
+    'shared/types.ts',
+    `provider === 'claude' || provider === 'grok'`,
+    `provider === 'claude' || provider === 'grok' || provider === 'gemini'`,
+    'tests/gemini',
+  ),
+  broken(
+    'A Gemini API key never leaks into errors or state',
+    'server/agents/geminiKey.ts',
+    `const withoutGoogleKeys = text.replace(/\\bAIza[\\w-]{20,}/g, '[redacted]')
+  if (!key) return withoutGoogleKeys
+  return withoutGoogleKeys.replaceAll(key, '[redacted]')`,
+    `return text`,
+    'tests/gemini',
+  ),
 ]
 
 /** Breaks the rule numbered BREAK while the file is loaded. Nothing on disk changes. */

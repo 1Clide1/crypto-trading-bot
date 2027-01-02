@@ -137,7 +137,7 @@ describe('the live parts', () => {
       parts.map(async ({ part }) => [part, await statusOf(world(), part)] as const),
     )
     expect(found.filter(([, status]) => status !== 'working').map(([part]) => part)).toEqual([
-      ...['Grok', 'ChatGPT', 'The model on this computer'],
+      ...['Grok', 'ChatGPT', 'Gemini', 'The model on this computer'],
     ])
   })
   it.each<[string, Partial<LiveDeps>, Partial<DeskSnapshot>]>([

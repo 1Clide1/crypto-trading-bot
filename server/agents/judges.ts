@@ -32,6 +32,7 @@ import { askGrok } from './grok.ts'
 import { IDEAS_PROMPT, IDEAS_SCHEMA, ideasRequest, readIdeas } from './ideas.ts'
 import type { LabInfo, ModelIdea } from './ideas.ts'
 import { askChatGpt } from './chatgpt.ts'
+import { askGemini } from './gemini.ts'
 
 /** What each seat concentrates on. Every seat answers the same questions so answers can be compared. */
 export const SEATS = [
@@ -90,7 +91,9 @@ const sleep = (ms: number) => new Promise<null>((resolve) => setTimeout(() => re
 
 /** The model that runs the screen and decides on trades: Claude, which answers fastest. */
 export const leadOf = (active: ProviderId[]): ProviderId | undefined =>
-  (['claude', 'grok', 'openai', 'local'] as const).find((provider) => active.includes(provider))
+  (['claude', 'grok', 'openai', 'gemini', 'local'] as const).find((provider) =>
+    active.includes(provider),
+  )
 /** The model that looks after the feed and checks the other one's choices. */
 const helperOf = (active: ProviderId[]): ProviderId | undefined =>
   active.find((provider) => provider !== leadOf(active)) ?? leadOf(active)
@@ -351,7 +354,7 @@ export interface TrialQuestion {
 /** Compared with the model that decides, so the choice between them rests on results. */
 const RIVALS: Record<ProviderId, string[]> = {
   claude: ['haiku', 'sonnet'],
-  ...{ grok: [], openai: [], local: [] },
+  ...{ grok: [], openai: [], gemini: [], local: [] },
 }
 /** Costs several times as much, so it takes part in every fourth comparison. */
 const COSTLY_RIVAL = 'opus'
@@ -372,9 +375,11 @@ const modelFor = (provider: ProviderId, job: ModelJob, settings: Settings): stri
       ? settings.grokModel
       : provider === 'openai'
         ? settings.chatGptModel
-        : DEMANDING.has(job)
-          ? settings.claudeJudgeModel
-          : settings.claudeModel
+        : provider === 'gemini'
+          ? settings.geminiModel
+          : DEMANDING.has(job)
+            ? settings.claudeJudgeModel
+            : settings.claudeModel
 
 /** The coin a model picked out of the feed. */
 export interface ModelPick {
@@ -392,6 +397,7 @@ const ASK: Record<ProviderId, AskFn> = {
   claude: askClaude,
   grok: askGrok,
   openai: askChatGpt,
+  gemini: askGemini,
   local: () => Promise.reject(new Error('No local model is set up.')),
 }
 interface LocalLimits {
@@ -405,14 +411,15 @@ interface LocalLimits {
 
 export class Judges {
   /** Every agent that can join, whether or not it is needed right now. */
-  activity: AgentActivity[] = (['claude', 'grok', 'openai', 'local'] as const).flatMap((provider) =>
-    SEATS.map((seat) => ({
-      provider,
-      seat: seat.name,
-      thinkingAbout: [],
-      said: null,
-      problem: null,
-    })),
+  activity: AgentActivity[] = (['claude', 'grok', 'openai', 'gemini', 'local'] as const).flatMap(
+    (provider) =>
+      SEATS.map((seat) => ({
+        provider,
+        seat: seat.name,
+        thinkingAbout: [],
+        said: null,
+        problem: null,
+      })),
   )
   onActivity: () => void = () => {}
   #usage: UsageTracker

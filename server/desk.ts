@@ -1038,7 +1038,9 @@ export class Desk {
       this.#warned.add(key)
       // A model on this computer has no limit to warn about.
       if (usage.provider === 'local') continue
-      const who = { claude: 'Claude', grok: 'Grok', openai: 'ChatGPT' }[usage.provider]
+      const who = { claude: 'Claude', grok: 'Grok', openai: 'ChatGPT', gemini: 'Gemini' }[
+        usage.provider
+      ]
       const isTired = (usage.usedPct ?? 0) >= this.settings.usageWarnPct
       const used = usage.usedPct === null ? '' : `${Math.round(usage.usedPct)}%, `
       this.say(

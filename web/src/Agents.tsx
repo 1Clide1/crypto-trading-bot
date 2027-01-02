@@ -22,6 +22,11 @@ const JOB: Record<ProviderId, Record<string, { name: string; color: string }>> =
     Skeptic: CATCH,
     Safety: { name: 'Checks risks', color: 'var(--apricot)' },
   },
+  gemini: {
+    Momentum: { name: 'Judges coins', color: 'var(--c-gemini)' },
+    Skeptic: CATCH,
+    Safety: { name: 'Checks risks', color: 'var(--c-gemini)' },
+  },
   local: {
     Momentum: { name: 'Runs the screen', color: 'var(--mint)' },
     Skeptic: CATCH,
@@ -38,6 +43,9 @@ const IDLE: Record<string, string> = {
   'openai Momentum': 'Waiting for a coin to judge.',
   'openai Skeptic': 'Ready to look for a catch.',
   'openai Safety': 'Waiting for a coin to check.',
+  'gemini Momentum': 'Waiting for a coin to judge.',
+  'gemini Skeptic': 'Ready to look for a catch.',
+  'gemini Safety': 'Waiting for a coin to check.',
   'local Momentum': 'Working on this computer.',
   'local Safety': 'Waiting for a coin to check.',
 }
@@ -246,6 +254,8 @@ function speech(agent: AgentActivity, mood: Mood, desk: DeskSnapshot): string {
     return desk.local.problem?.startsWith('Another program')
       ? 'Waiting until the graphics card is free.'
       : 'Choose a model for me in Settings.'
+  if (mood === 'asleep' && agent.provider === 'gemini')
+    return 'Enter a free-tier Gemini API key in Settings to wake me up.'
   if (mood === 'asleep')
     return desk.signIns[agent.provider].waiting
       ? 'Approve me in your browser and I will wake up.'

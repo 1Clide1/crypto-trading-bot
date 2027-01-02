@@ -20,6 +20,7 @@ const CLOUD: Record<Exclude<ProviderId, 'local'>, Capacity> = {
   grok: { most: 40, coins: 80, everyMs: 3 * MINUTE },
   // Not measured yet, so the same as Grok.
   openai: { most: 40, coins: 80, everyMs: 3 * MINUTE },
+  gemini: { most: 40, coins: 80, everyMs: 3 * MINUTE },
 }
 /**
  * Models of 4B to 9B were right 6 to 8 out of 8 times among 5 coins, and rarely among 20. In rounds

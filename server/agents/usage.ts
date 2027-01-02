@@ -32,9 +32,9 @@ interface State {
   lastCall: ProviderUsage['lastCall']
 }
 
-const PROVIDERS: ProviderId[] = ['claude', 'grok', 'openai', 'local']
+const PROVIDERS: ProviderId[] = ['claude', 'grok', 'openai', 'gemini', 'local']
 const NAME: Record<ProviderId, string> = {
-  ...{ claude: 'Claude', grok: 'Grok', openai: 'ChatGPT', local: 'Local AI' },
+  ...{ claude: 'Claude', grok: 'Grok', openai: 'ChatGPT', gemini: 'Gemini', local: 'Local AI' },
 }
 const MIN = 60_000
 
@@ -82,6 +82,7 @@ export class UsageTracker {
       claude: blank('Claude Code sign-in'),
       grok: blank('Cursor sign-in'),
       openai: blank('Codex sign-in'),
+      gemini: blank('Google AI Studio API key (free tier)'),
       local: blank('This computer'),
     }
   }

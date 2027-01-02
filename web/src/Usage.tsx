@@ -18,6 +18,7 @@ const BAR: Record<ProviderId, string> = {
   claude: 'bg-violet',
   grok: 'bg-sky',
   openai: 'bg-apricot',
+  gemini: 'bg-gemini',
   local: 'bg-mint',
 }
 
@@ -94,6 +95,12 @@ export function Switch({
 function SignIn({ provider, desk }: { provider: ProviderId; desk: DeskSnapshot }) {
   const { error, busy, run } = useAction()
   const { waiting, error: refused } = desk.signIns[provider]
+  if (provider === 'gemini')
+    return (
+      <p className="mt-1.5 text-[13px] text-soft">
+        Enter a free-tier API key in Settings → Cloud models.
+      </p>
+    )
   return (
     <div className="mt-2">
       <Button

@@ -7,7 +7,13 @@ import { Picker } from './Picker.tsx'
 import { Limits, Switch, status } from './Usage.tsx'
 import { Button, MODEL, Problem, post, useAction, useNow } from './lib.tsx'
 
-const RUNS_AT = { claude: 'Anthropic', grok: 'Cursor', openai: 'OpenAI', local: 'this computer' }
+const RUNS_AT = {
+  claude: 'Anthropic',
+  grok: 'Cursor',
+  openai: 'OpenAI',
+  gemini: 'Google AI Studio (free tier)',
+  local: 'this computer',
+}
 
 function Row({ title, help, children }: { title: string; help: ReactNode; children?: ReactNode }) {
   return (
@@ -185,6 +191,79 @@ function GrokBudget({ tokens }: { tokens: number }) {
   )
 }
 
+function GeminiKey({ usage, signIn }: { usage: ProviderUsage; signIn: SignIn }) {
+  const { error, busy, run } = useAction()
+  const [typed, setTyped] = useState('')
+  const { configured } = usage
+  const { check } = signIn
+  const help = !configured
+    ? 'Google forbids other apps to use its sign-in. Enter a free-tier API key from Google AI Studio (no paid plan). It stays on this computer and never counts for real money.'
+    : check === null
+      ? 'Free-tier API key saved on this computer. Never counts for real money.'
+      : check === 'testing'
+        ? 'Asking a test question.'
+        : check.ok
+          ? `Key saved and working. ${check.detail}`
+          : `Key saved, but the test question failed. ${check.detail}`
+  return (
+    <Row
+      title="Free-tier API key"
+      help={
+        <>
+          <p>{help}</p>
+          <Problem>{error ?? signIn.error}</Problem>
+        </>
+      }
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <form
+          className="flex flex-wrap items-center gap-2"
+          onSubmit={(event) => {
+            event.preventDefault()
+            const key = typed
+            void run(() => post('models/gemini-key', { key })).then((ok) => {
+              if (ok) setTyped('')
+            })
+          }}
+        >
+          <input
+            id="geminiApiKey"
+            aria-label="Gemini free-tier API key"
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder={configured ? 'Replace key' : 'Paste free-tier key'}
+            required
+            className="pc-only min-h-10 w-52 rounded-md border border-line bg-well px-2.5"
+            value={typed}
+            onChange={(event) => setTyped(event.target.value)}
+          />
+          <Button type="submit" look="main" className="pc-only" disabled={busy || !typed.trim()}>
+            Save key
+          </Button>
+        </form>
+        {configured && (
+          <>
+            <Button
+              disabled={busy || check === 'testing'}
+              onClick={() => void run(() => post('models/test', { provider: 'gemini' }))}
+            >
+              Ask a test question
+            </Button>
+            <Button
+              className="pc-only"
+              disabled={busy}
+              onClick={() => void run(() => post('models/gemini-key/clear'))}
+            >
+              Remove key
+            </Button>
+          </>
+        )}
+      </div>
+    </Row>
+  )
+}
+
 /** The providers on the left, and everything about the chosen one on the right. */
 export function CloudModels({ desk }: { desk: DeskSnapshot }) {
   const now = useNow()
@@ -245,7 +324,11 @@ export function CloudModels({ desk }: { desk: DeskSnapshot }) {
             </div>
             <Switch usage={usage} desk={desk} isNameHidden />
           </div>
-          <Account usage={usage} signIn={desk.signIns[provider]} />
+          {provider === 'gemini' ? (
+            <GeminiKey usage={usage} signIn={desk.signIns[provider]} />
+          ) : (
+            <Account usage={usage} signIn={desk.signIns[provider]} />
+          )}
           <Row
             title="Usage"
             help={`Today ${usage.calls.toLocaleString()} questions and ${usage.tokens.toLocaleString()} tokens.`}

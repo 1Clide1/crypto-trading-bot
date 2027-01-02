@@ -60,7 +60,7 @@ const usageOf = () => {
 }
 const on: Settings = {
   ...DEFAULT_SETTINGS,
-  providers: { claude: false, grok: false, openai: true, local: false },
+  providers: { claude: false, grok: false, openai: true, gemini: false, local: false },
 }
 const request = {
   ...{

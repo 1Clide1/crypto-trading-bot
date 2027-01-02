@@ -42,6 +42,12 @@ const DRAWN: Record<ModelFamily, ReactNode> = {
       fill="#3f95dc"
     />
   ),
+  gemini: (
+    <path
+      d="M12 3.5c1.1 5.1 3.4 7.4 8.5 8.5-5.1 1.1-7.4 3.4-8.5 8.5-1.1-5.1-3.4-7.4-8.5-8.5 5.1-1.1 7.4-3.4 8.5-8.5Z"
+      fill="var(--c-gemini)"
+    />
+  ),
   jan: (
     <path
       d="M14.500 5.500v9a4 4 0 0 1-7.500 1.900"

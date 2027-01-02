@@ -31,6 +31,7 @@
   --c-claude: #874509;
   --c-grok: #10577b;
   --c-openai: #984023;
+  --c-gemini: #1a5fb4;
   --c-up: #006449;
   --c-down: #b52740;
   --glass: rgb(255 255 255 / 0.82);
@@ -51,6 +52,7 @@
   --c-claude: #ffce76;
   --c-grok: var(--sky);
   --c-openai: var(--apricot);
+  --c-gemini: #7cc4ff;
   --c-up: var(--mint);
   --c-down: var(--pink);
   --glass: rgb(17 37 48 / 0.86);
@@ -69,6 +71,7 @@
   --color-claude: var(--c-claude);
   --color-grok: var(--c-grok);
   --color-openai: var(--c-openai);
+  --color-gemini: var(--c-gemini);
   --color-apricot: var(--apricot);
   --color-up: var(--c-up);
   --color-down: var(--c-down);

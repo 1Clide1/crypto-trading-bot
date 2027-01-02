@@ -13,7 +13,7 @@ import type { CoinEarnings, MarketMood } from './market.ts'
 import type { TradeQuestion } from './tradeQuestion.ts'
 export type StrategyId = 'scalp' | 'pullback' | 'runner' | 'rebound'
 /** local: a model on this computer. */
-export type ProviderId = 'claude' | 'grok' | 'openai' | 'local'
+export type ProviderId = 'claude' | 'grok' | 'openai' | 'gemini' | 'local'
 /** Whose word counts when real money is in it, for buying, for selling early and for being ready. */
 export const countsForRealMoney = (provider: ProviderId): boolean =>
   provider === 'claude' || provider === 'grok'
@@ -464,6 +464,7 @@ export interface Settings {
   claudeJudgeAuto: boolean
   grokModel: string
   chatGptModel: string
+  geminiModel: string
   /** The program that runs models on this computer. Empty: not set. */
   localEngine: string
   /** Where models are looked for, besides the folder of this app. */
@@ -485,7 +486,7 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  providers: { claude: true, grok: true, openai: false, local: false },
+  providers: { claude: true, grok: true, openai: false, gemini: false, local: false },
   launchpads: {
     'pump-fun': 'full',
     bags: 'full',
@@ -522,6 +523,7 @@ export const DEFAULT_SETTINGS: Settings = {
   claudeJudgeAuto: true,
   grokModel: 'grok-4.6',
   chatGptModel: 'gpt-6.3-astra',
+  geminiModel: 'gemini-2.5-flash',
   localEngine: '',
   localFolders: [],
   localModel: null,

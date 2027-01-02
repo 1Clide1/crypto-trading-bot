@@ -34,6 +34,7 @@ it('shows every enabled team once per seat across all sixteen switch combination
       claude: !!(mask & 1),
       grok: !!(mask & 2),
       openai: !!(mask & 4),
+      gemini: false,
       local: !!(mask & 8),
     }
     const team = visibleTeam(all, enabled, 3)

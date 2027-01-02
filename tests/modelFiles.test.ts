@@ -53,7 +53,7 @@ describe('a model that is in use', () => {
       ...{ engine, scores: () => [], onChange: () => {}, hasRam: () => true },
       settings: () => ({
         ...{ localEngine: 'x', localFolders: [], localModel: 'big', localModelAuto: false },
-        providers: { claude: true, grok: true, openai: false, local: true },
+        providers: { claude: true, grok: true, openai: false, gemini: false, local: true },
       }),
       card: () => Promise.resolve(null),
       files: () =>

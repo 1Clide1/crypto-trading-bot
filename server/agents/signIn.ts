@@ -2,14 +2,15 @@ import { spawn } from 'node:child_process'
 import type { ProviderId, Settings, SignIn } from '../../shared/types.ts'
 import { claudeSignedIn } from './claude.ts'
 import { chatGptSignIn, chatGptSignedIn, reportLimits } from './chatgpt.ts'
+import { geminiConfigured } from './gemini.ts'
 import { grokSignedIn, grokSignIn } from './grok.ts'
 import type { Judges } from './judges.ts'
 import type { UsageTracker } from './usage.ts'
 
 const GIVE_UP_MS = 15 * 60_000
-const PROVIDERS: ProviderId[] = ['claude', 'grok', 'openai', 'local']
+const PROVIDERS: ProviderId[] = ['claude', 'grok', 'openai', 'gemini', 'local']
 const NAME: Record<ProviderId, string> = {
-  ...{ claude: 'Claude', grok: 'Grok', openai: 'ChatGPT', local: 'Local AI' },
+  ...{ claude: 'Claude', grok: 'Grok', openai: 'ChatGPT', gemini: 'Gemini', local: 'Local AI' },
 }
 
 export interface SignInMethod {
@@ -41,6 +42,10 @@ const METHODS: Record<Exclude<ProviderId, 'local'>, SignInMethod> = {
   claude: { isSignedIn: claudeSignedIn, open: claudeSignIn },
   grok: { isSignedIn: grokSignedIn, open: grokSignIn },
   openai: { isSignedIn: chatGptSignedIn, open: chatGptSignIn, readUsage: reportLimits },
+  gemini: {
+    isSignedIn: geminiConfigured,
+    open: () => Promise.reject(new Error('Enter a free-tier Gemini API key in Cloud models.')),
+  },
 }
 
 interface SignInDeps {
@@ -60,6 +65,7 @@ export class SignIns {
     claude: { waiting: false, url: null, error: null, check: null },
     grok: { waiting: false, url: null, error: null, check: null },
     openai: { waiting: false, url: null, error: null, check: null },
+    gemini: { waiting: false, url: null, error: null, check: null },
     local: { waiting: false, url: null, error: null, check: null },
   }
   #deps: SignInDeps

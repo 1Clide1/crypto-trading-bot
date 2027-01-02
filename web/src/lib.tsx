@@ -54,6 +54,7 @@ export const MODEL: Record<ProviderId, string> = {
   claude: 'Claude',
   grok: 'Grok',
   openai: 'ChatGPT',
+  gemini: 'Gemini',
   local: 'Local AI',
 }
 /** A model on this computer is called what it is, and changes its name when another one is chosen. */
@@ -66,6 +67,7 @@ export const TINT: Record<ProviderId, string> = {
   claude: 'text-claude',
   grok: 'text-grok',
   openai: 'text-openai',
+  gemini: 'text-gemini',
   local: 'text-up',
 }
 export const STRATEGY: Record<StrategyId, string> = {

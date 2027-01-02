@@ -43,6 +43,7 @@ import { APP_DATABASE } from './db/setup.ts'
 import { whatWeThinkOf } from './engine/funnel.ts'
 import { priceGuard } from './engine/priceGuard.ts'
 import { UsageTracker } from './agents/usage.ts'
+import { clearGeminiKey, setGeminiKey } from './agents/geminiKey.ts'
 import { briefingOf, isBriefingWorse, ownScore } from './agents/briefing.ts'
 import { Judges } from './agents/judges.ts'
 import { closeClaude } from './agents/claude.ts'
@@ -851,7 +852,11 @@ const settingsSchema: z.ZodType<Settings> = z
     providers: z
       .object({
         ...{ claude: z.boolean(), grok: z.boolean() },
-        ...{ openai: z.boolean().default(false), local: z.boolean().default(false) },
+        ...{
+          openai: z.boolean().default(false),
+          gemini: z.boolean().default(false),
+          local: z.boolean().default(false),
+        },
       })
       .refine((on) => Object.values(on).some(Boolean), 'Keep at least one model switched on.'),
     poolStartUsd: num(40, 1_000_000),
@@ -875,6 +880,7 @@ const settingsSchema: z.ZodType<Settings> = z
     claudeJudgeAuto: z.boolean(),
     grokModel: model,
     chatGptModel: model,
+    geminiModel: model,
     // Whether they are there is checked when they change, in whyNotPaths.
     localEngine: z.string().max(400),
     localFolders: z.array(z.string().max(400)).max(MOST_FOLDERS),
@@ -930,7 +936,7 @@ const others = () => ({
   signIns: signIns.state,
   local: locals.state,
 })
-const provider = z.enum(['claude', 'grok', 'openai', 'local'])
+const provider = z.enum(['claude', 'grok', 'openai', 'gemini', 'local'])
 const limitsSchema = z.object({
   strategy: z.enum(['scalp', 'pullback', 'runner', 'rebound']),
   tradeUsd: num(1, 100),
@@ -1084,6 +1090,14 @@ const actions: Record<string, (body: Body) => unknown> = {
   'models/refresh': () => signIns.refresh(),
   'models/sign-in': (body) => signIns.start(provider.parse(body['provider'])),
   'models/test': (body) => signIns.test(provider.parse(body['provider'])),
+  'models/gemini-key': async (body) => {
+    setGeminiKey(z.string().max(500).parse(body['key']))
+    await signIns.refresh()
+  },
+  'models/gemini-key/clear': async () => {
+    clearGeminiKey()
+    await signIns.refresh()
+  },
 }
 
 async function walletRows(): Promise<{

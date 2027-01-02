@@ -96,7 +96,7 @@ describe('a heads-up', () => {
     usage.reportWindows('claude', [{ label: 'x', usedPct: 95, resetsAt: NOW + HOUR }], NOW)
     const settings = {
       ...DEFAULT_SETTINGS,
-      providers: { claude: false, grok: false, openai: false, local: true },
+      providers: { claude: false, grok: false, openai: false, gemini: false, local: true },
     }
     expect(usage.all(settings, NOW).flatMap(headsUps)).toMatchObject([{ label: 'x', usedPct: 95 }])
     // Who is not signed in, or has no limit at all, has nothing to warn about.

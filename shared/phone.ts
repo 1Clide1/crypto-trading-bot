@@ -29,7 +29,8 @@ export function forPhone(desk: DeskSnapshot): DeskSnapshot {
     local: NO_LOCAL,
     signIns: {
       ...{ claude: closed(signIns.claude), grok: closed(signIns.grok) },
-      ...{ openai: closed(signIns.openai), local: closed(signIns.local) },
+      ...{ openai: closed(signIns.openai), gemini: closed(signIns.gemini) },
+      local: closed(signIns.local),
     },
     settings: {
       ...settings,

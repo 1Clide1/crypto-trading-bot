@@ -165,7 +165,7 @@ describe('findings of the fifth review', () => {
       judges: { sayHello },
       settings: () => ({
         ...DEFAULT_SETTINGS,
-        providers: { claude: true, grok: false, openai: false, local: false },
+        providers: { claude: true, grok: false, openai: false, gemini: false, local: false },
       }),
       onChange: () => undefined,
       announce: () => undefined,

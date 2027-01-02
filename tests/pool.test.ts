@@ -218,7 +218,7 @@ describe('switching a model off', () => {
     for (const provider of ['claude', 'grok'] as const) usage.setConfigured(provider, true)
     const settings = {
       ...DEFAULT_SETTINGS,
-      providers: { claude: true, grok: false, openai: false, local: false },
+      providers: { claude: true, grok: false, openai: false, gemini: false, local: false },
     }
     expect(usage.routing(settings).active).toEqual(['claude'])
     expect(usage.usage('grok', settings)).toMatchObject({ enabled: false, level: 'off' })

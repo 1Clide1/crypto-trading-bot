@@ -25,9 +25,9 @@ import { strategyById } from './strategies.ts'
 
 const STRATEGIES: StrategyId[] = ['scalp', 'pullback', 'runner', 'rebound']
 const NAME: Record<ProviderId, string> = {
-  ...{ claude: 'Claude', grok: 'Grok', openai: 'ChatGPT', local: 'Local AI' },
+  ...{ claude: 'Claude', grok: 'Grok', openai: 'ChatGPT', gemini: 'Gemini', local: 'Local AI' },
 }
-const PROVIDERS: ProviderId[] = ['claude', 'grok', 'openai', 'local']
+const PROVIDERS: ProviderId[] = ['claude', 'grok', 'openai', 'gemini', 'local']
 
 const CAP_BANDS: Array<Pick<CapBand, 'label' | 'minUsd' | 'maxUsd'>> = [
   { label: 'under $250K', minUsd: 0, maxUsd: 250_000 },

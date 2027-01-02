@@ -88,7 +88,7 @@ describe('the system check', () => {
     const signIn = { check: { ok: true, detail: 'Answered.' } } as SignIn
     const shown = {
       usage: usage.all(DEFAULT_SETTINGS, NOON + 4),
-      signIns: { claude: signIn, grok: signIn, openai: signIn, local: signIn },
+      signIns: { claude: signIn, grok: signIn, openai: signIn, gemini: signIn, local: signIn },
     }
     const found = await lookAt('Claude', live({}, shown))
     expect(found).toMatchObject({ status: 'not-working' })

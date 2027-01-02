@@ -488,7 +488,12 @@ export class Store {
       hasSeenGuide: saved !== undefined,
       ...saved,
       // A model that was added since is off until the user turns it on.
-      providers: { ...DEFAULT_SETTINGS.providers, openai: false, ...saved?.providers },
+      providers: {
+        ...DEFAULT_SETTINGS.providers,
+        openai: false,
+        gemini: false,
+        ...saved?.providers,
+      },
     }
   }
   saveSettings(settings: Settings) {
