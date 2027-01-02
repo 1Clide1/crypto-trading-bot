@@ -2135,6 +2135,13 @@ export const BROKEN: Broken[] = [
     `return known.length ? Math.max(...known) : 0`,
     'recentMove',
   ),
+  broken(
+    'Candle indicators reset across time gaps instead of bridging missing bars',
+    'server/engine/indicators.ts',
+    `if (diff > state.knownStep * GAP_FACTOR) {\n      state.start = index\n    }`,
+    `if (false as boolean) {\n      state.start = index\n    }`,
+    'tests/engine/indicators',
+  ),
 ]
 
 /** Breaks the rule numbered BREAK while the file is loaded. Nothing on disk changes. */

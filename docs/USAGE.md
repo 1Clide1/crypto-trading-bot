@@ -31,6 +31,7 @@ Checked with `node tools/neonUsage.ts` (`agy usage --json`). What cannot be read
 | 2027-01-02 00:55 | Before Job 1 (Gemini free-tier model)  | —       | unknown      | unknown | unknown      | unknown | `agy usage --json` asks to sign in standalone |
 | 2027-01-02 01:02 | After Job 1 (Gemini free-tier model)   | 7       | unknown      | unknown | unknown      | unknown | `agy usage --json` asks to sign in standalone |
 | 2027-01-02 01:08 | After Job 2 (three small test commits) | 4       | unknown      | unknown | unknown      | unknown | `agy usage --json` asks to sign in standalone |
+| 2027-01-02 01:11 | After Job 3 (candle indicators)        | 3       | unknown      | unknown | unknown      | unknown | `agy usage --json` asks to sign in standalone |
 
 To measure next: Sol, Terra or Luna, and Sonnet, each on one small piece that a stronger model checks. When a smaller one is good enough, the week lasts longer.
 
