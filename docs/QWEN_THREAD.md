@@ -33,6 +33,8 @@ On Tuesday, January 5, 2027, from 5 PM, while the app is off for about an hour. 
 
 The same three jobs are described in the same words that Grok would get. Claude notes for each: done or not, minutes, lines that had to be changed, whether it kept to the files, and whether what it said was true.
 
+**Before the next job, for Claude:** the first message was 32,560 tokens long, about 20,000 of them the descriptions of 97 tools of T3 Code. The rule against them in the OpenCode settings does not take them out of the message. Find out whether naming each tool does, and measure again. Ask the same of the ChatGPT thread, where nobody has measured it.
+
 Job 2 was done ahead, on January 1: a solid background for the box in the market strip. Done in 50 seconds, one line, only the named file, nothing to correct. Jobs 1 and 3 are left.
 
 **Good enough:** at least two of three can be merged with less than a fifth of the lines changed, no file was touched that was not named, and nothing untrue was reported. Then it gets small jobs at times when the app is off. Otherwise it stays a model of the app, and the test is repeated only when its model or its setup changed.
