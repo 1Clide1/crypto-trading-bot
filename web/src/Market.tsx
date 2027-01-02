@@ -1,4 +1,4 @@
-﻿import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { describeFear, describeSeason } from '../../shared/market.ts'
 import type { MarketMood, StripCoin } from '../../shared/market.ts'
 import { big, pct, price, share, tone, when, useNow } from './lib.tsx'
@@ -99,7 +99,7 @@ function Ticker({ mood }: { mood: MarketMood }) {
         <button
           type="button"
           aria-label={paused ? 'Resume market prices' : 'Pause market prices'}
-          className="pc-only min-h-8 min-w-8"
+          className="min-h-8 min-w-8"
           onClick={() => setPaused(!paused)}
         >
           {paused ? '▶' : 'Ⅱ'}

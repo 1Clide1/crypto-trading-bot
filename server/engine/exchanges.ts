@@ -1,4 +1,4 @@
-﻿import { WATCHED } from '../../shared/market.ts'
+import { WATCHED } from '../../shared/market.ts'
 import type { MarketStrip, StripCoin } from '../../shared/market.ts'
 import { asRecord, fetchJson, num, str } from './http.ts'
 
@@ -59,6 +59,11 @@ function quotes(source: string, answer: unknown, now: number) {
     }
   return { source, prices }
 }
+
+/** Exchanges only give letters, and two coins can have the same. Then their prices are far apart. */
+const FAR_APART = 1.5
+const isSameCoin = (quoted: number, ranked: number) =>
+  quoted < ranked * FAR_APART && quoted > ranked / FAR_APART
 
 const excluded =
   /wrapped|staked|bridged|restaked|pegged|stablecoin|\b(?:dollar|tether|dai|usds|euro|pax gold)\b|liquid staking|bitcoin on|tokenized|synthetic bitcoin/i
@@ -149,7 +154,7 @@ export function stripReader(
         ? books
             .flatMap(({ source, prices }) => {
               const priceUsd = prices.get(coin.symbol)
-              return priceUsd ? [{ source, priceUsd }] : []
+              return priceUsd && isSameCoin(priceUsd, coin.priceUsd) ? [{ source, priceUsd }] : []
             })
             .sort((left, right) => left.priceUsd - right.priceUsd)
         : []
