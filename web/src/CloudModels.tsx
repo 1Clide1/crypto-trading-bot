@@ -191,15 +191,42 @@ function GrokBudget({ tokens }: { tokens: number }) {
   )
 }
 
+const GEMINI_CHOICES = [
+  { value: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash Lite (fastest, higher free limit)' },
+  { value: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash (strongest free-tier model)' },
+] as const
+
+function GeminiModel({ model }: { model: string }) {
+  const { error, busy, run } = useAction()
+  return (
+    <>
+      <Row
+        title="Free-tier model"
+        help="Best available free-tier model is Gemini 3.6 Flash; Flash Lite is faster with higher free rate limits. Uses its own Google AI Studio free quota, not your Antigravity or Neon plan."
+      >
+        <Picker
+          title="Free-tier model"
+          value={model}
+          disabled={busy}
+          className="w-64"
+          options={GEMINI_CHOICES}
+          onPick={(picked) => void run(() => post('settings', { geminiModel: picked }))}
+        />
+      </Row>
+      <Problem>{error}</Problem>
+    </>
+  )
+}
+
 function GeminiKey({ usage, signIn }: { usage: ProviderUsage; signIn: SignIn }) {
   const { error, busy, run } = useAction()
   const [typed, setTyped] = useState('')
   const { configured } = usage
   const { check } = signIn
   const help = !configured
-    ? 'Google forbids other apps to use its sign-in. Enter a free-tier API key from Google AI Studio (no paid plan). It stays on this computer and never counts for real money.'
+    ? 'Google forbids using Antigravity or Gemini CLI sign-in as a raw model proxy for another app. Enter a free-tier API key from Google AI Studio (no paid plan, separate from your Antigravity quota). On the free tier, Google may use prompts to improve its products; this app only sends public coin numbers and never counts Gemini for real money.'
     : check === null
-      ? 'Free-tier API key saved on this computer. Never counts for real money.'
+      ? 'Free-tier API key saved on this computer (separate from your Antigravity quota). Never counts for real money.'
       : check === 'testing'
         ? 'Asking a test question.'
         : check.ok
@@ -365,6 +392,7 @@ export function CloudModels({ desk }: { desk: DeskSnapshot }) {
           </Row>
           {provider === 'claude' && <ClaudeModels settings={desk.settings} />}
           {provider === 'grok' && <GrokBudget tokens={desk.settings.grokDailyTokenBudget} />}
+          {provider === 'gemini' && <GeminiModel model={desk.settings.geminiModel} />}
           {usage.sustainableSeats !== null && (
             <Row
               title="Pace"
