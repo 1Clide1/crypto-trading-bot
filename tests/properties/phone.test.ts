@@ -3,6 +3,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest'
 import * as fc from 'fast-check'
 import { PhoneDoor, homeAddress } from '../../server/phone.ts'
 import { PHONE_READS } from '../../shared/phone.ts'
+import { phoneViewMessage } from '../../web/src/Terminal.tsx'
 import { holds } from './check.ts'
 
 const reached: string[] = []
@@ -144,4 +145,9 @@ it('never opens on an address that the internet can reach', async () => {
     else expect(homes).toContain(home)
   })
   expect(homeAddress(['172.20.0.1', '192.168.1.5'], '192.168.1.5')).toBe('192.168.1.5')
+})
+
+it('tells a phone user in plain words that coins are chosen on the computer', () => {
+  expect(phoneViewMessage('open')).toMatch(/coin.*chosen on the computer/i)
+  expect(phoneViewMessage('feed')).toMatch(/computer/i)
 })

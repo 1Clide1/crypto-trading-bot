@@ -849,13 +849,24 @@ function CoinPage({
   )
 }
 
+/** Plain-English note when someone taps a coin or screen button on a phone. */
+export const phoneViewMessage = (action: string): string =>
+  action === 'open'
+    ? 'Coins are chosen on the computer. A phone can only watch what is open there.'
+    : 'The screen is controlled on the computer. A phone can only watch.'
+
 /** The main view: a live market the agents work in front of you. */
 export function Terminal({ desk, theme }: { desk: DeskSnapshot; theme: string }) {
   const now = useNow()
   const { error, run } = useAction()
   const { page, coin } = desk.terminal
   const { at } = desk.marketFeed
-  const act: Act = (action, target = '') => void run(() => post('terminal/act', { action, target }))
+  const act: Act = (action, target = '') =>
+    void run(() =>
+      desk.viewOnly
+        ? Promise.reject(new Error(phoneViewMessage(action)))
+        : post('terminal/act', { action, target }),
+    )
   return (
     <div className="terminal-body relative flex min-h-0 flex-1 flex-col">
       <nav aria-label="Market" className="flex flex-wrap items-center gap-2 px-4 pt-3">
