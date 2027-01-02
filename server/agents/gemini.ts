@@ -4,8 +4,14 @@ import type { Ask, Reply } from './judges.ts'
 import type { UsageTracker } from './usage.ts'
 
 const ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models'
+const LOOPBACK = /^http:\/\/(?:127\.0\.0\.1|localhost):\d+(?:\/.*)?$/
 const MINUTE_MS = 60_000
 const DAILY_RETRY_MS = 30 * MINUTE_MS
+
+/** Only a loopback test server may override the Gemini endpoint, so a key can never be redirected. */
+export function geminiEndpoint(override = process.env['GEMINI_API_BASE']): string {
+  return override && LOOPBACK.test(override) ? override.replace(/\/+$/, '') : ENDPOINT
+}
 
 export type GeminiFetch = typeof fetch
 
@@ -98,7 +104,7 @@ export async function askGemini(
   if (!key) throw new Error('No Gemini API key is set.')
   const fetchFn = options.fetch ?? fetch
   const now = (options.now ?? Date.now)()
-  const url = `${ENDPOINT}/${encodeURIComponent(request.model)}:generateContent`
+  const url = `${geminiEndpoint()}/${encodeURIComponent(request.model)}:generateContent`
   const payload = {
     systemInstruction: { parts: [{ text: request.system }] },
     contents: [{ role: 'user', parts: [{ text: request.prompt }] }],
