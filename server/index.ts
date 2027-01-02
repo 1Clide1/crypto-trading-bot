@@ -21,6 +21,7 @@ import type { ModelPair } from '../shared/modelAdvice.ts'
 import { DEFAULT_SETTINGS, isByTheRules, isDeskTrade } from '../shared/types.ts'
 import type {
   Candidate,
+  CoinCounts,
   DeskSnapshot,
   ProviderId,
   Settings,
@@ -95,6 +96,8 @@ import { savedKey } from './live/savedKey.ts'
 import { openWallet } from './live/wallet.ts'
 import { Desk } from './desk.ts'
 import { PhoneDoor } from './phone.ts'
+import { LEAST_PRIORITY } from '../shared/backtests.ts'
+import type { BacktestPage, BacktestRun } from '../shared/backtests.ts'
 import { forPhone } from '../shared/phone.ts'
 
 /** A scan buys, so it needs newer figures than the screen, whose prices are updated separately. */
@@ -108,6 +111,7 @@ const built = process.argv.includes('--built')
 
 const clients = new Set<ServerResponse>()
 const phones = new Set<ServerResponse>()
+const counted = { coins: null as CoinCounts | null }
 const screen = { stale: true }
 const changed = () => {
   screen.stale = true
@@ -351,6 +355,7 @@ function briefingFor(coin: Candidate, { pct, trades, limitPct }: DeskSnapshot['f
   }
 }
 const desk: Desk = new Desk({
+  whyWait: () => whyTestsFirst(),
   live,
   tryouts,
   costPct: roundTripCostPct,
@@ -598,6 +603,64 @@ async function askForIdeas() {
   const ideas = await judges.suggestExits(infos, tests, desk.settings)
   if (ideas) await store.saveIdeas(ideas, now)
 }
+const TESTS_AGAIN_MS = 6 * 60 * 60_000
+/** So long new paper buys wait for the first tests. Something may be wrong with them after that. */
+const TESTS_PATIENCE_MS = 10 * 60_000
+const backtests = {
+  state: 'waiting' as BacktestPage['state'],
+  last: null as BacktestRun | null,
+  startedAt: 0,
+  run: null as ChildProcess | null,
+}
+/** Before anything is bought on paper, every strategy is tested on every coin that was found. */
+async function backtestAll() {
+  const now = Date.now()
+  if (backtests.run || !database || !store.health.isUp) return
+  if (backtests.startedAt && now - backtests.startedAt < TESTS_AGAIN_MS) return
+  backtests.startedAt = now
+  backtests.state = 'running'
+  backtests.last = await store.backtestRun().catch(() => null)
+  backtests.run = spawn(process.execPath, ['server/backtests.ts'], {
+    ...{ stdio: 'ignore', windowsHide: true },
+  })
+  const ended = async (isGood: boolean) => {
+    backtests.run = null
+    backtests.last = (await store.backtestRun().catch(() => null)) ?? backtests.last
+    backtests.state = isGood ? 'done' : 'failed'
+    const { last } = backtests
+    if (isGood && last)
+      desk.say(
+        ...(['desk', 'good'] as const),
+        `Backtests done: ${last.trades.toLocaleString('en-US')} trades on ${last.coins} coins.`,
+      )
+    else desk.say('desk', 'warn', 'The backtests did not finish. The last saved results are used.')
+  }
+  backtests.run.on('error', () => void ended(false))
+  backtests.run.on('close', (code) => void ended(code === 0))
+}
+const whyTestsFirst = (): string | null =>
+  database &&
+  (backtests.state === 'waiting' || (backtests.state === 'running' && !backtests.last)) &&
+  Date.now() - startedAt < TESTS_PATIENCE_MS
+    ? 'The strategies are tested on past prices first. Stops keep working.'
+    : null
+setInterval(() => void backtestAll(), 5_000)
+/** Coins the feed shows and rates high enough. Those it filters out never get here. */
+const listForTests = () =>
+  store
+    .listForTests(
+      marketFeed.current.coins
+        .filter(({ priority }) => priority >= LEAST_PRIORITY)
+        .map(({ mint, symbol, priority }) => ({ mint, symbol, priority })),
+    )
+    .catch(() => {})
+const countCoins = async () => {
+  counted.coins = await store.coinCounts().catch(() => counted.coins)
+  changed()
+}
+setInterval(() => void listForTests().then(countCoins), 60_000)
+setTimeout(() => void countCoins(), 5_000)
+
 /**
  * Every strategy is tested again once a day. In a process of its own, because it calculates for a
  * while and a stop-loss must never wait for that.
@@ -840,6 +903,7 @@ const others = () => ({
   briefing: { score: trials.briefing, isUsed: !isBriefingWorse(trials.briefing) },
   saved: saved.rows,
   database: store.health,
+  coinCounts: counted.coins,
   launchpads: pads.rows,
   terminal: terminal.state,
   live: live.state,
@@ -1115,6 +1179,10 @@ async function answer(req: IncomingMessage, res: ServerResponse, isPhone: boolea
       )
     if (req.method === 'GET' && name === 'wallets') return json(res, 200, await walletRows())
     if (req.method === 'GET' && name === 'phone') return json(res, 200, phoneDoor.state)
+    if (req.method === 'GET' && name === 'backtests')
+      return json(res, 200, {
+        ...{ run: backtests.last, coins: await store.testedCoins(), state: backtests.state },
+      } satisfies BacktestPage)
     if (req.method === 'GET' && name === 'tests') return json(res, 200, await store.testResults())
     if (req.method === 'GET' && name === 'result-versions')
       return json(res, 200, await store.resultVersions())

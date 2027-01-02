@@ -27,6 +27,7 @@ import { ownQuestion } from './migrations/0020_own_question.ts'
 import { agentPicks } from './migrations/0021_picks.ts'
 import { agentExams } from './migrations/0022_agent_exams.ts'
 import { wayOfSelling } from './migrations/0023_way_of_selling.ts'
+import { backtests } from './migrations/0024_backtests.ts'
 import type { Tables } from './tables.ts'
 
 export type Database = Kysely<Tables>
@@ -99,6 +100,7 @@ export const MIGRATIONS = {
   '0021_picks': agentPicks,
   '0022_agent_exams': agentExams,
   '0023_way_of_selling': wayOfSelling,
+  '0024_backtests': backtests,
 }
 
 export async function migrate(

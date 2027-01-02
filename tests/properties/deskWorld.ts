@@ -51,6 +51,7 @@ export class DeskWorld {
   command: unknown = null
   openPage: string | null = null
   costPct: DeskDeps['costPct'] = async () => 1
+  whyWait: () => string | null = () => null
   /** Most rules about models only matter while they decide. */
   trader: Settings['trader'] = 'ai'
   store = new Store(':memory:')
@@ -104,6 +105,7 @@ export class DeskWorld {
       usage: this.usage,
       now: () => this.now,
       costPct: (mint, usd) => this.costPct!(mint, usd),
+      whyWait: () => this.whyWait(),
       isProven: () => this.isProven,
       engine: {
         ...real,

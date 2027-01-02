@@ -45,6 +45,10 @@ import { resultVersions, saveVersion } from './db/resultVersions.ts'
 import type { VersionResults } from '../shared/resultVersions.ts'
 import { testResults, testedAt } from './db/labResults.ts'
 import { periodResults } from './db/periods.ts'
+import { coinCounts, lastRun, listCoins, testedCoins } from './db/backtests.ts'
+import type { ListedCoin } from './db/backtests.ts'
+import type { CoinCounts } from '../shared/types.ts'
+import type { BacktestRun, TestedCoin } from '../shared/backtests.ts'
 import type { PeriodResult } from '../shared/periods.ts'
 import { briefingScore, modelPairs, modelScores, openQuestions, trialScores } from './db/models.ts'
 import type { TrialQuestion } from './agents/judges.ts'
@@ -770,6 +774,18 @@ export class Store {
   }
   async testResults(): Promise<TestResult[]> {
     return this.#database ? testResults(this.#database) : []
+  }
+  async listForTests(coins: ListedCoin[]): Promise<void> {
+    if (this.#database) await listCoins(this.#database, coins, Date.now())
+  }
+  async coinCounts(): Promise<CoinCounts | null> {
+    return this.#database ? coinCounts(this.#database) : null
+  }
+  async backtestRun(): Promise<BacktestRun | null> {
+    return this.#database ? lastRun(this.#database) : null
+  }
+  async testedCoins(): Promise<TestedCoin[]> {
+    return this.#database ? testedCoins(this.#database) : []
   }
   async periodResults(): Promise<PeriodResult[]> {
     return this.#database ? periodResults(this.#database) : []

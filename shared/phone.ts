@@ -12,7 +12,7 @@ export interface PhoneState {
 /** What a phone may read. Everything else, such as followed wallets and reports, stays on the computer. */
 export const PHONE_READS = new Set([
   ...['stream', 'analytics', 'desk-history', 'decision-history', 'tests', 'result-versions'],
-  ...['exams', 'improvements', 'periods', 'models', 'model-pairs', 'backtest'],
+  ...['exams', 'improvements', 'periods', 'models', 'model-pairs', 'backtest', 'backtests'],
 ])
 
 /** The desk as a phone sees it, without wallets, folders and sign-ins. */

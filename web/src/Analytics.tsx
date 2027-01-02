@@ -1,3 +1,4 @@
+import { Backtests } from './Backtests.tsx'
 import { RULES } from '../../shared/playbook.ts'
 import { useEffect, useState } from 'react'
 import { Briefings, Health, PoolChart, WalletResults } from './History.tsx'
@@ -93,6 +94,7 @@ function Table({ head, rows }: { head: string[]; rows: { key: string; cells: Rea
 }
 const TOPICS = {
   overview: 'Overview',
+  backtests: 'Backtests: which strategy wins',
   pool: 'Paper pool and holding BTC or SOL',
   traders: 'Bot or AI: who trades better',
   outcomes: 'Trade outcomes and projections',
@@ -635,6 +637,9 @@ export function Analytics({ desk, theme }: { desk: DeskSnapshot; theme: string }
         {headline(report)}
       </h2>
       <Totals report={report} />
+      <Section anchor="backtests">
+        <Backtests />
+      </Section>
       <Section anchor="traders">
         <TraderResults traders={desk.traders} />
       </Section>

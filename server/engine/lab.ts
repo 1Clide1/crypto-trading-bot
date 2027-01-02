@@ -311,7 +311,7 @@ export function measure(trades: LabTrade[], seed = 1, surePct: number = USUAL_SU
   }
 }
 /** The average without the coins that made the most. */
-function averageWithoutBest(trades: LabTrade[]): number {
+export function averageWithoutBest(trades: LabTrade[]): number {
   const coins = [...Map.groupBy(trades, ({ mint }) => mint).values()].toSorted(
     (left, right) =>
       right.reduce((sum, { resultPct }) => sum + resultPct, 0) -

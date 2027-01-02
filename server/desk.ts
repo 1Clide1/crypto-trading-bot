@@ -134,6 +134,8 @@ export interface DeskDeps {
   engine: Engine
   store: Store
   usage: UsageTracker
+  /** Why the desk buys nothing by itself yet. Stops, and what the user buys, never wait for it. */
+  whyWait?: () => string | null
   /** What new prices are compared with. Missing: the one of the app. */
   guard?: Pick<PriceGuard, 'remember'>
   /** What the desk has measured itself, for a question about this coin. */
@@ -743,9 +745,12 @@ export class Desk {
     this.control === 'agents' &&
     this.pausedUntil === null &&
     this.#scanning !== this.#abort &&
-    this.#deps.store.canBuy
+    this.#deps.store.canBuy &&
+    !this.#deps.whyWait?.()
   /** Puts the coin on screen through the same filters, judges and limits as any other. */
   async #considerOpenCoin(signal: AbortSignal): Promise<string> {
+    const testsFirst = this.#deps.whyWait?.()
+    if (testsFirst) return testsFirst
     const mint = this.#deps.terminal.state.coin?.details.mint
     const coin = (await this.#deps.coins.byMint(mint ? [mint] : [], signal))[0]
     return coin ? this.#consider(coin, signal) : 'No market data for this coin yet'
@@ -1091,6 +1096,8 @@ export class Desk {
           'scanning',
           'Waiting for the database. Stops keep working; nothing is bought.',
         )
+      const testsFirst = this.#deps.whyWait?.() ?? null
+      if (testsFirst) return this.#set('scanning', testsFirst)
       const { maxOpenCoins } = this.settings
       if (this.positions.length >= maxOpenCoins)
         return this.#set('holding', `${maxOpenCoins} trades are open, which is the most at once.`)
@@ -1919,6 +1926,7 @@ export class Desk {
     | 'briefing'
     | 'pictures'
     | 'viewOnly'
+    | 'coinCounts'
     | 'systemCheck'
     | 'saved'
     | 'local'

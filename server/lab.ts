@@ -317,7 +317,7 @@ export function versionOf(
 
 const ESTABLISHED = { lowestUsd: ESTABLISHED_MCAP_USD, days: ESTABLISHED_DAYS, isOnce: false }
 /** Trades needed in both backtests, the blind test and the future. Longer trades are fewer and wilder. */
-const GROUPS: Group[] = [
+export const GROUPS: Group[] = [
   {
     ...{ title: 'Hourly: trades within a day', style: 'day' },
     strategies: [...DAY_STRATEGIES, ...IDEA_STRATEGIES],
@@ -608,7 +608,7 @@ export async function improve(
   await saveAttempt(database, own, attempt, now)
   return attempt
 }
-const idOf = (name: string) => `lab-${name.split(':')[0]!.toLowerCase()}`
+export const idOf = (name: string) => `lab-${name.split(':')[0]!.toLowerCase()}`
 
 if (import.meta.main) {
   const config = databaseConfig()

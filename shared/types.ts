@@ -1131,6 +1131,14 @@ export interface FeedEvent {
   mint?: string
 }
 
+export interface CoinCounts {
+  /** Every coin the app ever met. */
+  found: number
+  /** Those that were shown in the feed and not filtered out. */
+  kept: number
+  /** Kept coins with saved candles, which backtests need. */
+  withHistory: number
+}
 export interface DeskSnapshot {
   /** This page is on a phone, which can look and change nothing. */
   viewOnly: boolean
@@ -1186,6 +1194,8 @@ export interface DeskSnapshot {
   candidates: ScoredCandidate[]
   rejections: Rejection[]
   scannedTotal: number
+  /** Different coins, all time. null: not read yet. */
+  coinCounts: CoinCounts | null
   decisions: Decision[]
   trades: Trade[]
   feed: FeedEvent[]

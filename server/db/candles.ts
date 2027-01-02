@@ -113,11 +113,15 @@ export async function historiesNeeded(
     cross join (values (5), (60), (1440)) as sizes (minutes)
     left join candle_series as series
       on series.mint = coins.mint and series.minutes = sizes.minutes
-    -- Smaller coins were only met on the way, and are never traded.
-    where exists (select from prices where prices.mint = coins.mint and prices.mcap_usd >= 1000000)
+    left join backtest_coins as tested on tested.mint = coins.mint
+    -- Others were only met on the way, and are never traded.
+    where (tested.mint is not null or exists (
+        select from prices where prices.mint = coins.mint and prices.mcap_usd >= 1000000))
       and coins.mint <> all(${waiting}::text[])
       and (series.read_at is null or series.read_at < ${new Date(readBefore)})
-    order by series.read_at is not null, sizes.minutes desc, coins.first_seen_at, coins.mint
+    -- What is tested comes first, and of that what the app rates highest.
+    order by series.read_at is not null, tested.mint is null, sizes.minutes desc,
+      tested.priority desc nulls last, coins.first_seen_at, coins.mint
     limit ${most}`.execute(database)
   return rows.map(({ mint, minutes, read_at, oldest, newest }) => ({
     ...{ mint, minutes, readAt: read_at?.getTime() ?? null },

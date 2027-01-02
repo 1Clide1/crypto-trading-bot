@@ -30,7 +30,32 @@ export function Coins({ desk }: { desk: DeskSnapshot }) {
   const [address, setAddress] = useState('')
   const study = (mint: string | null) => run(() => post('desk/study', { mint }))
   return (
-    <Panel title="Coins" side={`${desk.scannedTotal.toLocaleString()} checked`}>
+    <Panel
+      title="Coins"
+      side={
+        desk.coinCounts
+          ? `${desk.coinCounts.found.toLocaleString()} different coins found`
+          : undefined
+      }
+    >
+      {desk.coinCounts && (
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-2 px-4 pb-3 text-[13px]">
+          {[
+            ['Kept, not filtered out', desk.coinCounts.kept],
+            ['Filtered out', desk.coinCounts.found - desk.coinCounts.kept],
+            ['Kept, with price history', desk.coinCounts.withHistory],
+            ['Looks since the start', desk.scannedTotal],
+          ].map(([name, count]) => (
+            <div key={name}>
+              <dt className="text-soft">{name}</dt>
+              <dd className="text-base font-semibold">{count!.toLocaleString()}</dd>
+            </div>
+          ))}
+          <p className="col-span-2 text-soft">
+            The same coin is looked at again every few minutes, so there are more looks than coins.
+          </p>
+        </dl>
+      )}
       <form
         className="pc-only px-4 pb-3"
         onSubmit={(event) => {
@@ -128,7 +153,7 @@ export function Coins({ desk }: { desk: DeskSnapshot }) {
         {desk.rejections.length > 0 && (
           <details className="border-t border-line px-4 py-2 text-[13px]">
             <summary className="cursor-pointer font-medium">
-              Turned down ({desk.rejections.length} most recent)
+              Turned down lately (the newest {desk.rejections.length}, more are not kept here)
             </summary>
             <ul className="mt-1">
               {desk.rejections.slice(0, 60).map((rejection) => (

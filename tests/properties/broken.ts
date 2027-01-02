@@ -2028,6 +2028,55 @@ export const BROKEN: Broken[] = [
     `...{ ...live },`,
     'tests/start',
   ),
+  broken(
+    'No risk is shown with too few simulated trades',
+    'server/engine/edge.ts',
+    `if (trades.length < MONTE_CARLO_TRADES) return null`,
+    `if (!trades.length) return null`,
+    'backtests',
+  ),
+  broken(
+    'The risk is drawn from whole days',
+    'server/engine/edge.ts',
+    `Math.floor(openedAt / DAY_MS)).values()]`,
+    `openedAt + Math.random()).values()]`,
+    'backtests',
+  ),
+  broken(
+    'A strategy that lives from three coins is not promising',
+    'server/engine/edge.ts',
+    `&& (withoutBestPct ?? 0) > 0 ?`,
+    `?`,
+    'backtests',
+  ),
+  broken(
+    'Trying many strategies makes none of them look sure',
+    'server/engine/edge.ts',
+    `100 - 2.5 / strategiesTried`,
+    `100 - 2.5 * strategiesTried`,
+    'backtests',
+  ),
+  broken(
+    'A backtest counts a trade only when its whole time has passed',
+    'server/backtests.ts',
+    `<= endOf.get(bars)!`,
+    `< Infinity`,
+    'backtests',
+  ),
+  broken(
+    'Results from before a coin was found are kept apart',
+    'server/backtests.ts',
+    `openedAt >= (listed.get(mint) ?? Infinity)`,
+    `openedAt >= 0`,
+    'backtests',
+  ),
+  broken(
+    'Backtests come before the first paper trade',
+    'server/desk.ts',
+    `if (testsFirst) return this.#set('scanning', testsFirst)`,
+    ``,
+    'backtests',
+  ),
 ]
 
 /** Breaks the rule numbered BREAK while the file is loaded. Nothing on disk changes. */

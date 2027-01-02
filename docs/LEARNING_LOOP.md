@@ -4,6 +4,7 @@ The user's message of 30 December 2026, as sent. What they changed afterwards co
 
 ## Changed since
 
+- 2027-01-01: backtests are the first work of the loop and come before paper trading. Every strategy is tested with trades of up to a day, a week, a month, three months and a year.
 - **One pool of $100, one strategy at a time, refilled when it is empty.** This replaces the $300, "never refill or reset it", and "only I can start a new one".
   - The pool is the only paper money in the app. It carries through every strategy switch.
   - The screen shows one strategy: the active one. When the app switches, the name changes in place with a short, smooth transition that says from what, to what and why. It respects the reduced-motion setting.
