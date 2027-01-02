@@ -32,7 +32,7 @@ export function Coins({ desk }: { desk: DeskSnapshot }) {
   return (
     <Panel title="Coins" side={`${desk.scannedTotal.toLocaleString()} checked`}>
       <form
-        className="px-4 pb-3"
+        className="pc-only px-4 pb-3"
         onSubmit={(event) => {
           event.preventDefault()
           void study(address.trim()).then((ok) => ok && setAddress(''))
@@ -117,7 +117,7 @@ export function Coins({ desk }: { desk: DeskSnapshot }) {
                       <p className="text-soft">{part.detail}</p>
                     </div>
                   ))}
-                  <Button className="mt-3" onClick={() => void study(coin.mint)}>
+                  <Button className="pc-only mt-3" onClick={() => void study(coin.mint)}>
                     Study only this coin
                   </Button>
                 </div>

@@ -60,7 +60,7 @@ export function View({ desk, theme }: { desk: DeskSnapshot; theme: string }) {
               : detail}
           </p>
         </div>
-        <span data-guide="take-over">
+        <span data-guide="take-over" className="pc-only">
           <Button
             look={mine ? 'solid' : 'main'}
             disabled={busy || !desk.running}

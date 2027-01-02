@@ -93,6 +93,8 @@ import { roundTripCostPct } from './live/jupiter.ts'
 import { savedKey } from './live/savedKey.ts'
 import { openWallet } from './live/wallet.ts'
 import { Desk } from './desk.ts'
+import { PhoneDoor } from './phone.ts'
+import { forPhone } from '../shared/phone.ts'
 
 /** A scan buys, so it needs newer figures than the screen, whose prices are updated separately. */
 const SCAN_AGE_MS = 30_000
@@ -104,6 +106,7 @@ const HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`])
 const built = process.argv.includes('--built')
 
 const clients = new Set<ServerResponse>()
+const phones = new Set<ServerResponse>()
 const screen = { stale: true }
 const changed = () => {
   screen.stale = true
@@ -825,9 +828,9 @@ type Named = Pick<ReturnType<Desk['snapshot']>, 'positions' | 'trades' | 'decisi
 const namedOn = ({ positions, trades, decisions, rejections }: Named) => [
   ...new Set([positions, trades, decisions, rejections].flat().map(({ mint }) => mint)),
 ]
-const snapshot = () => {
+const snapshot = (): DeskSnapshot => {
   const own = desk.snapshot()
-  return { ...own, pictures: picturesOf(namedOn(own)), ...others() }
+  return { ...own, viewOnly: false, pictures: picturesOf(namedOn(own)), ...others() }
 }
 const others = () => ({
   marketFeed: marketFeed.current,
@@ -995,6 +998,8 @@ const actions: Record<string, (body: Body) => unknown> = {
     if (!isKnown) desk.updateSettings({ ...desk.settings, localFolders: [...localFolders, folder] })
     await locals.look(true)
   },
+  'phone/open': () => phoneDoor.open(),
+  'phone/close': () => phoneDoor.close(),
   'models/refresh': () => signIns.refresh(),
   'models/sign-in': (body) => signIns.start(provider.parse(body['provider'])),
   'models/test': (body) => signIns.test(provider.parse(body['provider'])),
@@ -1019,11 +1024,14 @@ async function walletRows(): Promise<{
   return { rows, waiting: walletWatch.waiting, problem }
 }
 
+const asEvent = (now: DeskSnapshot) => `data: ${JSON.stringify(now)}\n\n`
 function sendUpdate() {
-  if (!screen.stale || !clients.size) return
+  if (!screen.stale || !(clients.size + phones.size)) return
   screen.stale = false
-  const data = `data: ${JSON.stringify(snapshot())}\n\n`
-  for (const client of clients) client.write(data)
+  const now = snapshot()
+  for (const client of clients) client.write(asEvent(now))
+  if (!phones.size) return
+  for (const phone of phones) phone.write(asEvent(forPhone(now)))
 }
 setInterval(sendUpdate, 500)
 
@@ -1054,9 +1062,18 @@ const vite = built
 async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
   // Only this machine's own page may talk to the desk, even if another site tries.
   if (!HOSTS.has(req.headers.host ?? '')) return void res.writeHead(403).end()
+  return answer(req, res, false)
+}
+const phoneDoor = new PhoneDoor({
+  port: PORT + 2,
+  answer: (req, res) => void answer(req, res, true),
+  watching: () => phones.size,
+})
+
+async function answer(req: IncomingMessage, res: ServerResponse, isPhone: boolean): Promise<void> {
   const url = new URL(req.url ?? '/', `http://localhost:${PORT}`)
   if (!url.pathname.startsWith('/api/')) {
-    if (vite) return vite.middlewares(req, res)
+    if (vite && !isPhone) return vite.middlewares(req, res)
     const root = join(process.cwd(), 'dist')
     const file = normalize(join(root, url.pathname === '/' ? 'index.html' : url.pathname))
     if (!file.startsWith(root + sep)) return void res.writeHead(403).end()
@@ -1074,10 +1091,11 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   try {
     if (req.method === 'GET' && name === 'stream') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' })
-      res.write(`data: ${JSON.stringify(snapshot())}\n\n`)
-      clients.add(res)
+      const watchers = isPhone ? phones : clients
+      res.write(asEvent(isPhone ? forPhone(snapshot()) : snapshot()))
+      watchers.add(res)
       void marketFeed.refresh()
-      return void req.on('close', () => clients.delete(res))
+      return void req.on('close', () => watchers.delete(res))
     }
     if (req.method === 'GET' && name === 'analytics') return json(res, 200, desk.analytics())
     if (req.method === 'GET' && name === 'desk-history')
@@ -1098,6 +1116,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
         await locals.search((url.searchParams.get('words') ?? '').slice(0, 100)),
       )
     if (req.method === 'GET' && name === 'wallets') return json(res, 200, await walletRows())
+    if (req.method === 'GET' && name === 'phone') return json(res, 200, phoneDoor.state)
     if (req.method === 'GET' && name === 'tests') return json(res, 200, await store.testResults())
     if (req.method === 'GET' && name === 'result-versions')
       return json(res, 200, await store.resultVersions())
@@ -1162,6 +1181,7 @@ const exit = { started: false }
 async function shutdown() {
   if (exit.started) return
   exit.started = true
+  void phoneDoor.close()
   desk.shutdown()
   // Closing paper trades also sells real coins; that has to finish before the key is gone.
   live.disable()

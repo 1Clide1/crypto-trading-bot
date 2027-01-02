@@ -75,7 +75,7 @@ export function Switch({
           aria-label={nameOf(provider, desk)}
           type="checkbox"
           role="switch"
-          className="switch"
+          className="switch pc-only"
           checked={enabled}
           disabled={busy}
           onChange={(event) =>
@@ -98,6 +98,7 @@ function SignIn({ provider, desk }: { provider: ProviderId; desk: DeskSnapshot }
     <div className="mt-2">
       <Button
         look="main"
+        className="pc-only"
         disabled={busy || waiting}
         onClick={() => void run(() => post('models/sign-in', { provider }))}
       >

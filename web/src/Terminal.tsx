@@ -645,7 +645,7 @@ function CoinPage({
           onClick={() =>
             void run(() => post('coin/save', { mint, symbol, name, isSaved: !isSaved }))
           }
-          className="ml-auto min-h-9 rounded-full bg-well px-3 text-[14px] font-medium"
+          className="pc-only ml-auto min-h-9 rounded-full bg-well px-3 text-[14px] font-medium"
         >
           {isSaved ? '★ Saved' : '☆ Save this coin'}
         </button>
@@ -679,7 +679,11 @@ function CoinPage({
             </button>
           ))}
         </div>
-        <div role="group" aria-label="How far back" className="flex flex-wrap items-center gap-1">
+        <div
+          role="group"
+          aria-label="How far back"
+          className="pc-only flex flex-wrap items-center gap-1"
+        >
           {RANGE_NAMES.map((id) => (
             <button
               key={id}
@@ -732,7 +736,7 @@ function CoinPage({
           </div>
         ))}
       </dl>
-      <div className="mt-3 flex flex-wrap items-center gap-3">
+      <div className="pc-only mt-3 flex flex-wrap items-center gap-3">
         <button
           type="button"
           data-target="buy"

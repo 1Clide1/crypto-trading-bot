@@ -1127,6 +1127,8 @@ export interface FeedEvent {
 }
 
 export interface DeskSnapshot {
+  /** This page is on a phone, which can look and change nothing. */
+  viewOnly: boolean
   /** Whether the bot or the models trade better. */
   traders: Traders
   mode: DeskMode

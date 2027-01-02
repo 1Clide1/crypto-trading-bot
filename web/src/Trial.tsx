@@ -26,7 +26,7 @@ export function Trial({ desk }: { desk: DeskSnapshot }) {
             ? `The trial is over. Trading on paper goes on, with a report every week.`
             : `Day ${day} of ${TRIAL_DAYS}. ${day <= PAPER_DAYS ? 'Play money only.' : 'The second week. Real money stays off unless you turn it on yourself.'}`}
       </p>
-      <div className="flex flex-wrap gap-2">
+      <div className="pc-only flex flex-wrap gap-2">
         {day === null ? (
           <Button
             look="main"

@@ -180,16 +180,25 @@ function Bar({
       )}
       <div className="desk-actions flex flex-wrap gap-2">
         {desk.running ? (
-          <Button disabled={busy} onClick={() => void run(() => post('desk/stop'))}>
+          <Button
+            className="pc-only"
+            disabled={busy}
+            onClick={() => void run(() => post('desk/stop'))}
+          >
             Stop
           </Button>
         ) : (
-          <Button look="main" disabled={busy} onClick={begin}>
+          <Button look="main" className="pc-only" disabled={busy} onClick={begin}>
             Start agents
           </Button>
         )}
         {desk.positions.length > 0 && (
-          <Button look="danger" disabled={busy} onClick={() => void run(() => post('desk/kill'))}>
+          <Button
+            look="danger"
+            className="pc-only"
+            disabled={busy}
+            onClick={() => void run(() => post('desk/kill'))}
+          >
             Close everything
           </Button>
         )}
@@ -216,7 +225,7 @@ function Bar({
             )}
           </svg>
         </Button>
-        <Button onClick={onSettings}>Settings</Button>
+        <Button onClick={onSettings}>{desk.viewOnly ? 'Analytics' : 'Settings'}</Button>
       </div>
       <Problem>{error}</Problem>
     </header>
@@ -241,10 +250,18 @@ function App() {
     setTheme(next)
   }
   return (
-    <main className="mx-auto flex min-h-full max-w-[1800px] flex-col gap-2 overflow-x-clip p-3">
+    <main
+      data-view-only={desk.viewOnly || undefined}
+      className="mx-auto flex min-h-full max-w-[1800px] flex-col gap-2 overflow-x-clip p-3"
+    >
       {!online && (
         <p role="alert" className="rounded-2xl bg-pink px-4 py-2 font-semibold text-on-fill">
           Lost contact with the desk. Figures below are out of date.
+        </p>
+      )}
+      {desk.viewOnly && (
+        <p className="rounded-2xl bg-well px-4 py-2">
+          You are watching from a phone. Trades and settings are changed on the computer.
         </p>
       )}
       <Bar desk={desk} theme={theme} onTheme={flip} onSettings={() => setTab('Analytics')} />

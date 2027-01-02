@@ -207,7 +207,7 @@ function Held({ position, desk }: { position: Position; desk: DeskSnapshot }) {
       <Expected {...(position.projection ? { projection: position.projection } : {})} />
       {info && position.strategy !== desk.pool.strategy && <Plan info={info} stopPct={stop} />}
       <Button
-        className="mt-2"
+        className="pc-only mt-2"
         disabled={busy}
         onClick={() => void run(() => post('desk/close', { id: position.id }))}
       >

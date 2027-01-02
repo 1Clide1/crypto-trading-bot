@@ -1908,6 +1908,7 @@ export class Desk {
     | 'trialScores'
     | 'briefing'
     | 'pictures'
+    | 'viewOnly'
     | 'systemCheck'
     | 'saved'
     | 'local'

@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { DeskSnapshot } from '../shared/types.ts'
+import { forPhone } from '../shared/phone.ts'
 
 const folder = mkdtempSync(join(tmpdir(), 'desk-start-'))
 const running: ReturnType<typeof spawn>[] = []
@@ -84,6 +85,22 @@ describe('starting the app', () => {
     const message = await readMessage('')
     void reader.cancel()
     const desk = JSON.parse(message.slice('data: '.length)) as DeskSnapshot
+
+    const secret = 'only-for-this-computer'
+    const shown = forPhone({
+      ...desk,
+      live: { ...desk.live, address: secret, problem: secret },
+      local: { ...desk.local, problem: secret, loaded: secret },
+      signIns: { ...desk.signIns, grok: { ...desk.signIns.grok, url: secret } },
+      settings: {
+        ...desk.settings,
+        ...{ localEngine: secret, localFolders: [secret], walletChannels: [secret] },
+        localModel: `C:\\${secret}\\model.gguf`,
+      },
+    })
+    expect(JSON.stringify(shown)).not.toContain(secret)
+    expect(shown).toMatchObject({ viewOnly: true, settings: { localModel: 'model.gguf' } })
+    expect(desk.viewOnly).toBe(false)
     expect(desk.database).toMatchObject({ isUp: false })
     expect(desk.database.problem).toBeTruthy()
     expect(desk.live).toMatchObject({ enabled: false, address: null })

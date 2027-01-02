@@ -6,6 +6,7 @@ import { describePlan, playbook } from '../../shared/playbook.ts'
 import { Analytics, TraderResults } from './Analytics.tsx'
 import { CloudModels } from './CloudModels.tsx'
 import { Launchpads } from './Launchpads.tsx'
+import { Phone } from './Phone.tsx'
 import { RealMoney } from './RealMoney.tsx'
 import { SystemCheck } from './SystemCheck.tsx'
 import { Wallets } from './Wallets.tsx'
@@ -497,9 +498,12 @@ const TABS = [
   'Trading',
   'Agents and usage',
   'Real money',
+  'Phone',
   'System check',
 ] as const
 export type Tab = (typeof TABS)[number]
+/** The other pages are for changing things, or show what stays on the computer. */
+const PHONE_TABS: readonly Tab[] = ['Analytics']
 /** Pages that the tour of the first start shows as a whole. */
 const GUIDED: Partial<Record<Tab, string>> = {
   ...{ Launchpads: 'launchpads', Trading: 'trading', 'Real money': 'real-money' },
@@ -513,6 +517,7 @@ export function Settings(props: {
   onClose: () => void
 }) {
   const ref = useRef<HTMLDialogElement>(null)
+  const tabs = props.desk.viewOnly ? PHONE_TABS : TABS
   useEffect(() => ref.current?.showModal(), [])
   useEffect(() => {
     ref.current
@@ -527,6 +532,7 @@ export function Settings(props: {
     Trading: <Trading desk={props.desk} />,
     'Agents and usage': <Models desk={props.desk} />,
     'Real money': <RealMoney desk={props.desk} />,
+    Phone: <Phone />,
     'System check': <SystemCheck desk={props.desk} />,
   }
   return (
@@ -545,24 +551,24 @@ export function Settings(props: {
           aria-label="Settings"
           className="flex min-w-0 flex-1 gap-1 overflow-x-auto p-1"
           onKeyDown={(event) => {
-            const index = TABS.indexOf(props.tab)
+            const index = tabs.indexOf(props.tab)
             const next =
               event.key === 'Home'
                 ? 0
                 : event.key === 'End'
-                  ? TABS.length - 1
+                  ? tabs.length - 1
                   : event.key === 'ArrowRight'
-                    ? (index + 1) % TABS.length
+                    ? (index + 1) % tabs.length
                     : event.key === 'ArrowLeft'
-                      ? (index + TABS.length - 1) % TABS.length
+                      ? (index + tabs.length - 1) % tabs.length
                       : null
             if (next === null) return
             event.preventDefault()
-            props.onTab(TABS[next]!)
+            props.onTab(tabs[next]!)
             event.currentTarget.querySelectorAll('button')[next]?.focus()
           }}
         >
-          {TABS.map((tabName) => (
+          {tabs.map((tabName) => (
             <button
               key={tabName}
               type="button"

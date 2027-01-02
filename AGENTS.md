@@ -41,6 +41,7 @@
 - Agents may adjust only the order of the feed and the search filters, in `server/agents/tuning.ts`. Safety filters can get stricter than the user set them, never looser.
 - A coin is bought once, by one strategy, and never again, whatever the result. That also goes for the next pool. Only when the user starts again does a new record begin.
 - Profits are sold in several slices (clipping). A stop-loss sells everything at once.
+- A phone can only look (`server/phone.ts`): on the home network, with the code from the app, and off at every start. It reads only what is in `PHONE_READS`, through `forPhone`, and never wallets, folders or sign-ins. A control that changes something gets the class `pc-only`.
 - `null` means unknown. Never turn it into zero, and never show an estimate as a measurement.
 
 ## How this project is built
@@ -54,11 +55,11 @@
 - Paired models work at the same time, each on a different part of the app, never both on the same work. While one tests the app, the other builds or tests another part. The code reviewer and its helper divide a commit before they start, and the reviewer puts the results together. Heavy runs still take turns, so the PC stays usable.
 - The plan is `docs/LEARNING_LOOP.md`. Its "Changed since" list wins over the rest.
 - Claude leads in the main thread. The Grok that builds is the thread "Grok (paired with Claude)", and no other. It builds separate parts at the same time, in its own copy of the code, so the two never edit the same files. Claude checks and runs Grok's work before using it.
-- The code reviewer thread tests rules with made-up cases (`tests/properties`) and watches the running app. It judges the code only when asked, once every commit of a batch is made and ready to push. It does not judge work in progress.
+- The code reviewer thread tests rules with made-up cases (`tests/properties`) and watches the running app. It judges the code only when asked, once every commit of a batch is made and ready for `main`. It does not judge work in progress.
 - One request names one commit. The answer is APPROVED or NOT APPROVED with what must change. After fixes, only the changes and what they touch are checked again. If a batch is not approved, everything is fixed and it goes back to the reviewer, as often as it takes. The user has said yes to that for good and is not asked again.
-- Nothing is pushed to GitHub until the code reviewer has approved that exact commit. What it finds is fixed first, with a test that failed before the fix.
+- `learning-loop` is the testing branch. It gets every commit right away, also on GitHub, once the tests of what changed pass and the commit was searched for secrets and personal details.
+- `main` gets nothing until the code reviewer has approved that exact commit. What it finds is fixed first, with a test that failed before the fix. Then the approved commit goes to `main`, with a version number and a tag.
 - After the reviewer has approved a batch, the main thread brings README.md up to date: what the app does, how it works and how to run it, with pictures and GIFs of the real app where they help. That commit may only change documents and pictures, so it needs no second review.
-- Work happens on `learning-loop`. A finished, approved step goes to `main` with a version number and a tag.
 - One commit for one change, with every file that belongs to it: code, tests, broken rules, documents, pictures and the version number. No separate commits for parts of the same change, so there are few commits. Changes that have nothing to do with each other stay apart.
 - The repository becomes public once the first approved version is pushed, and GitHub Actions stays switched off. Everything pushed can be read and copied by anyone, forever. Before every push, look for keys, passwords, wallet addresses, e-mail addresses, folder names of this PC and pictures that show any of them.
 - Commits use the owner's GitHub no-reply address, never a personal one.
@@ -103,7 +104,7 @@ The three X posts the user linked are inspiration, not requirements. The Jev mod
 - The main thread works without stopping until everything that was asked for is done, or until one of its own limits is 98% used. It does not slow down or pause earlier to save usage; the warnings at 80% and 90% still come.
 - Every thread, main or paired, works until one of its limits is 98% used. Then it commits what it has, says what is open, waits, and goes on by itself 30 seconds after the reset if its session is still open. This repeats until everything is done.
 - When a thread is at 98% and another model has usage left, that model takes over the open work until the reset. Before 98%, the thread hands it a note: the commit, what is open, which files it now owns, and what it may not touch. After the reset the first thread checks that work and takes its files back. With no other model available, the work waits.
-- A takeover changes no other rule: no model approves its own work, nothing is pushed before the code reviewer approved it, and work about money, stops and secrets waits for the strong model.
+- A takeover changes no other rule: no model approves its own work, nothing goes to `main` before the code reviewer approved it, and work about money, stops and secrets waits for the strong model.
 - Do not stop between prompts while something that was asked for is still open. Go on with the next step while a review or a long check runs. Stop only for a suggestion that would make the request genuinely much better, or for what only the user can do.
 - `docs/PROGRESS.md` lists everything that was asked for and where it stands. Bring it up to date with every batch.
 - When the app is tested, the user can watch: open it in the preview of the thread and show pictures there, not only in a hidden browser.
@@ -112,7 +113,7 @@ The three X posts the user linked are inspiration, not requirements. The Jev mod
 
 ## Testing and review
 
-- While building, a thread runs only the tests that cover what it changed (`npx vitest related --run <files>`), and `tests/broken.test.ts` when the text of a broken rule may have changed. The whole `npm run check` runs once for a batch, right before it goes to the code reviewer. Nothing is pushed without it.
+- While building, a thread runs only the tests that cover what it changed (`npx vitest related --run <files>`), and `tests/broken.test.ts` when the text of a broken rule may have changed. The whole `npm run check` runs once for a batch, right before it goes to the code reviewer. Nothing goes to `main` without it.
 - Before writing or reviewing tests, read how the Blood language does it: its [testing guide](https://raw.githubusercontent.com/anomalyco/blood/v0.0.19/docs/guide/testing.md) and its [verify library](https://raw.githubusercontent.com/anomalyco/blood/v0.0.19/pkg/verify/README.md). We borrow the ideas, not the language.
 - Test a rule with made-up cases (`holds` in `tests/properties/check.ts`). A failure shrinks to its smallest case and prints how to replay it.
 - Compare a fast calculation with a slow one that is obviously right. For anything with states, visit every state that can be reached.

@@ -1937,6 +1937,55 @@ export const BROKEN: Broken[] = [
     ': true',
     'twentiethReview',
   ),
+  broken(
+    'A phone can only look',
+    'server/phone.ts',
+    `if (req.method !== 'GET') return refuse(405, 'A phone can only look.')`,
+    ``,
+    'phone',
+  ),
+  broken(
+    'A phone never gets what stays on the computer',
+    'server/phone.ts',
+    `if (url.pathname.startsWith('/api/') && !PHONE_READS.has(url.pathname.slice(5)))`,
+    `if (url.pathname === '')`,
+    'phone',
+  ),
+  broken(
+    'A phone needs the code',
+    'server/phone.ts',
+    `if (!isSame(url.searchParams.get('code') ?? '', open.code))`,
+    `if (!url.searchParams.has('code'))`,
+    'phone',
+  ),
+  broken(
+    'Nothing is shown before the code',
+    'server/phone.ts',
+    `if (!passes.some(([, pass]) => pass !== undefined && open.passes.has(pass)))`,
+    `if (!passes.length)`,
+    'phone',
+  ),
+  broken(
+    'Another host name never reaches the phone view',
+    'server/phone.ts',
+    `if (!open || req.headers.host !== open.host) return`,
+    `if (!open) return`,
+    'phone',
+  ),
+  broken(
+    'The way in for phones is never open to the internet',
+    'server/phone.ts',
+    `const own = addresses.filter((address) => PRIVATE.test(address))`,
+    `const own = addresses`,
+    'phone',
+  ),
+  broken(
+    'A phone never gets the wallet, folders or sign-ins',
+    'shared/phone.ts',
+    `...{ address: null, balanceSol: null, holdings: [], trades: [], problem: null },`,
+    `...{ ...live },`,
+    'tests/start',
+  ),
 ]
 
 /** Breaks the rule numbered BREAK while the file is loaded. Nothing on disk changes. */
