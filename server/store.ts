@@ -45,6 +45,8 @@ import { resultVersions, saveVersion } from './db/resultVersions.ts'
 import type { VersionResults } from '../shared/resultVersions.ts'
 import { testResults, testedAt } from './db/labResults.ts'
 import { periodResults } from './db/periods.ts'
+import * as modelWork from './db/modelWork.ts'
+import type { BudgetUse, ModelRound, OwnStrategy, PromptChange } from './db/modelWork.ts'
 import {
   coinCounts,
   historyProgress,
@@ -805,6 +807,30 @@ export class Store {
   }
   async saveLimit(host: string, at: number, askAgainAt: number): Promise<void> {
     if (this.#database) await saveLimit(this.#database, host, at, askAgainAt)
+  }
+  async saveModelRound(record: ModelRound): Promise<void> {
+    if (this.#database) await modelWork.saveModelRound(this.#database, record)
+  }
+  async modelRounds(): Promise<ModelRound[]> {
+    return this.#database ? modelWork.modelRounds(this.#database) : []
+  }
+  async saveOwnStrategy(record: OwnStrategy): Promise<void> {
+    if (this.#database) await modelWork.saveOwnStrategy(this.#database, record)
+  }
+  async ownStrategies(): Promise<OwnStrategy[]> {
+    return this.#database ? modelWork.ownStrategies(this.#database) : []
+  }
+  async saveBudgetUse(record: BudgetUse): Promise<void> {
+    if (this.#database) await modelWork.saveBudgetUse(this.#database, record)
+  }
+  async budgetUse(): Promise<BudgetUse[]> {
+    return this.#database ? modelWork.budgetUse(this.#database) : []
+  }
+  async savePromptChange(record: PromptChange): Promise<void> {
+    if (this.#database) await modelWork.savePromptChange(this.#database, record)
+  }
+  async promptChanges(): Promise<PromptChange[]> {
+    return this.#database ? modelWork.promptChanges(this.#database) : []
   }
   async coinCounts(): Promise<CoinCounts | null> {
     return this.#database ? coinCounts(this.#database) : null

@@ -29,6 +29,7 @@ import { agentExams } from './migrations/0022_agent_exams.ts'
 import { wayOfSelling } from './migrations/0023_way_of_selling.ts'
 import { backtests } from './migrations/0024_backtests.ts'
 import { sourceLimits } from './migrations/0025_source_limits.ts'
+import { modelWork } from './migrations/0030_model_work.ts'
 import type { Tables } from './tables.ts'
 
 export type Database = Kysely<Tables>
@@ -103,6 +104,7 @@ export const MIGRATIONS = {
   '0023_way_of_selling': wayOfSelling,
   '0024_backtests': backtests,
   '0025_source_limits': sourceLimits,
+  '0030_model_work': modelWork,
 }
 
 export async function migrate(
@@ -112,6 +114,8 @@ export async function migrate(
   const migrator = new Migrator({
     db: database,
     provider: { getMigrations: () => Promise.resolve(migrations) },
+    // Threads that build at the same time add tables, and a lower number may come in later.
+    allowUnorderedMigrations: true,
   })
   const { error, results } = await migrator.migrateToLatest()
   if (error) throw error instanceof Error ? error : new Error('A migration failed.')

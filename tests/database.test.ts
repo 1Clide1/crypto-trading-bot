@@ -178,6 +178,7 @@ describe.skipIf(!config)('the database', () => {
       '0023_way_of_selling',
       '0024_backtests',
       '0025_source_limits',
+      '0030_model_work',
     ])
   }, 170_000)
   beforeEach(async () => {
