@@ -2,11 +2,11 @@
 
 export const DEFAULT_TIMEOUT_MS = 8_000
 
-/** high: someone waits for it. low: when nothing else is waiting, and at least every third turn. */
+/** high: someone waits for it. low: when nothing else is waiting, and at least every second turn. */
 type Priority = 'high' | 'normal' | 'low'
 /** What a source allows from the whole app together, with a little room for urgent questions. */
 const HOST_SPACING_MS: Record<string, number> = { 'api.geckoterminal.com': 7_000 }
-const MOST_PASSED_OVER = 2
+const MOST_PASSED_OVER = 1
 /** What a source allows changes, and it does not say how much. So the pace follows its answers. */
 const SLOWER = 1.5
 const FASTER = 0.97

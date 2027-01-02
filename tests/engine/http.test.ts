@@ -97,7 +97,7 @@ describe('http priority', () => {
       expect(asked.map(({ path }) => path)).toEqual(['first', 'chart', 'check', 'history'])
       expect(asked[3]!.at - asked[2]!.at).toBeGreaterThanOrEqual(7)
     })
-    it('gives quiet work every third turn when others never stop asking', async () => {
+    it('gives quiet work every second turn when others never stop asking', async () => {
       const { asked, ask } = setup(() => 200)
       for (const index of Array(9).keys()) ask(`check${index}`, 'normal')
       ask('history1', 'low')
@@ -105,7 +105,7 @@ describe('http priority', () => {
       await vi.advanceTimersByTimeAsync(60_000)
       const places = asked.flatMap(({ path }, index) => (path.startsWith('history') ? index : []))
       // The very first question left before any quiet work was waiting.
-      expect(places).toEqual([3, 6])
+      expect(places).toEqual([2, 4])
     })
     it('does not slow the others down when an urgent question is refused', async () => {
       const { asked, ask } = setup((count) => (count <= 3 ? 429 : 200))
