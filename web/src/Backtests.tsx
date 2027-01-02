@@ -350,6 +350,10 @@ export function BacktestResults({ page }: { page: BacktestPage }) {
           </tbody>
         </table>
       </div>
+      <p className="text-[13px] text-soft">
+        &ldquo;Surely between&rdquo; is the likely range for the true average trade after costs,
+        allowing for luck; only a range above zero is promising.
+      </p>
       {shown && (
         <section aria-live="polite">
           <h4 className="mb-1 font-semibold">{shown.strategy}: what could happen to the pool</h4>
