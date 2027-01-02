@@ -1,5 +1,14 @@
 {
   "permissions": {
-    "deny": ["Read(./.env)", "Edit(./.env)", "Read(**/.env)", "Edit(**/.env)"]
+    "deny": [
+      "Read(./.env)",
+      "Edit(./.env)",
+      "Read(**/.env)",
+      "Edit(**/.env)",
+      "Read(./.env.data)",
+      "Read(**/.env.data)",
+      "Edit(./.env.data)",
+      "Edit(**/.env.data)"
+    ]
   }
 }

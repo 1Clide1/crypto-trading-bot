@@ -98,6 +98,7 @@ The three X posts the user linked are inspiration, not requirements. The Jev mod
 - No secret may ever reach GitHub, the page, a log, a prompt, a test or a reply: wallet keys, passwords, API keys, sign-ins, `.env`, `database.local.json` and everything in `data/`.
 - `npm run secrets` looks for them in every file, and is part of `npm run check`. Git runs the same check on every commit before a push (`.githooks/pre-push`), also for secrets that a later commit removed. Never skip it with `--no-verify`, and never loosen it to get a push through.
 - When it finds something, stop and tell the user where it is, without repeating it. A real key that was ever in a commit has to be replaced, not only deleted.
+- Free keys for price data are in `.env.data`, which git ignores, apart from the wallet in `.env`. Only the user enters them, in a private field or the file. Only `server/dataKeys.ts` reads them, and no agent opens the file.
 - A new service, key or private file is added to `tools/checkSecrets.ts` and `.gitignore` before it is used.
 - Code reads a secret in one place, keeps it in memory and never puts it in an error, a state or a record. `tests/secrets.test.ts` proves it for the wallet key and the database passwords.
 
