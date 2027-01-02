@@ -61,11 +61,49 @@ export interface StrategyTest extends Edge {
   /** The same, but only trades from after the app had found the coin and not filtered it out. */
   listed: Edge
 }
+export type FilterVerdict = 'helps' | 'same' | 'hurts' | 'early'
+export const FILTER_VERDICTS: Record<FilterVerdict, string> = {
+  helps: 'The filter helps',
+  same: 'No clear difference',
+  hurts: 'It throws away winners',
+  early: 'Too early to say',
+}
+/** Coins the app kept against those it filtered out, bought the same way from that moment on. */
+export interface FilterTest {
+  kept: Edge
+  out: Edge
+  /** How much more a trade in a kept coin makes, and between what that surely lies. */
+  differencePct: number | null
+  lowPct: number | null
+  highPct: number | null
+  verdict: FilterVerdict
+}
+export interface FilterReport {
+  /** Bought the moment the app decided, and sold within hours. It tests only the filter. */
+  atOnce: FilterTest
+  /** All day strategies together. */
+  strategies: FilterTest
+  reasons: { reason: string; coins: number; averagePct: number | null; wonPct: number | null }[]
+  /** Trades whose end was not seen, because the app no longer followed the coin. */
+  unknown: number
+}
+/** Where the costs in the backtests come from. */
+export interface CostReport {
+  knownTrades: number
+  knownCoins: number
+  /** What a trade really cost, in the middle. null: too few to say. */
+  middlePct: number | null
+  /** What a coin without costs of its own is charged at least. */
+  basePct: number
+}
 export interface BacktestRun {
   at: number
   trades: number
   coins: number
   strategies: StrategyTest[]
+  costs?: CostReport
+  /** Missing in runs from before filtered coins were tested. */
+  filter?: FilterReport
   /** How far back the prices go that were tested. */
   days: number
 }

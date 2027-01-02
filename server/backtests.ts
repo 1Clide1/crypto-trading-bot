@@ -4,12 +4,22 @@ import { RULES } from '../shared/playbook.ts'
 import { SMALLEST_SHOWN_USD } from '../shared/coinRules.ts'
 import { DEFAULT_SETTINGS } from '../shared/types.ts'
 import type { ExitPlan, Settings } from '../shared/types.ts'
-import { lastRun, listedSince, saveRun } from './db/backtests.ts'
+import {
+  coinFacts,
+  decidedCoins,
+  knownCosts,
+  lastRun,
+  listedSince,
+  saveRun,
+} from './db/backtests.ts'
 import { databaseConfig, openDatabase } from './db/connect.ts'
 import { adoptedChanges } from './db/improvements.ts'
 import { APP_DATABASE } from './db/setup.ts'
 import type { CandleBar } from './engine/candles.ts'
 import { edgeOf, monteCarlo } from './engine/edge.ts'
+import { costsOf } from './engine/costs.ts'
+import { usualBuyUsd } from './engine/pool.ts'
+import { testFilter } from './engine/filterTest.ts'
 import { replay } from './engine/lab.ts'
 import type { Entry, LabTrade, Series } from './engine/lab.ts'
 import { GROUPS, marketOf, versionOf, idOf } from './lab.ts'
@@ -60,6 +70,7 @@ const MINUTE = 60_000
 /** Every strategy on every coin there are prices of, over its whole history and for every length. */
 export function testAll(
   groups: { group: Pick<Group, 'strategies' | 'minutes'>; coins: Series[]; may?: Entry }[],
+  costOf?: (mint: string) => number,
 ): Tested[] {
   return groups.flatMap(({ group, coins, may }) => {
     const newest = Math.max(...coins.map(({ bars }) => bars.at(-1)?.t ?? 0), 0)
@@ -83,7 +94,7 @@ export function testAll(
           ...{ name: strategy.name.split(':')[0]!, horizon, minutes: group.minutes },
           stopPct: exit.stopPct,
           trades: replay({ ...strategy, exit, wants, may: hasTime }, coins, {
-            ...{ costPct: COST_PCT, isOnce: false },
+            ...{ costPct: COST_PCT, isOnce: false, ...(costOf ? { costOf } : {}) },
           }),
         }
       })
@@ -122,6 +133,12 @@ if (import.meta.main) {
   const writing = openDatabase(config, 'app', APP_DATABASE)
   const changes = await adoptedChanges(writing)
   const listed = await listedSince(writing)
+  const { costOf, report: costs } = costsOf(
+    await knownCosts(writing),
+    await coinFacts(writing),
+    COST_PCT,
+    usualBuyUsd(DEFAULT_SETTINGS),
+  )
   const tested: Tested[] = []
   const span = { days: 0 }
   for (const group of GROUPS) {
@@ -139,9 +156,11 @@ if (import.meta.main) {
       const root = versionOf(idOf(strategy.name), strategy, group)
       return { ...strategy, exit: changes.find((own) => own.root === root)?.exit ?? strategy.exit }
     })
-    tested.push(...testAll([{ group: { ...group, strategies }, coins, may }]))
+    tested.push(...testAll([{ group: { ...group, strategies }, coins, may }], costOf))
   }
-  const run = summary(tested, listed, DEFAULT_SETTINGS, Date.now(), span.days)
+  const filter = testFilter(await decidedCoins(writing), GROUPS[0]!.strategies, COST_PCT, costOf)
+  const found = summary(tested, listed, DEFAULT_SETTINGS, Date.now(), span.days)
+  const run = { ...found, filter, costs }
   await saveRun(
     writing,
     run,

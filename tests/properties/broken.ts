@@ -1674,7 +1674,7 @@ export const BROKEN: Broken[] = [
   broken(
     'A missing trade risks the whole stop',
     'server/engine/lab.ts',
-    '-strategy.exit.stopPct - options.costPct',
+    '-strategy.exit.stopPct - (options.costOf?.(own.mint) ?? options.costPct)',
     '-options.costPct',
     'tests/honestFuture',
   ),
@@ -2076,6 +2076,41 @@ export const BROKEN: Broken[] = [
     `if (testsFirst) return this.#set('scanning', testsFirst)`,
     ``,
     'backtests',
+  ),
+  broken(
+    'False prices never reach the test of the filter',
+    'server/engine/filterTest.ts',
+    `if (!isNew && (change > IMPOSSIBLE || change < 1 / IMPOSSIBLE)) return false`,
+    ``,
+    'filterTest',
+  ),
+  broken(
+    'The end of a trade that nobody saw is not guessed',
+    'server/engine/filterTest.ts',
+    `return isSeen`,
+    `return true`,
+    'filterTest',
+  ),
+  broken(
+    'The filter is not judged on too few days',
+    'server/engine/filterTest.ts',
+    `const isEarly = kept.verdict === 'early' || out.verdict === 'early'`,
+    `const isEarly = false`,
+    'filterTest',
+  ),
+  broken(
+    'An estimated cost is never less than the usual one',
+    'server/engine/costs.ts',
+    `const basePct = Math.max(usualPct, (middlePct ?? 0) * RULES.costMargin)`,
+    `const basePct = (middlePct ?? 0) * RULES.costMargin`,
+    'costs',
+  ),
+  broken(
+    'A measured cost is never charged below the usual one',
+    'server/engine/costs.ts',
+    `return Math.max(own, usualPct)`,
+    `return own`,
+    'costs',
   ),
 ]
 

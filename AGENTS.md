@@ -43,6 +43,7 @@
 - Profits are sold in several slices (clipping). A stop-loss sells everything at once.
 - A phone can only look (`server/phone.ts`): on the home network, with the code from the app, and off at every start. It reads only what is in `PHONE_READS`, through `forPhone`, and never wallets, folders or sign-ins. A control that changes something gets the class `pc-only`.
 - Backtests come first: at the start, and as the first work of the learning loop (`server/backtests.ts`). Every strategy is tested on every coin the app found and did not filter out, with trades of up to a day, a week, a month, three months and a year. New paper buys of the desk wait for the first round, for ten minutes at most. Stops, sales and what the user buys never wait. A backtest can show that a strategy loses; only prices from after it was written can prove it.
+- Filtered coins are tested apart, against the kept ones, from the moment of the decision (`server/engine/filterTest.ts`). The result never loosens a safety filter by itself.
 - `null` means unknown. Never turn it into zero, and never show an estimate as a measurement.
 
 ## How this project is built

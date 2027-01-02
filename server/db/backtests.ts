@@ -2,6 +2,9 @@ import { sql } from 'kysely'
 import type { BacktestRun, Horizon, TestedCoin } from '../../shared/backtests.ts'
 import type { CoinCounts } from '../../shared/types.ts'
 import type { LabTrade } from '../engine/lab.ts'
+import { barsOf } from '../engine/filterTest.ts'
+import type { DecidedCoin } from '../engine/filterTest.ts'
+import type { CoinFacts, KnownCost } from '../engine/costs.ts'
 import type { Database } from './connect.ts'
 
 export interface ListedCoin {
@@ -27,6 +30,55 @@ export async function listedSince(database: Database): Promise<Map<string, numbe
   return new Map(rows.map(({ mint, listed_at }) => [mint, listed_at.getTime()]))
 }
 
+const FEWEST_BARS = 6
+/**
+ * The prices the app saw itself, from its first decision about a coin on. Kept means that it was
+ * shown in the feed at some moment, and counts from then.
+ */
+export async function decidedCoins(database: Database): Promise<DecidedCoin[]> {
+  const { rows } = await sql<{
+    mint: string
+    is_kept: boolean
+    reason: string | null
+    seen: [number, number][]
+  }>`
+    with decided as (
+      select mint, bool_or(in_feed) as is_kept,
+        coalesce(min(at) filter (where in_feed), min(at)) as since
+      from prices where in_feed is not null group by mint
+    )
+    select prices.mint, decided.is_kept,
+      (select coin_looks.reason from coin_looks where coin_looks.mint = prices.mint
+        and coin_looks.reason not in ('trial', 'wallets', 'wanted')
+        order by coin_looks.at limit 1) as reason,
+      jsonb_agg(jsonb_build_array(extract(epoch from prices.at) * 1000, price_usd)
+        order by prices.at) as seen
+    from prices join decided using (mint) where prices.at >= decided.since
+    group by prices.mint, decided.is_kept`.execute(database)
+  return rows
+    .map(({ mint, is_kept, reason, seen }) => ({
+      ...{ mint, isKept: is_kept, reason },
+      bars: barsOf(seen.map(([at, priceUsd]) => ({ at, priceUsd }))),
+    }))
+    .filter(({ bars }) => bars.length >= FEWEST_BARS)
+}
+export async function knownCosts(database: Database): Promise<KnownCost[]> {
+  // The quote covers both ways. What was paid is used when that was more.
+  const { rows } = await sql<KnownCost>`
+    select mint, greatest(round_trip_pct, 100 * fees_usd / cost_usd)::float8 as "costPct"
+    from trades where status = 'closed' and cost_usd > 0 and round_trip_pct is not null`.execute(
+    database,
+  )
+  return rows
+}
+export async function coinFacts(database: Database): Promise<CoinFacts[]> {
+  const { rows } = await sql<CoinFacts>`
+    select coins.mint, coins.transfer_fee_pct::float8 as "transferFeePct",
+      (select liquidity_usd::float8 from prices where prices.mint = coins.mint
+        and liquidity_usd > 0 order by at desc limit 1) as "liquidityUsd"
+    from coins`.execute(database)
+  return rows
+}
 export async function coinCounts(database: Database): Promise<CoinCounts> {
   const { rows } = await sql<CoinCounts>`
     select (select count(*) from coins)::int as found,

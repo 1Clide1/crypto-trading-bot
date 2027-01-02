@@ -1,7 +1,16 @@
 import { useEffect, useState } from 'react'
-import { HORIZONS, LEAST_PRIORITY, MONTE_CARLO_TRADES, VERDICTS } from '../../shared/backtests.ts'
+import { LOOK_REASONS, isLookReason } from '../../shared/looks.ts'
+import {
+  FILTER_VERDICTS,
+  HORIZONS,
+  LEAST_PRIORITY,
+  MONTE_CARLO_TRADES,
+  VERDICTS,
+} from '../../shared/backtests.ts'
 import type {
   BacktestPage,
+  FilterReport,
+  FilterTest,
   Horizon,
   MonteCarlo,
   StrategyTest,
@@ -136,6 +145,59 @@ function Risk({ test }: { test: StrategyTest }) {
   )
 }
 
+const reasonName = (reason: string) =>
+  isLookReason(reason) ? LOOK_REASONS[reason].label : 'Reason not saved'
+function FilterResults({ report }: { report: FilterReport }) {
+  const rows: [string, FilterTest][] = [
+    ['Bought at once, sold within 4 hours', report.atOnce],
+    ['Bought by the day strategies', report.strategies],
+  ]
+  return (
+    <section className="space-y-2">
+      <h4 className="font-semibold">Does the filter work?</h4>
+      <p className="max-w-prose text-[13px] text-soft">
+        Coins the app kept against coins it filtered out, bought and sold the same way, only from
+        the moment the app decided, and after costs.
+      </p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {rows.map(([name, test]) => (
+          <div key={name} className="rounded-xl bg-well p-3">
+            <p className="text-[13px] text-soft">{name}</p>
+            <p className="font-semibold">{FILTER_VERDICTS[test.verdict]}</p>
+            <p>
+              Kept <b>{number(test.kept.expectedPct)}</b> a trade ({test.kept.trades}), filtered out{' '}
+              <b>{number(test.out.expectedPct)}</b> ({test.out.trades.toLocaleString('en-US')})
+            </p>
+            {test.verdict === 'early' && (
+              <p className="text-[13px] text-soft">
+                From {Math.min(test.kept.days, test.out.days)} days. It needs at least 8.
+              </p>
+            )}
+          </div>
+        ))}
+      </div>
+      <dl className="grid gap-x-6 sm:grid-cols-2">
+        {report.reasons.map(({ reason, coins, averagePct, wonPct }) => (
+          <div key={reason} className="flex justify-between gap-3 border-t border-line py-1.5">
+            <dt>{reasonName(reason)}</dt>
+            <dd className="text-right whitespace-nowrap">
+              {number(averagePct, 1)}
+              <span className="text-soft">
+                {' '}
+                · {wonPct === null ? 'unknown' : `${wonPct.toFixed(0)}% won`} · {coins} coins
+              </span>
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <p className="text-[13px] text-soft">
+        {report.unknown.toLocaleString('en-US')} trades are left out, because the app had stopped
+        following the coin before they ended. Filters for safety are never loosened by this.
+      </p>
+    </section>
+  )
+}
+
 const HEAD = ['Strategy', 'Verdict', 'A trade makes', 'Surely between', 'Won', 'Trades', 'Coins']
 const number = (value: number | null, digits = 2) =>
   value === null ? 'unknown' : pct(value, digits)
@@ -259,6 +321,16 @@ export function BacktestResults({ page }: { page: BacktestPage }) {
           <Risk test={shown} />
         </section>
       )}
+      {run.costs && (
+        <p className="max-w-prose text-[13px] text-soft">
+          Costs: {run.costs.knownCoins} coins are charged what trading them really cost (
+          {run.costs.knownTrades} trades
+          {run.costs.middlePct !== null && `, ${run.costs.middlePct.toFixed(1)}% in the middle`}).
+          The others are estimated from that, their liquidity and their own fee, at least{' '}
+          {run.costs.basePct.toFixed(1)}% for buying and selling. A stop sells another 1% lower.
+        </p>
+      )}
+      {run.filter && <FilterResults report={run.filter} />}
       <p className="max-w-prose text-[13px] text-soft">
         These are coins the app found and did not filter out. Many were found because they had risen
         before, so results look better than they were. That can show that a strategy loses, but not

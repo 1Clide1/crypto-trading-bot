@@ -38,6 +38,8 @@ export interface Options {
   futureMinutes?: number
   /** What buying and selling again costs together. */
   costPct: number
+  /** What one coin costs to trade, where that is known better than for all of them. */
+  costOf?: (mint: string) => number
   /** Day trades buy a coin once. Longer ones may come back after they sold it. */
   isOnce: boolean
   period?: Period
@@ -56,11 +58,12 @@ function tradeFrom(
   { mint, bars }: Series,
   index: number,
   { exit, leaves }: LabStrategy,
-  { costPct, period = EVER, futureMinutes }: Options,
+  { costPct: usualPct, costOf, period = EVER, futureMinutes }: Options,
   unfinished: (deadline: number) => void,
 ): LabTrade | null {
   const entry = bars[index]
   if (!entry) return null
+  const costPct = costOf?.(mint) ?? usualPct
   // Nothing after the period may have a say, or a later test would no longer be new.
   const allowed = bars.slice(index).filter(({ t: at }) => at < period.to)
   const left = leaves ? allowed.findIndex((_bar, held) => leaves(bars, index + held)) : -1
@@ -150,7 +153,10 @@ function runTrades(strategy: LabStrategy, series: Series[], options: Options) {
             mint: own.mint,
             openedAt: next.t,
             closedAt: deadline,
-            resultPct: Math.max(-100, -strategy.exit.stopPct - options.costPct),
+            resultPct: Math.max(
+              -100,
+              -strategy.exit.stopPct - (options.costOf?.(own.mint) ?? options.costPct),
+            ),
           })
       })
       if (trade) trades.push(trade)
