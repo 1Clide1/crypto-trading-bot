@@ -354,7 +354,7 @@ export interface TrialQuestion {
 /** Compared with the model that decides, so the choice between them rests on results. */
 const RIVALS: Record<ProviderId, string[]> = {
   claude: ['haiku', 'sonnet'],
-  ...{ grok: [], openai: [], gemini: [], local: [] },
+  ...{ grok: [], openai: [], gemini: ['gemini-3.5-flash-lite', 'gemini-3.6-flash'], local: [] },
 }
 /** Costs several times as much, so it takes part in every fourth comparison. */
 const COSTLY_RIVAL = 'opus'

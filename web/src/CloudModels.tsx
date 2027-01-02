@@ -192,8 +192,14 @@ function GrokBudget({ tokens }: { tokens: number }) {
 }
 
 const GEMINI_CHOICES = [
-  { value: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash Lite (fastest, higher free limit)' },
-  { value: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash (strongest free-tier model)' },
+  {
+    value: 'gemini-3.5-flash-lite',
+    label: 'Gemini 3.5 Flash Lite — fastest, higher free limit, fewer slowdowns',
+  },
+  {
+    value: 'gemini-3.6-flash',
+    label: 'Gemini 3.6 Flash — strongest free model, may hit temporary slowdowns',
+  },
 ] as const
 
 function GeminiModel({ model }: { model: string }) {
