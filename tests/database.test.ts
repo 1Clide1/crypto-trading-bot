@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { sql } from 'kysely'
@@ -551,6 +551,17 @@ describe.skipIf(!config)('the database', () => {
       'public.pools': 1,
       'blind.candles': 0,
     })
+    // Cut off half-way, a backup must not look like one.
+    const tomorrow = new Date(NOON + 24 * 60 * MIN)
+    const unfinished = join(backups, `desk-${tomorrow.toISOString().slice(0, 10)}.dump`)
+    const early: boolean[] = []
+    const watch = setInterval(() => early.push(existsSync(unfinished)), 2)
+    await backUp(own, TEST_DATABASE, backups, tomorrow)
+    clearInterval(watch)
+    expect(early.length).toBeGreaterThan(5)
+    expect(early).not.toContain(true)
+    expect(existsSync(unfinished)).toBe(true)
+    expect(readdirSync(backups).filter((name) => name.endsWith('.part'))).toEqual([])
     writeFileSync(join(backups, 'broken.dump'), 'not a backup')
     await expect(testRestore(config!, join(backups, 'broken.dump'))).rejects.toThrow(/pg_restore/)
   }, 60_000)

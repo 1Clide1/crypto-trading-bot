@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { sql } from 'kysely'
 import pg from 'pg'
@@ -161,7 +161,10 @@ export async function backUp(
 ): Promise<string> {
   mkdirSync(folder, { recursive: true })
   const file = join(folder, nameFor(day))
-  await runTool('pg_dump', config, 'app', ['--format=custom', '--file', file, database])
+  // Only a whole one gets its name. One that was cut off is written over by the next.
+  const unfinished = join(folder, 'unfinished.part')
+  await runTool('pg_dump', config, 'app', ['--format=custom', '--file', unfinished, database])
+  renameSync(unfinished, file)
   const old = readdirSync(folder)
     .filter((name) => /^desk-\d{4}-\d{2}-\d{2}\.dump$/.test(name))
     .toSorted()
